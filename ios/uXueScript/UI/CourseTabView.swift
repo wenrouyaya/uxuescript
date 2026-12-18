@@ -162,7 +162,10 @@ private struct ConfirmCard: View {
                 }
             }
             .padding(20)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.systemBackground)))
+            // tertiarySystemBackground: white in light mode, lifted grey in dark mode (systemBackground
+            // would be pure black on the dimmed page).
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.tertiarySystemBackground)))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color(.separator), lineWidth: 0.5))
             .padding(24)
             .frame(maxWidth: 560)
         }

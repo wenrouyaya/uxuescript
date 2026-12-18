@@ -176,7 +176,7 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = false
-        webView.backgroundColor = UIColor(red: 242 / 255, green: 244 / 255, blue: 247 / 255, alpha: 1)
+        webView.backgroundColor = .webStageBackground
         webView.isOpaque = true
         if #available(iOS 16.4, *) {
             webView.isInspectable = true
@@ -525,18 +525,26 @@ extension AccountSession: WKScriptMessageHandler {
             let activeID = app.config.activeProvider
             let general = app.config.general
             let started = Date()
+            // Live Activity: joins once the solver starts calling the model, left in every outcome below.
+            let tracker = SolveTracker(accountID: id,
+                                       accountName: app.accounts.first(where: { $0.id == id })?.name ?? "账号",
+                                       kind: SolveTracker.kind(for: webView.url))
+            let observer = tracker.observer
             app.beginSolving()
             Task {
                 do {
-                    let answers = try await Solver.solve(snapshot, activeID: activeID, folio: folio, general: general, allowPartial: allowPartial)
+                    let answers = try await Solver.solve(snapshot, activeID: activeID, folio: folio, general: general, allowPartial: allowPartial, observer: observer)
                     logInfo("求解返回 \(answers.count) 条答案，耗时 \(Int(Date().timeIntervalSince(started) * 1000)) ms")
                     await MainActor.run {
+                        tracker.finish(error: nil)
                         app.endSolving()
                         done(.success(.array(answers.map { $0.json })))
                     }
                 } catch {
-                    logError("求解失败，耗时 \(Int(Date().timeIntervalSince(started) * 1000)) ms: \(Solver.describe(error))")
+                    let message = Solver.describe(error)
+                    logError("求解失败，耗时 \(Int(Date().timeIntervalSince(started) * 1000)) ms: \(message)")
                     await MainActor.run {
+                        tracker.finish(error: message)
                         app.endSolving()
                         done(.failure(error))
                     }

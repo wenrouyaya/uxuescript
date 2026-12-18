@@ -7,6 +7,13 @@ struct ProviderSnapshot {
     var apiKey: String?
 }
 
+/// Progress callbacks of one real solve (the Live Activity). `started` fires once, right before the
+/// first batch is sent to the model; `batchFinished` once per batch as it completes.
+struct SolveObserver {
+    var started: (_ questions: Int, _ batches: Int) async -> Void
+    var batchFinished: (_ answered: Int, _ failed: Bool) async -> Void
+}
+
 /// Ports of llm/protocol/{chat,responses,gemini,error}.rs, llm.rs and quiz.rs.
 enum Solver {
     private static let templateChat = #"{"model":"","messages":[{"role":"system","content":""},{"role":"user","content":""}]}"#
@@ -260,7 +267,7 @@ enum Solver {
         return error.localizedDescription
     }
 
-    static func solveFolio(_ snapshot: ProviderSnapshot, folio: Folio, general: GeneralConfig, allowPartial: Bool) async throws -> [AnswerItem] {
+    static func solveFolio(_ snapshot: ProviderSnapshot, folio: Folio, general: GeneralConfig, allowPartial: Bool, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         let provider = snapshot.provider
         guard let index = provider.chosenModel, index >= 0, index < provider.models.count else {
             throw QuizError("未为提供商 [\(provider.name)] 选择有效模型")
@@ -273,6 +280,7 @@ enum Solver {
         let session = makeSession()
         defer { session.finishTasksAndInvalidate() }
         let pool = RequestPool(concurrency: general.concurrency, session: session)
+        await observer?.started(questionCount, batches.count)
 
         let results: [Result<[AnswerItem], Error>] = await withTaskGroup(of: (Int, Result<[AnswerItem], Error>).self) { group in
             for (offset, batch) in batches.enumerated() {
@@ -287,7 +295,15 @@ enum Solver {
                 }
             }
             var collected = [Result<[AnswerItem], Error>?](repeating: nil, count: batches.count)
-            for await (offset, result) in group { collected[offset] = result }
+            for await (offset, result) in group {
+                collected[offset] = result
+                if let observer {
+                    switch result {
+                    case .success(let items): await observer.batchFinished(items.count, false)
+                    case .failure: await observer.batchFinished(0, true)
+                    }
+                }
+            }
             return collected.map { $0 ?? .failure(QuizError("批次未返回结果")) }
         }
 
@@ -310,11 +326,11 @@ enum Solver {
     }
 
     /// quiz.rs `solve`: decrypt with the font table, then solve with the active provider.
-    static func solve(_ snapshot: ProviderSnapshot?, activeID: String, folio: Folio, general: GeneralConfig, allowPartial: Bool) async throws -> [AnswerItem] {
+    static func solve(_ snapshot: ProviderSnapshot?, activeID: String, folio: Folio, general: GeneralConfig, allowPartial: Bool, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         let decrypted = FontMapper.decrypt(folio)
         if decrypted.entries.isEmpty { throw QuizError("题目解析失败") }
         guard let snapshot else { throw QuizError("大模型提供商 [\(activeID)] 不存在") }
-        return try await solveFolio(snapshot, folio: decrypted, general: general, allowPartial: allowPartial)
+        return try await solveFolio(snapshot, folio: decrypted, general: general, allowPartial: allowPartial, observer: observer)
     }
 
     /// quiz.rs `check_model`: a fixed short-answer probe.

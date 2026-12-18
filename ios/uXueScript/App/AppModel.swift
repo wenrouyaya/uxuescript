@@ -41,6 +41,8 @@ final class AppModel: ObservableObject {
         }
         WebStage.shared.sync(order: config.tabs.items.map { $0.id }, active: config.tabs.active, sessions: sessions)
         Task { await cleanupDataStores() }
+        // Live Activities left over from an earlier launch (crash / force quit) are ended now.
+        SolveActivityController.shared.cleanUpOnLaunch()
     }
 
     // MARK: Persistence
@@ -236,8 +238,58 @@ final class AppModel: ObservableObject {
     }
 
     func setDevice(_ device: DeviceConfig) {
+        let appearanceChanged = device.appearance != config.device.appearance
         mutate { $0.device = device }
         applyRunningStateNow()
+        if appearanceChanged {
+            applyAppearance()
+            logInfo("外观已切换为「\(device.appearance.title)」")
+        }
+    }
+
+    // MARK: Appearance
+
+    /// SwiftUI gets `preferredColorScheme` at the root; UIKit-hosted pieces (the web stage parked
+    /// in the window, alerts, the share sheet) follow the window's override. `.unspecified` also
+    /// undoes a stale preferredColorScheme when switching back to 跟随系统. Web pages are left as served.
+    func applyAppearance() {
+        let style: UIUserInterfaceStyle
+        switch config.device.appearance {
+        case .system: style = .unspecified
+        case .light: style = .light
+        case .dark: style = .dark
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let scene = scene as? UIWindowScene else { continue }
+            for window in scene.windows where window.overrideUserInterfaceStyle != style {
+                window.overrideUserInterfaceStyle = style
+            }
+        }
+    }
+
+    var preferredColorScheme: ColorScheme? {
+        switch config.device.appearance {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    // MARK: Deep links (Live Activity)
+
+    /// `uxs://account/<uuid>` selects that account and shows 课程; `uxs://course` just shows 课程.
+    func handleDeepLink(_ url: URL) {
+        guard url.scheme?.lowercased() == "uxs" else { return }
+        selectedTab = .course
+        if url.host?.lowercased() == "account",
+           let raw = url.pathComponents.first(where: { $0 != "/" }),
+           let id = UUID(uuidString: raw) {
+            if sessions[id] != nil {
+                select(id)
+            } else {
+                logDebug("链接中的账号 [\(raw)] 已不存在")
+            }
+        }
     }
 
     func setLogLevel(_ level: String) {

@@ -60,7 +60,7 @@ private struct AccountProgressView: View {
                 }
                 .frame(width: 72, height: 54)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(.secondarySystemBackground)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(.tertiarySystemFill)))
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(progress.metadata?.title ?? (session.pageTitle.isEmpty ? "未在课程中" : session.pageTitle))

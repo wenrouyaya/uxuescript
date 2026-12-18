@@ -4,3 +4,4 @@ tools/node_modules/
 *.xcodeproj/
 DerivedData/
 uXueScript/Info.plist
+LiveActivity/Info.plist

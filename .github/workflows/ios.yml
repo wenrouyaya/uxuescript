@@ -66,6 +66,15 @@ jobs:
           plutil -p "$APP/Info.plist"
           BUILD="$(plutil -extract CFBundleVersion raw "$APP/Info.plist")"
           ls "$APP/Bundled/Scripts" "$APP/Bundled/Prompts" "$APP/Bundled/Data"
+          test "$(plutil -extract NSSupportsLiveActivities raw "$APP/Info.plist")" = "true"
+          # The Live Activity widget extension must be embedded so re-signers sign it as well.
+          APPEX="$APP/PlugIns/LiveActivity.appex"
+          test -d "$APPEX"
+          plutil -p "$APPEX/Info.plist"
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$APPEX/Info.plist")" = "com.apple.widgetkit-extension"
+          test "$(plutil -extract CFBundleIdentifier raw "$APPEX/Info.plist")" = "top.wenrouyaya.uxs.LiveActivity"
+          test "$(plutil -extract CFBundleVersion raw "$APPEX/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")"
+          file "$APPEX/LiveActivity"
           rm -rf build/ipa && mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/
           (cd build/ipa && zip -qry "../uXueScript-iOS-$VERSION-b$BUILD.ipa" Payload)

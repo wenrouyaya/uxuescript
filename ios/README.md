@@ -6,7 +6,13 @@ rate-limit pool, task/exam state, course status) is reimplemented in Swift.
 
 - Tabs: 课程 (学习通 web view, account switcher, back/forward/home/reload/zoom), 进度, AI 设置, 设置, 日志.
 - Minimum iOS 17. Built with Xcode 26 / iOS 26 SDK (Liquid Glass tab bar).
-- API keys are stored in the iOS Keychain. Each account has its own persistent website data store.
+- API keys are stored in the iOS Keychain (file fallback). Each account has its own persistent website data store.
+- Live Activity / Dynamic Island (widget extension `LiveActivity.appex`, bundle id
+  `top.wenrouyaya.uxs.LiveActivity`): shows AI answering progress (account, 章节测验/作业/考试,
+  questions and batches done, elapsed time) from the moment a real quiz/homework/exam solve starts
+  calling the model, then 已完成 / failure summary for a few minutes. 测试连接 does not show it.
+  Overlapping solves of several accounts share one activity. It does not keep the app running.
+- 外观 (设置): 跟随系统 / 浅色 / 深色 for the native UI; 学习通 pages are shown as served.
 
 ## Build
 
@@ -18,12 +24,16 @@ xcodebuild -project uXueScript.xcodeproj -scheme uXueScript -configuration Relea
 ```
 
 CI (`.github/workflows/ios.yml`) builds an unsigned IPA artifact `uXueScript-ipa`; sign it yourself
-(e.g. with your Apple ID in Sideloadly/AltStore) before installing.
+(e.g. with your Apple ID in Sideloadly/AltStore) before installing. The IPA contains an app
+extension (`Payload/uXueScript.app/PlugIns/LiveActivity.appex`); the signer must sign it too, and a
+free Apple ID uses one extra App ID for it.
 
 ## iOS limits
 
 iOS pauses background apps. Keep the app in the foreground while a course runs (the screen is kept
 awake automatically); the optional background keep-alive plays silent audio but iOS may still pause
-web content. The desktop self-updater, window management and themes are not part of the iOS app.
+web content. A Live Activity can only be started while the app is in the foreground; a solve that
+begins in the background gets its activity when the app is opened again. The desktop self-updater,
+window management and themes are not part of the iOS app.
 
 License: GPL-3.0-only, same as the upstream project.

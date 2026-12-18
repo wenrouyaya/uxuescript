@@ -3,6 +3,19 @@ import UIKit
 import WebKit
 import AVFoundation
 
+extension UIColor {
+    /// Behind the course pages before they paint: the desktop's light grey (#F2F4F7) in light mode,
+    /// the grouped system background in dark mode (no white flash). Pages themselves are not recoloured.
+    static var webStageBackground: UIColor {
+        UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                return UIColor.systemGroupedBackground.resolvedColor(with: traits)
+            }
+            return UIColor(red: 242 / 255, green: 244 / 255, blue: 247 / 255, alpha: 1)
+        }
+    }
+}
+
 /// Holds every account's WKWebView in one container that always stays in the window.
 /// WebKit throttles or suspends pages whose view is hidden or out of a window, which would
 /// stall background accounts (the desktop disables background throttling). Inactive accounts
@@ -14,7 +27,7 @@ final class WebStage {
 
     let container: UIView = {
         let view = UIView()
-        view.backgroundColor = UIColor(red: 242 / 255, green: 244 / 255, blue: 247 / 255, alpha: 1)
+        view.backgroundColor = .webStageBackground
         view.clipsToBounds = true
         return view
     }()
