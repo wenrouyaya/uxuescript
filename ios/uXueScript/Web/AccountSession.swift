@@ -351,10 +351,8 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
 
 extension AccountSession: WKScriptMessageHandler {
     nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        let isMainFrame = message.frameInfo.isMainFrame
-        let body = message.body
         MainActor.assumeIsolated {
-            self.receive(body: body, isMainFrame: isMainFrame)
+            self.receive(body: message.body, isMainFrame: message.frameInfo.isMainFrame)
         }
     }
 

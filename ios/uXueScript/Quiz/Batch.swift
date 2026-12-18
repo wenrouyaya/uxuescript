@@ -30,13 +30,13 @@ struct Batch {
 enum Batcher {
     private struct Leaf {
         var question: Question
-        var passages: [(id: String, section: Section)]
+        var passages: [(id: String, section: FolioSection)]
     }
 
     /// Depth-first collection in entry order. `path` is the structural path (`p`, `p.2`, `p.2.1`);
     /// sections take a position whether or not they carry a passage; only sections with a passage
     /// join the ancestor chain, and every leaf keeps its own snapshot of that chain.
-    private static func collect(_ entries: [Entry], path: String, passages: [(id: String, section: Section)], leaves: inout [Leaf]) {
+    private static func collect(_ entries: [Entry], path: String, passages: [(id: String, section: FolioSection)], leaves: inout [Leaf]) {
         for (index, entry) in entries.enumerated() {
             switch entry {
             case .question(let question):

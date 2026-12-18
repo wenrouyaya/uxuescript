@@ -25,7 +25,7 @@ struct Passage: Equatable {
     var images: [QuestionImage]
 }
 
-final class Section {
+final class FolioSection {
     var title: String
     var passage: Passage?
     var entries: [Entry]
@@ -38,7 +38,7 @@ final class Section {
 }
 
 enum Entry {
-    case section(Section)
+    case section(FolioSection)
     case question(Question)
 }
 
@@ -123,7 +123,7 @@ enum FolioDecoder {
                 }
                 passage = Passage(text: text, images: try images.map(decodeImage))
             }
-            return .section(Section(title: title, passage: passage, entries: try entries.map(decodeEntry)))
+            return .section(FolioSection(title: title, passage: passage, entries: try entries.map(decodeEntry)))
         default:
             throw QuizError("未知条目类型 \(type)")
         }
