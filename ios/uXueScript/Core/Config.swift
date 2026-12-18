@@ -123,26 +123,10 @@ struct TabsConfig: Codable, Equatable {
     }
 }
 
-/// 外观: follow the system, or force light / dark for the native UI (web pages stay as served).
-enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
-    case system, light, dark
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .system: return "跟随系统"
-        case .light: return "浅色"
-        case .dark: return "深色"
-        }
-    }
-}
-
-/// iOS-only runtime preferences (no desktop equivalent: screen idle, background audio, appearance).
+/// iOS-only runtime preferences (no desktop equivalent: screen idle and background audio).
 struct DeviceConfig: Codable, Equatable {
     var keepScreenOn: Bool = true
     var backgroundAudio: Bool = true
-    var appearance: AppearanceMode = .system
 
     init() {}
 
@@ -150,9 +134,6 @@ struct DeviceConfig: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         keepScreenOn = (try? c.decodeIfPresent(Bool.self, forKey: .keepScreenOn)) ?? true
         backgroundAudio = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundAudio)) ?? true
-        // Unknown values (a newer build's mode) fall back to following the system.
-        let raw = (try? c.decodeIfPresent(String.self, forKey: .appearance)) ?? nil
-        appearance = raw.flatMap(AppearanceMode.init(rawValue:)) ?? .system
     }
 }
 

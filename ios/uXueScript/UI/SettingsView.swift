@@ -26,7 +26,6 @@ struct SettingsView: View {
             Form {
                 courseSection
                 accountsSection
-                appearanceSection
                 deviceSection
                 generalSection
                 aboutSection
@@ -156,25 +155,6 @@ struct SettingsView: View {
             Text("账号")
         } footer: {
             Text("每个账号使用独立的网页数据（登录状态互不影响），最多 \(AppModel.accountLimit) 个。左滑可重命名或关闭。")
-        }
-    }
-
-    private var appearanceSection: some View {
-        Section {
-            Picker("外观", selection: Binding(get: { app.config.device.appearance }, set: { value in
-                var device = app.config.device
-                device.appearance = value
-                app.setDevice(device)
-            })) {
-                ForEach(AppearanceMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-        } header: {
-            Text("外观")
-        } footer: {
-            Text("只影响应用界面；超星网页按网站原样显示，不做深色反色处理。灵动岛与锁屏实时活动跟随系统外观。")
         }
     }
 

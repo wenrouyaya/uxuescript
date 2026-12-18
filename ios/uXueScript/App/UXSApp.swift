@@ -9,8 +9,6 @@ struct UXSApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(app)
-                .preferredColorScheme(app.preferredColorScheme)
-                .onAppear { app.applyAppearance() }
                 .onOpenURL { url in app.handleDeepLink(url) }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -19,7 +17,6 @@ struct UXSApp: App {
                 logInfo("应用进入后台\(app.isRunning ? "，任务仍在运行（依赖后台保活）" : "")")
                 app.save()
             case .active:
-                app.applyAppearance()
                 app.refreshRunningState()
             default:
                 break

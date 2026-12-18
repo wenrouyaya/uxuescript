@@ -238,41 +238,8 @@ final class AppModel: ObservableObject {
     }
 
     func setDevice(_ device: DeviceConfig) {
-        let appearanceChanged = device.appearance != config.device.appearance
         mutate { $0.device = device }
         applyRunningStateNow()
-        if appearanceChanged {
-            applyAppearance()
-            logInfo("外观已切换为「\(device.appearance.title)」")
-        }
-    }
-
-    // MARK: Appearance
-
-    /// SwiftUI gets `preferredColorScheme` at the root; UIKit-hosted pieces (the web stage parked
-    /// in the window, alerts, the share sheet) follow the window's override. `.unspecified` also
-    /// undoes a stale preferredColorScheme when switching back to 跟随系统. Web pages are left as served.
-    func applyAppearance() {
-        let style: UIUserInterfaceStyle
-        switch config.device.appearance {
-        case .system: style = .unspecified
-        case .light: style = .light
-        case .dark: style = .dark
-        }
-        for scene in UIApplication.shared.connectedScenes {
-            guard let scene = scene as? UIWindowScene else { continue }
-            for window in scene.windows where window.overrideUserInterfaceStyle != style {
-                window.overrideUserInterfaceStyle = style
-            }
-        }
-    }
-
-    var preferredColorScheme: ColorScheme? {
-        switch config.device.appearance {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
     }
 
     // MARK: Deep links (Live Activity)

@@ -12,7 +12,7 @@ rate-limit pool, task/exam state, course status) is reimplemented in Swift.
   questions and batches done, elapsed time) from the moment a real quiz/homework/exam solve starts
   calling the model, then 已完成 / failure summary for a few minutes. 测试连接 does not show it.
   Overlapping solves of several accounts share one activity. It does not keep the app running.
-- 外观 (设置): 跟随系统 / 浅色 / 深色 for the native UI; 学习通 pages are shown as served.
+- Dark mode: the native UI follows the system appearance (semantic colours); 学习通 pages are shown as served.
 
 ## Build
 
