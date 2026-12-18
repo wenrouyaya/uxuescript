@@ -348,11 +348,12 @@ final class SolveTracker {
 
     var observer: SolveObserver {
         SolveObserver(
-            started: { [weak self] questions, batches in
-                await self?.started(questions: questions, batches: batches)
+            // Main-actor closures: the solver awaits them, which hops to the main actor.
+            started: { @MainActor [weak self] questions, batches in
+                self?.started(questions: questions, batches: batches)
             },
-            batchFinished: { [weak self] answered, failed in
-                await self?.batchFinished(answered: answered, failed: failed)
+            batchFinished: { @MainActor [weak self] answered, failed in
+                self?.batchFinished(answered: answered, failed: failed)
             })
     }
 
