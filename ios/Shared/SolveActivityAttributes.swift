@@ -1,78 +1,176 @@
 import ActivityKit
 import Foundation
 
-/// Live Activity (Dynamic Island / Lock Screen) of AI answering. Compiled into both the app and
-/// the LiveActivity widget extension, so the two always agree on the encoded content state.
+/// Live Activity (Dynamic Island / Lock Screen) of a running task: a course run (chapters, task
+/// points, chapter quizzes), a homework (作业) or an exam (考试). Compiled into both the app and the
+/// LiveActivity widget extension, so the two always agree on the encoded content state.
 ///
-/// One activity aggregates every solve that overlaps in time (all accounts); it starts when the
-/// first one begins calling the model and ends when the last one finishes.
+/// One activity aggregates every account whose task is 运行中; it starts when the first one starts
+/// and ends when the last one ends. The type keeps its build-4 name so activities left over from
+/// build 4 are still found (and ended) on launch; every field decodes with a default for the same
+/// reason.
 struct SolveActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         enum Phase: String, Codable, Hashable {
-            /// At least one solve is still waiting for the model.
+            /// The task is 运行中.
             case running
-            /// Everything answered.
+            /// The task waits for the user to answer a confirmation in the app.
+            case waiting
+            /// Finished.
             case succeeded
-            /// Finished, but some batches (or a whole solve) failed.
+            /// Finished, but some answering failed (batches or a whole request).
             case partial
-            /// Nothing could be answered.
+            /// The task reported a failure.
             case failed
-            /// The app quit while solving.
+            /// Stopped by the user (cancelled, navigated away, account closed).
+            case stopped
+            /// Ended without finishing (page lost, web process ended, app quit).
             case interrupted
         }
 
-        var phase: Phase
-        /// Account name, or "N 个账号" when several accounts overlap.
-        var title: String
-        /// 章节测验 / 作业 / 考试 (or 多项任务).
-        var kind: String
-        var solvedQuestions: Int
-        var totalQuestions: Int
-        var doneBatches: Int
-        var totalBatches: Int
-        var failedBatches: Int
-        /// Solves of this activity still running.
-        var activeJobs: Int
-        var startedAt: Date
+        var phase: Phase = .running
+        /// Account name of the shown account.
+        var title: String = ""
+        /// Other accounts in this activity ("等 N 个账号" counts them together with `title`).
+        var otherAccounts: Int = 0
+        /// 课程 / 作业 / 考试.
+        var kind: String = "课程"
+        /// Course name (already shortened by the app).
+        var course: String?
+        var chapterDone: Int = 0
+        var chapterTotal: Int = 0
+        /// Current chapter title (already shortened by the app).
+        var chapterTitle: String?
+        /// Current step: 第 N 个 · 视频 / 采集第 3/20 题 / 填写答案 …
+        var step: String?
+        /// A model request (answering) is in progress right now.
+        var aiActive: Bool = false
+        /// Answering in progress: questions / batches of the running request(s).
+        var solvedQuestions: Int = 0
+        var totalQuestions: Int = 0
+        var doneBatches: Int = 0
+        var totalBatches: Int = 0
+        /// Questions answered successfully by finished requests of this run.
+        var runSolved: Int = 0
+        /// Failed batches of this run (finished and running requests).
+        var failedBatches: Int = 0
+        /// Requests of this run that failed as a whole.
+        var failedSolves: Int = 0
+        var startedAt: Date = Date()
         var endedAt: Date?
-        /// Short failure reason for the final state.
+        /// Short reason for a final state.
         var detail: String?
-        /// Account the deep link selects (`uxs://account/<uuid>`).
-        var accountID: String?
 
-        var isFinished: Bool { phase != .running }
+        enum CodingKeys: String, CodingKey {
+            case phase, title, otherAccounts, kind, course, chapterDone, chapterTotal, chapterTitle, step
+            case aiActive, solvedQuestions, totalQuestions, doneBatches, totalBatches, runSolved
+            case failedBatches, failedSolves, startedAt, endedAt, detail
+        }
 
-        var fraction: Double {
+        init(phase: Phase, title: String, otherAccounts: Int, kind: String, course: String?,
+             chapterDone: Int, chapterTotal: Int, chapterTitle: String?, step: String?,
+             aiActive: Bool, solvedQuestions: Int, totalQuestions: Int, doneBatches: Int, totalBatches: Int,
+             runSolved: Int, failedBatches: Int, failedSolves: Int,
+             startedAt: Date, endedAt: Date?, detail: String?) {
+            self.phase = phase
+            self.title = title
+            self.otherAccounts = otherAccounts
+            self.kind = kind
+            self.course = course
+            self.chapterDone = chapterDone
+            self.chapterTotal = chapterTotal
+            self.chapterTitle = chapterTitle
+            self.step = step
+            self.aiActive = aiActive
+            self.solvedQuestions = solvedQuestions
+            self.totalQuestions = totalQuestions
+            self.doneBatches = doneBatches
+            self.totalBatches = totalBatches
+            self.runSolved = runSolved
+            self.failedBatches = failedBatches
+            self.failedSolves = failedSolves
+            self.startedAt = startedAt
+            self.endedAt = endedAt
+            self.detail = detail
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            phase = (try? c.decodeIfPresent(Phase.self, forKey: .phase)) ?? .interrupted
+            title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+            otherAccounts = (try? c.decodeIfPresent(Int.self, forKey: .otherAccounts)) ?? 0
+            kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? "课程"
+            course = try? c.decodeIfPresent(String.self, forKey: .course)
+            chapterDone = (try? c.decodeIfPresent(Int.self, forKey: .chapterDone)) ?? 0
+            chapterTotal = (try? c.decodeIfPresent(Int.self, forKey: .chapterTotal)) ?? 0
+            chapterTitle = try? c.decodeIfPresent(String.self, forKey: .chapterTitle)
+            step = try? c.decodeIfPresent(String.self, forKey: .step)
+            aiActive = (try? c.decodeIfPresent(Bool.self, forKey: .aiActive)) ?? false
+            solvedQuestions = (try? c.decodeIfPresent(Int.self, forKey: .solvedQuestions)) ?? 0
+            totalQuestions = (try? c.decodeIfPresent(Int.self, forKey: .totalQuestions)) ?? 0
+            doneBatches = (try? c.decodeIfPresent(Int.self, forKey: .doneBatches)) ?? 0
+            totalBatches = (try? c.decodeIfPresent(Int.self, forKey: .totalBatches)) ?? 0
+            runSolved = (try? c.decodeIfPresent(Int.self, forKey: .runSolved)) ?? 0
+            failedBatches = (try? c.decodeIfPresent(Int.self, forKey: .failedBatches)) ?? 0
+            failedSolves = (try? c.decodeIfPresent(Int.self, forKey: .failedSolves)) ?? 0
+            startedAt = (try? c.decodeIfPresent(Date.self, forKey: .startedAt)) ?? Date()
+            endedAt = try? c.decodeIfPresent(Date.self, forKey: .endedAt)
+            detail = try? c.decodeIfPresent(String.self, forKey: .detail)
+        }
+
+        var isFinished: Bool { phase != .running && phase != .waiting }
+
+        var isCourse: Bool { kind == "课程" }
+
+        /// Account line: "账号 1" or "账号 1 等 3 个账号".
+        var accountLine: String {
+            otherAccounts > 0 ? "\(title) 等 \(otherAccounts + 1) 个账号" : title
+        }
+
+        var aiFraction: Double {
             guard totalBatches > 0 else { return 0 }
             return min(1, max(0, Double(doneBatches) / Double(totalBatches)))
         }
 
-        var deepLink: URL? {
-            if let accountID { return URL(string: "uxs://account/\(accountID)") }
-            return URL(string: "uxs://course")
+        var chapterFraction: Double {
+            guard chapterTotal > 0 else { return 0 }
+            return min(1, max(0, Double(chapterDone) / Double(chapterTotal)))
         }
+
+        /// The progress the compact views show: answering while it runs, else chapters.
+        var fraction: Double { aiActive ? aiFraction : chapterFraction }
 
         var phaseTitle: String {
             switch phase {
-            case .running: return "AI 答题中"
+            case .running: return aiActive ? "AI 答题中" : "运行中"
+            case .waiting: return "等待确认"
             case .succeeded: return "已完成"
             case .partial: return "已完成（部分失败）"
-            case .failed: return "答题失败"
+            case .failed: return "失败"
+            case .stopped: return "已停止"
             case .interrupted: return "已中断"
             }
         }
 
+        /// "题目 3/10 · 批次 1/3" while answering.
+        var aiLine: String {
+            "AI 答题 \(solvedQuestions)/\(totalQuestions) 题 · 批次 \(doneBatches)/\(totalBatches)"
+        }
+
+        var chapterLine: String? {
+            chapterTotal > 0 ? "章节 \(chapterDone)/\(chapterTotal)" : nil
+        }
+
+        /// One line for a final state: 章节 12/12 · 答题成功 N 题 · 失败 M 批.
         var summary: String {
-            switch phase {
-            case .running:
-                return "题目 \(solvedQuestions)/\(totalQuestions) · 批次 \(doneBatches)/\(totalBatches)"
-            case .succeeded:
-                return "成功 \(solvedQuestions) 题"
-            case .partial, .failed:
-                return "成功 \(solvedQuestions) 题 · 失败 \(failedBatches) 批"
-            case .interrupted:
-                return "应用已退出，已答 \(solvedQuestions)/\(totalQuestions) 题"
-            }
+            var parts: [String] = []
+            if isCourse, let chapterLine { parts.append(chapterLine) }
+            let solved = runSolved
+            if solved > 0 || !isCourse { parts.append("答题成功 \(solved) 题") }
+            if failedBatches > 0 { parts.append("失败 \(failedBatches) 批") }
+            if failedSolves > 0 && failedBatches == 0 { parts.append("答题失败 \(failedSolves) 次") }
+            if parts.isEmpty { parts.append(kind) }
+            return parts.joined(separator: " · ")
         }
     }
 

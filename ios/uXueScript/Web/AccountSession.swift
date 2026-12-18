@@ -41,6 +41,20 @@ struct CourseProgress: Equatable {
     var task = TaskProgress()
 }
 
+/// Display names of course task point categories (进度 tab, Live Activity).
+enum TaskCategory {
+    static func name(_ category: String) -> String {
+        switch category {
+        case "Video": return "视频"
+        case "Audio": return "音频"
+        case "PDF": return "文档"
+        case "Quiz": return "章节测验"
+        case "Classroom": return "课堂回看"
+        default: return category
+        }
+    }
+}
+
 /// `UrlStack`: the desktop keeps its own history of finished page loads for back/forward.
 struct URLStack {
     private(set) var urls: [URL] = []
@@ -147,6 +161,11 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     var task = TaskSession()
     var metadata: [String: CourseMetadata] = [:]
     private var queuedPrompt = false
+    /// `solve_questions` calls of this account still waiting for the model.
+    private(set) var solvingCount = 0
+    /// A 作业 / 考试 answering run of the current document: from its `solve_questions` until the
+    /// page's result confirm (or the document goes away).
+    private var pageRun: LiveRunKind?
 
     var label: String { "third-party-\(id.uuidString.lowercased())" }
 
@@ -210,11 +229,13 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     // MARK: Toolbar navigation (commands/webview.rs + navigation.rs): clears the task session.
 
     func goHome(_ url: URL) {
+        RunActivityController.shared.markStopped(id)
         task.clear()
         load(url)
     }
 
     func reload() {
+        RunActivityController.shared.markStopped(id)
         task.clear()
         if webView.url == nil, let current = history.current {
             load(current)
@@ -224,12 +245,14 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     }
 
     func goBack() {
+        RunActivityController.shared.markStopped(id)
         task.clear()
         guard let url = history.back() else { return }
         load(url)
     }
 
     func goForward() {
+        RunActivityController.shared.markStopped(id)
         task.clear()
         guard let url = history.forward() else { return }
         load(url)
@@ -240,6 +263,7 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     /// `confirm` command: one prompt per page; a second concurrent request returns false.
     /// The prompt waits while another account is shown and is cancelled when the page navigates.
     func requestConfirm(message: String, options: JSON?, completion: @escaping (Bool) -> Void) {
+        noteResultConfirm(message)
         if let prompt, prompt.isOpen {
             logDebug("已忽略账号 [\(id)] 的重复课程确认请求")
             completion(false)
@@ -255,9 +279,11 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
             completion(value)
             guard let self else { return }
             if self.prompt?.isOpen == false { self.prompt = nil }
+            RunActivityController.shared.refresh()
         }
         prompt = request
         app?.objectWillChange.send()
+        RunActivityController.shared.refresh()
     }
 
     func cancelPrompt() {
@@ -265,6 +291,68 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
             self.prompt = nil
             prompt.finish(false)
         }
+    }
+
+    /// The result confirm of work.js / exam.js ends that answering run (Live Activity): "答案已填写…"
+    /// = done, "作业处理失败…" / "考试处理失败…" = failed. Other confirms (the start question,
+    /// mid-run questions) only show as 等待确认.
+    private func noteResultConfirm(_ message: String) {
+        let page = URLClassifier.classify(webView.url)
+        guard page == .work || page == .exam else { return }
+        let outcome: RunActivityController.Outcome
+        if message.hasPrefix("答案已填写") {
+            outcome = .completed
+        } else if message.hasPrefix("作业处理失败") || message.hasPrefix("考试处理失败") {
+            outcome = .failed(message)
+        } else {
+            return
+        }
+        pageRun = nil
+        RunActivityController.shared.accountEnded(id, outcome: outcome)
+    }
+
+    /// Live Activity input: whether this account is 运行中 and what it is doing.
+    var liveSnapshot: LiveRunSnapshot {
+        let courseRunning = progress.state == .executing || task.returnTrip != nil || (task.courseActive && task.resume)
+        let examRunning = task.exam != nil
+        var snapshot = LiveRunSnapshot()
+        snapshot.running = courseRunning || examRunning || pageRun != nil || solvingCount > 0
+        if examRunning {
+            snapshot.kind = .exam
+        } else if let pageRun {
+            snapshot.kind = pageRun
+        } else if courseRunning {
+            snapshot.kind = .course
+        } else {
+            switch URLClassifier.classify(webView.url) {
+            case .work: snapshot.kind = .work
+            case .exam: snapshot.kind = .exam
+            default: snapshot.kind = .course
+            }
+        }
+        snapshot.waitingConfirm = prompt?.isOpen == true
+        switch snapshot.kind {
+        case .course:
+            snapshot.course = progress.metadata?.title
+            snapshot.chapter = progress.chapter
+            if !progress.task.category.isEmpty {
+                snapshot.step = "第 \(progress.task.index + 1) 个 · \(TaskCategory.name(progress.task.category))"
+            }
+        case .exam:
+            if solvingCount > 0 {
+                snapshot.step = "AI 答题"
+            } else if let state = task.exam?.value,
+                      let phase = state["phase"]?.stringValue,
+                      let index = state["index"]?.intValue,
+                      let total = state["entries"]?.arrayValue?.count, total > 0 {
+                snapshot.step = "\(phase == "collect" ? "采集" : "填写")第 \(min(index + 1, total))/\(total) 题"
+            } else if pageRun != nil {
+                snapshot.step = "填写答案"
+            }
+        case .work:
+            snapshot.step = solvingCount > 0 ? "AI 答题" : "填写答案"
+        }
+        return snapshot
     }
 
     // MARK: Status (CourseRuntime::apply_status)
@@ -301,10 +389,12 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
             logInfo("账号 [\(id)] 课程任务取消")
             task.clear()
             progress = CourseProgress()
+            RunActivityController.shared.accountEnded(id, outcome: .stopped("已取消"))
         case "finish":
             logInfo("账号 [\(id)] 课程任务完成")
             task.clear()
             progress.state = .finished
+            RunActivityController.shared.accountEnded(id, outcome: .completed)
         default:
             throw QuizError("未知的课程状态 \(kind)")
         }
@@ -525,11 +615,16 @@ extension AccountSession: WKScriptMessageHandler {
             let activeID = app.config.activeProvider
             let general = app.config.general
             let started = Date()
-            // Live Activity: joins once the solver starts calling the model, left in every outcome below.
-            let tracker = SolveTracker(accountID: id,
-                                       accountName: app.accounts.first(where: { $0.id == id })?.name ?? "账号",
-                                       kind: SolveTracker.kind(for: webView.url))
+            // Live Activity: a 作业/考试 page runs from here until its result confirm; the tracker
+            // adds the answering progress once the solver starts calling the model.
+            switch URLClassifier.classify(webView.url) {
+            case .work: pageRun = .work
+            case .exam: pageRun = .exam
+            default: break
+            }
+            let tracker = SolveTracker(accountID: id)
             let observer = tracker.observer
+            solvingCount += 1
             app.beginSolving()
             Task {
                 do {
@@ -537,6 +632,7 @@ extension AccountSession: WKScriptMessageHandler {
                     logInfo("求解返回 \(answers.count) 条答案，耗时 \(Int(Date().timeIntervalSince(started) * 1000)) ms")
                     await MainActor.run {
                         tracker.finish(error: nil)
+                        self.solvingCount = max(0, self.solvingCount - 1)
                         app.endSolving()
                         done(.success(.array(answers.map { $0.json })))
                     }
@@ -545,6 +641,7 @@ extension AccountSession: WKScriptMessageHandler {
                     logError("求解失败，耗时 \(Int(Date().timeIntervalSince(started) * 1000)) ms: \(message)")
                     await MainActor.run {
                         tracker.finish(error: message)
+                        self.solvingCount = max(0, self.solvingCount - 1)
                         app.endSolving()
                         done(.failure(error))
                     }
@@ -588,7 +685,9 @@ extension AccountSession: WKNavigationDelegate {
     /// page ends its confirmation. A provisional load that fails or turns into a download leaves
     /// the old page (and its pending prompt) in place.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        pageRun = nil
         cancelPrompt()
+        RunActivityController.shared.refresh()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

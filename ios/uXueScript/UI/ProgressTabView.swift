@@ -87,7 +87,7 @@ private struct AccountProgressView: View {
                     LabeledContent("页签", value: "\(progress.tab.index + 1)/\(progress.tab.total)")
                 }
                 if !progress.task.category.isEmpty {
-                    LabeledContent("任务点", value: "第 \(progress.task.index + 1) 个 · \(categoryName(progress.task.category))")
+                    LabeledContent("任务点", value: "第 \(progress.task.index + 1) 个 · \(TaskCategory.name(progress.task.category))")
                 }
             }
             if let url = session.currentURL {
@@ -100,17 +100,6 @@ private struct AccountProgressView: View {
         .padding(.vertical, 4)
         .task(id: progress.metadata?.cover) {
             await loadCover(progress.metadata?.cover)
-        }
-    }
-
-    private func categoryName(_ category: String) -> String {
-        switch category {
-        case "Video": return "视频"
-        case "Audio": return "音频"
-        case "PDF": return "文档"
-        case "Quiz": return "章节测验"
-        case "Classroom": return "课堂回看"
-        default: return category
         }
     }
 

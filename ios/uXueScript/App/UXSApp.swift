@@ -9,7 +9,6 @@ struct UXSApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(app)
-                .onOpenURL { url in app.handleDeepLink(url) }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -18,6 +17,8 @@ struct UXSApp: App {
                 app.save()
             case .active:
                 app.refreshRunningState()
+                // A run that became 运行中 while backgrounded gets its Live Activity now.
+                RunActivityController.shared.applicationDidBecomeActive()
             default:
                 break
             }

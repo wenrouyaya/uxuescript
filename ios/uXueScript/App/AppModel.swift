@@ -41,8 +41,9 @@ final class AppModel: ObservableObject {
         }
         WebStage.shared.sync(order: config.tabs.items.map { $0.id }, active: config.tabs.active, sessions: sessions)
         Task { await cleanupDataStores() }
-        // Live Activities left over from an earlier launch (crash / force quit) are ended now.
-        SolveActivityController.shared.cleanUpOnLaunch()
+        // Live Activity: remembers the model; activities left over from an earlier launch
+        // (crash / force quit) are ended now.
+        RunActivityController.shared.attach(self)
     }
 
     // MARK: Persistence
@@ -83,6 +84,8 @@ final class AppModel: ObservableObject {
         mutate { $0.tabs.active = id }
         WebStage.shared.sync(order: config.tabs.items.map { $0.id }, active: id, sessions: sessions)
         objectWillChange.send()
+        // The Live Activity shows the selected account when it runs.
+        RunActivityController.shared.refresh()
     }
 
     /// Lowest unused "账号 N", like the desktop tab strip (TheAccordionTabs addTab).
@@ -240,23 +243,6 @@ final class AppModel: ObservableObject {
     func setDevice(_ device: DeviceConfig) {
         mutate { $0.device = device }
         applyRunningStateNow()
-    }
-
-    // MARK: Deep links (Live Activity)
-
-    /// `uxs://account/<uuid>` selects that account and shows 课程; `uxs://course` just shows 课程.
-    func handleDeepLink(_ url: URL) {
-        guard url.scheme?.lowercased() == "uxs" else { return }
-        selectedTab = .course
-        if url.host?.lowercased() == "account",
-           let raw = url.pathComponents.first(where: { $0 != "/" }),
-           let id = UUID(uuidString: raw) {
-            if sessions[id] != nil {
-                select(id)
-            } else {
-                logDebug("链接中的账号 [\(raw)] 已不存在")
-            }
-        }
     }
 
     func setLogLevel(_ level: String) {
@@ -463,6 +449,7 @@ final class AppModel: ObservableObject {
     /// Turning on is immediate; turning off waits a little so the reload between two pages of one
     /// run does not let the screen lock or stop the background audio session.
     func refreshRunningState() {
+        RunActivityController.shared.refresh()
         if isRunning {
             idleOff?.cancel()
             idleOff = nil
