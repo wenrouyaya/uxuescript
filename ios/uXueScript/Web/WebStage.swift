@@ -109,10 +109,42 @@ struct WebStageView: UIViewRepresentable {
 final class KeepAlive {
     static let shared = KeepAlive()
     private var player: AVAudioPlayer?
+    private var wanted = false
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        // A phone call, Siri or an alarm interrupts the session and stops the player; without a
+        // restart the process would quietly lose its background keep-alive. A media-services reset
+        // invalidates the player outright.
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let ended = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .ended
+            MainActor.assumeIsolated {
+                if ended { KeepAlive.shared.restart(reason: "音频中断结束") }
+            }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { KeepAlive.shared.restart(reason: "系统媒体服务重置") }
+        })
+    }
+
+    private func restart(reason: String) {
+        guard wanted else { return }
+        player?.stop()
+        player = nil
+        logInfo("\(reason)，重新开启后台保活")
+        setActive(true)
+    }
 
     func setActive(_ active: Bool) {
+        wanted = active
         if active {
-            guard player == nil else { return }
+            if let player {
+                if player.isPlaying { return }
+                // Stopped by an interruption we did not see end; start it again.
+                self.player = nil
+            }
             do {
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])

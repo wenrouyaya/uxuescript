@@ -495,6 +495,7 @@ extension AccountSession: WKScriptMessageHandler {
                 return
             }
             task.exam = (key: key, value: value)
+            app.refreshRunningState()
             done(.success(.null))
 
         case "read_exam_state":
@@ -508,6 +509,7 @@ extension AccountSession: WKScriptMessageHandler {
         case "clear_exam_state":
             let key = args["key"]?.stringValue ?? ""
             if task.exam?.key == key { task.exam = nil }
+            app.refreshRunningState()
             done(.success(.null))
 
         case "solve_questions":
@@ -572,7 +574,12 @@ extension AccountSession: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         isLoading = true
-        // A new document ends the old page's confirmation.
+    }
+
+    /// wry reports `PageLoadEvent::Started` on commit: only a document that actually replaces the
+    /// page ends its confirmation. A provisional load that fails or turns into a download leaves
+    /// the old page (and its pending prompt) in place.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         cancelPrompt()
     }
 

@@ -51,7 +51,6 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData \
             MARKETING_VERSION="$VERSION" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -65,10 +64,11 @@ jobs:
           APP="build/DerivedData/Build/Products/Release-iphoneos/uXueScript.app"
           test -d "$APP"
           plutil -p "$APP/Info.plist"
+          BUILD="$(plutil -extract CFBundleVersion raw "$APP/Info.plist")"
           ls "$APP/Bundled/Scripts" "$APP/Bundled/Prompts" "$APP/Bundled/Data"
           rm -rf build/ipa && mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/
-          (cd build/ipa && zip -qry "../uXueScript-iOS-$VERSION.ipa" Payload)
+          (cd build/ipa && zip -qry "../uXueScript-iOS-$VERSION-b$BUILD.ipa" Payload)
           ls -l build/*.ipa
 
       - name: Upload IPA

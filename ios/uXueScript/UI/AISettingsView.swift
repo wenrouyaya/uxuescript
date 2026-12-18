@@ -71,7 +71,7 @@ struct AISettingsView: View {
     private var providerSection: some View {
         Section {
             Picker("服务商", selection: Binding(get: { providerID }, set: { id in
-                run { try app.switchProvider(app.config.providers[id]?.name ?? id) }
+                run { try app.switchProvider(id) }
             })) {
                 ForEach(app.sortedProviders) { item in
                     Text(item.provider.isCustom ? "\(item.provider.name)（自定义）" : item.provider.name).tag(item.id)
@@ -93,7 +93,7 @@ struct AISettingsView: View {
                     run {
                         let name = provider.name
                         if let first = app.sortedProviders.first(where: { $0.id != providerID }) {
-                            try app.switchProvider(first.provider.name)
+                            try app.switchProvider(first.id)
                         }
                         try app.removeProvider(name)
                     }

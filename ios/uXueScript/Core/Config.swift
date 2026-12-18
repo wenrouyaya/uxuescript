@@ -70,18 +70,42 @@ struct JSONBox: Codable, Equatable {
     }
 }
 
-/// Mirrors `OptionsConfig` (course options).
+/// Mirrors `OptionsConfig` (course options). Decoding follows `#[serde(default)]`: a missing
+/// field keeps its default, except `switchingCd`, whose absence means the delay was turned off
+/// (a nil optional is not written, like TOML not storing None).
 struct OptionsConfig: Codable, Equatable {
     var muteWebview: Bool = true
     var lockSpeed: Double? = nil
     var switchingCd: Double? = 1.0
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        muteWebview = (try? c.decodeIfPresent(Bool.self, forKey: .muteWebview)) ?? true
+        lockSpeed = try? c.decodeIfPresent(Double.self, forKey: .lockSpeed)
+        switchingCd = try? c.decodeIfPresent(Double.self, forKey: .switchingCd)
+    }
 }
 
 /// Mirrors `GeneralConfig`; label language and theme are desktop-only and dropped.
+/// Missing fields keep their defaults; concurrency and batch size are non-zero like `NonZeroU32`.
 struct GeneralConfig: Codable, Equatable {
     var oldHome: Bool = false
     var concurrency: Int = 10
     var batchSize: Int = 5
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = GeneralConfig()
+        oldHome = (try? c.decodeIfPresent(Bool.self, forKey: .oldHome)) ?? defaults.oldHome
+        let concurrency = (try? c.decodeIfPresent(Int.self, forKey: .concurrency)) ?? defaults.concurrency
+        self.concurrency = concurrency > 0 ? concurrency : defaults.concurrency
+        let batchSize = (try? c.decodeIfPresent(Int.self, forKey: .batchSize)) ?? defaults.batchSize
+        self.batchSize = batchSize > 0 ? batchSize : defaults.batchSize
+    }
 }
 
 struct AccountTab: Codable, Equatable, Identifiable {
@@ -103,6 +127,38 @@ struct TabsConfig: Codable, Equatable {
 struct DeviceConfig: Codable, Equatable {
     var keepScreenOn: Bool = true
     var backgroundAudio: Bool = true
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        keepScreenOn = (try? c.decodeIfPresent(Bool.self, forKey: .keepScreenOn)) ?? true
+        backgroundAudio = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundAudio)) ?? true
+    }
+}
+
+/// Decodes a dictionary entry by entry so one malformed provider does not discard the others.
+private struct LossyProviders: Decodable {
+    var providers: [String: LLMProvider] = [:]
+    var dropped: [String] = []
+
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        for key in c.allKeys {
+            if let provider = try? c.decode(LLMProvider.self, forKey: key) {
+                providers[key.stringValue] = provider
+            } else {
+                dropped.append(key.stringValue)
+            }
+        }
+    }
 }
 
 struct AppConfigData: Codable {
@@ -131,19 +187,46 @@ struct AppConfigData: Codable {
         self.providers = providers
     }
 
-    /// Missing fields fall back to defaults like `#[serde(default)]`.
+    /// Missing fields fall back to defaults like `#[serde(default)]`. A field that is present but
+    /// malformed is recorded in `decodeIssues` instead of being silently replaced, so the store can
+    /// pause saving (like a TOML parse error on desktop) rather than overwrite saved accounts or
+    /// custom providers with defaults.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = AppConfigData.makeDefault()
-        version = (try? c.decode(String.self, forKey: .version)) ?? ""
-        tabs = (try? c.decode(TabsConfig.self, forKey: .tabs)) ?? defaults.tabs
-        logLevel = (try? c.decode(String.self, forKey: .logLevel)) ?? defaults.logLevel
-        options = (try? c.decode(OptionsConfig.self, forKey: .options)) ?? defaults.options
-        general = (try? c.decode(GeneralConfig.self, forKey: .general)) ?? defaults.general
-        device = (try? c.decode(DeviceConfig.self, forKey: .device)) ?? defaults.device
-        activeProvider = (try? c.decode(String.self, forKey: .activeProvider)) ?? defaults.activeProvider
-        providers = (try? c.decode([String: LLMProvider].self, forKey: .providers)) ?? defaults.providers
+        var issues: [String] = []
+        func field<T: Decodable>(_ type: T.Type, _ key: CodingKeys, _ fallback: T) -> T {
+            guard c.contains(key) else { return fallback }
+            do {
+                return try c.decodeIfPresent(type, forKey: key) ?? fallback
+            } catch {
+                issues.append(key.rawValue)
+                return fallback
+            }
+        }
+        version = field(String.self, .version, "")
+        tabs = field(TabsConfig.self, .tabs, defaults.tabs)
+        logLevel = field(String.self, .logLevel, defaults.logLevel)
+        options = field(OptionsConfig.self, .options, defaults.options)
+        general = field(GeneralConfig.self, .general, defaults.general)
+        device = field(DeviceConfig.self, .device, defaults.device)
+        activeProvider = field(String.self, .activeProvider, defaults.activeProvider)
+        if c.contains(.providers) {
+            if let lossy = try? c.decode(LossyProviders.self, forKey: .providers) {
+                providers = lossy.providers
+                issues += lossy.dropped.map { "providers.\($0)" }
+            } else {
+                providers = defaults.providers
+                issues.append(CodingKeys.providers.rawValue)
+            }
+        } else {
+            providers = defaults.providers
+        }
+        decodeIssues = issues
     }
+
+    /// Fields that were present but could not be decoded (not persisted).
+    var decodeIssues: [String] = []
 
     static func defaultProviders() -> [String: LLMProvider] {
         guard let url = Resources.url("Data/providers.default.json"),
@@ -225,10 +308,19 @@ enum ConfigStore {
                     config.providers[id] = provider
                 }
             }
-            if config.tabs.items.isEmpty || !config.tabs.items.contains(where: { $0.id == config.tabs.active }) {
+            // startup_order: no duplicate ids; an unknown active tab falls back to the first one
+            // instead of discarding every saved account.
+            var seen = Set<UUID>()
+            config.tabs.items = config.tabs.items.filter { seen.insert($0.id).inserted }
+            if config.tabs.items.isEmpty {
                 config.tabs = TabsConfig.makeDefault()
+            } else if !config.tabs.items.contains(where: { $0.id == config.tabs.active }) {
+                config.tabs.active = config.tabs.items[0].id
             }
             config.version = AppInfo.version
+            if !config.decodeIssues.isEmpty {
+                return (config, "config.json 中的 \(config.decodeIssues.joined(separator: "、")) 无法解析，本次运行已用默认值代替且暂停保存，请修复后重启")
+            }
             return (config, nil)
         } catch {
             return (AppConfigData.makeDefault(), "解析 config.json 失败，本次运行使用默认配置且暂停保存，请修复后重启")

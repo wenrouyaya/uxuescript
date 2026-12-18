@@ -42,7 +42,7 @@ private struct CourseToolbar: View {
                 }
                 Divider()
                 Button {
-                    newAccountName = "账号 \(app.accounts.count + 1)"
+                    newAccountName = app.nextAccountName()
                     showingNewAccount = true
                 } label: {
                     Label("新建账号", systemImage: "plus")

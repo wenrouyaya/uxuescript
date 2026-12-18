@@ -83,6 +83,14 @@ final class AppModel: ObservableObject {
         objectWillChange.send()
     }
 
+    /// Lowest unused "账号 N", like the desktop tab strip (TheAccordionTabs addTab).
+    func nextAccountName() -> String {
+        let names = Set(config.tabs.items.map { $0.name })
+        var serial = 1
+        while names.contains("账号 \(serial)") { serial += 1 }
+        return "账号 \(serial)"
+    }
+
     func openAccount(name: String) throws {
         guard config.tabs.items.count < Self.accountLimit else {
             throw QuizError("最多打开 \(Self.accountLimit) 个标签页")
@@ -92,7 +100,7 @@ final class AppModel: ObservableObject {
         let session = AccountSession(id: id, app: self)
         sessions[id] = session
         mutate {
-            $0.tabs.items.append(AccountTab(id: id, name: trimmed.isEmpty ? "账号 \($0.tabs.items.count + 1)" : trimmed))
+            $0.tabs.items.append(AccountTab(id: id, name: trimmed.isEmpty ? nextAccountName() : trimmed))
             $0.tabs.active = id
         }
         session.load(homeURL)
@@ -151,14 +159,15 @@ final class AppModel: ObservableObject {
     /// Removes data stores of accounts that are no longer configured (save_on_exit cleanup).
     private func cleanupDataStores() async {
         guard loadWarning == nil else { return }
-        let keep = Set(config.tabs.items.map { $0.id })
         let all: [UUID] = await withCheckedContinuation { (continuation: CheckedContinuation<[UUID], Never>) in
             WKWebsiteDataStore.fetchAllDataStoreIdentifiers { ids in
                 continuation.resume(returning: ids)
             }
         }
+        // Read the live account list after the fetch: an account opened meanwhile must be kept.
+        let keep = Set(config.tabs.items.map { $0.id }).union(sessions.keys)
         var removed = 0
-        for id in all where !keep.contains(id) {
+        for id in all where !keep.contains(id) && sessions[id] == nil {
             do {
                 try await WKWebsiteDataStore.remove(forIdentifier: id)
                 removed += 1
@@ -170,7 +179,10 @@ final class AppModel: ObservableObject {
     }
 
     /// `clear_webview_data` (factory = false) and `factory_reset` (factory = true).
-    func reset(factory: Bool) async {
+    func reset(factory: Bool) async throws {
+        // Desktop `Config::reset` refuses to write while saving is paused; do not delete the
+        // accounts' data when the new account list cannot be saved.
+        if let loadWarning { throw QuizError(loadWarning) }
         let old = sessions
         for session in old.values {
             session.cancelPrompt()
@@ -225,7 +237,7 @@ final class AppModel: ObservableObject {
 
     func setDevice(_ device: DeviceConfig) {
         mutate { $0.device = device }
-        refreshRunningState()
+        applyRunningStateNow()
     }
 
     func setLogLevel(_ level: String) {
@@ -264,7 +276,10 @@ final class AppModel: ObservableObject {
 
     func switchProvider(_ name: String) throws {
         let normalized = name.trimmingCharacters(in: .whitespaces).lowercased()
-        guard let id = config.providers.first(where: { $0.key.lowercased() == normalized || $0.value.name.lowercased() == normalized })?.key else {
+        // An exact id wins, so a custom provider whose name equals a built-in id cannot be
+        // confused with it (dictionary order is unstable).
+        let exact = config.providers[name] != nil ? name : nil
+        guard let id = exact ?? config.providers.first(where: { $0.key.lowercased() == normalized || $0.value.name.lowercased() == normalized })?.key else {
             throw QuizError("找不到 ID 为 [\(name)] 的大模型提供商")
         }
         mutate { $0.activeProvider = id }
@@ -382,12 +397,42 @@ final class AppModel: ObservableObject {
         refreshRunningState()
     }
 
+    /// A course run spans several documents: every page load resets `progress` to loading, and a
+    /// task page opened with navigate_to_task (classroom replay) or a paged exam between reloads
+    /// sends no course status. The task session's return trip / exam state mark those as running.
     var isRunning: Bool {
-        solving > 0 || sessions.values.contains { $0.progress.state == .executing }
+        solving > 0 || sessions.values.contains {
+            $0.progress.state == .executing || $0.task.returnTrip != nil || $0.task.exam != nil
+        }
     }
 
+    private var idleOff: Task<Void, Never>?
+
+    /// Turning on is immediate; turning off waits a little so the reload between two pages of one
+    /// run does not let the screen lock or stop the background audio session.
     func refreshRunningState() {
-        let running = isRunning
+        if isRunning {
+            idleOff?.cancel()
+            idleOff = nil
+            applyRunning(true)
+        } else if idleOff == nil {
+            idleOff = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.idleOff = nil
+                self.applyRunning(self.isRunning)
+            }
+        }
+    }
+
+    /// Settings changes apply at once.
+    func applyRunningStateNow() {
+        idleOff?.cancel()
+        idleOff = nil
+        applyRunning(isRunning)
+    }
+
+    private func applyRunning(_ running: Bool) {
         UIApplication.shared.isIdleTimerDisabled = running && config.device.keepScreenOn
         KeepAlive.shared.setActive(running && config.device.backgroundAudio)
     }

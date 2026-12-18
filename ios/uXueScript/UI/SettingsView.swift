@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var renameDraft = ""
     @State private var showingNewAccount = false
     @State private var newAccountName = ""
+    @State private var closing: AccountTab?
 
     enum ResetAction: Identifiable {
         case clear, factory
@@ -43,7 +44,11 @@ struct SettingsView: View {
                     let factory = confirmAction == .factory
                     busy = true
                     Task {
-                        await app.reset(factory: factory)
+                        do {
+                            try await app.reset(factory: factory)
+                        } catch {
+                            self.error = Solver.describe(error)
+                        }
                         busy = false
                         reloadDrafts()
                     }
@@ -60,6 +65,16 @@ struct SettingsView: View {
                     if let account = renaming { app.rename(account.id, to: renameDraft) }
                     renaming = nil
                 }
+            }
+            // Desktop asks before deleting a course tab (its login state cannot be restored).
+            .alert("确认删除标签页？", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
+                   presenting: closing) { account in
+                Button("取消", role: .cancel) {}
+                Button("确认删除", role: .destructive) {
+                    do { try app.close(account.id) } catch { self.error = Solver.describe(error) }
+                }
+            } message: { account in
+                Text("删除「\(account.name)」后，该标签页中正在运行的任务将停止，应用也将无法恢复该标签页的登录状态。")
             }
             .alert("新建账号", isPresented: $showingNewAccount) {
                 TextField("名称", text: $newAccountName)
@@ -120,7 +135,7 @@ struct SettingsView: View {
                 .swipeActions(edge: .trailing) {
                     if app.accounts.count > 1 {
                         Button("关闭", role: .destructive) {
-                            do { try app.close(account.id) } catch { self.error = Solver.describe(error) }
+                            closing = account
                         }
                     }
                     Button("重命名") {
@@ -130,7 +145,7 @@ struct SettingsView: View {
                 }
             }
             Button {
-                newAccountName = "账号 \(app.accounts.count + 1)"
+                newAccountName = app.nextAccountName()
                 showingNewAccount = true
             } label: {
                 Label("新建账号", systemImage: "plus")
@@ -202,7 +217,7 @@ struct SettingsView: View {
     /// Empty disables; otherwise a positive number (desktop `optionalPositiveNumber`).
     private func saveOptions() {
         func parse(_ text: String) -> (ok: Bool, value: Double?) {
-            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
             if trimmed.isEmpty { return (true, nil) }
             guard let value = Double(trimmed), value > 0, value.isFinite else { return (false, nil) }
             return (true, value)
