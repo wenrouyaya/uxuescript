@@ -17,8 +17,8 @@ enum LLMProtocol: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// Mirrors `LLMProvider`. The API key is not part of the persisted JSON; it lives in the Keychain
-/// under the provider id and is attached when a request is made.
+/// Mirrors `LLMProvider`. The API key is not part of the persisted JSON; it lives in `KeyStore`
+/// (Keychain, else a protected file) under the provider id and is attached when a request is made.
 struct LLMProvider: Codable, Equatable {
     var name: String
     var isCustom: Bool

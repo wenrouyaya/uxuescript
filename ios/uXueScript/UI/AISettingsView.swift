@@ -1,10 +1,14 @@
 import SwiftUI
 
 /// Replaces TheAPIPanel + useLLMProviders: provider/model selection, custom OpenAI-compatible
-/// providers, endpoint, API key (Keychain), connection test, concurrency and batch size.
+/// providers, endpoint, API key (Keychain / file fallback), connection test, concurrency and batch size.
 struct AISettingsView: View {
     @EnvironmentObject private var app: AppModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var keyDraft = ""
+    /// Provider id the key draft belongs to; a draft is only ever saved under this id.
+    @State private var keyDraftOwner = ""
+    @FocusState private var keyFocused: Bool
     @State private var endpointDraft = ""
     @State private var concurrencyDraft = ""
     @State private var batchDraft = ""
@@ -33,7 +37,14 @@ struct AISettingsView: View {
             }
             .navigationTitle("AI 设置")
             .onAppear(perform: reloadDrafts)
+            .onDisappear { _ = saveKeyDraft(explicit: false, showAlert: false) }
             .onChange(of: app.activeProviderID) { _, _ in reloadDrafts() }
+            .onChange(of: keyFocused) { _, focused in
+                if !focused { saveKeyDraft(explicit: false, showAlert: true) }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { saveKeyDraft(explicit: false, showAlert: false) }
+            }
             .alert(message?.title ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("确定", role: .cancel) {}
             } message: {
@@ -49,7 +60,11 @@ struct AISettingsView: View {
             .alert("重命名服务商", isPresented: $showingRename) {
                 TextField("名称", text: $renameDraft)
                 Button("取消", role: .cancel) {}
-                Button("保存") { run { try app.renameProvider(providerID, to: renameDraft) } }
+                Button("保存") {
+                    // Save a pending key draft under the old id first; the rename moves it.
+                    saveKeyDraft(explicit: false, showAlert: true)
+                    run { try app.renameProvider(providerID, to: renameDraft) }
+                }
             }
             .alert("添加模型", isPresented: $showingNewModel) {
                 TextField("模型 ID，例如 glm-4.7-flash", text: $newModelName)
@@ -79,9 +94,8 @@ struct AISettingsView: View {
             }
             if let provider, provider.isCustom {
                 Picker("协议", selection: Binding(get: { provider.proto }, set: { value in
-                    var copy = provider
-                    copy.proto = value
-                    run { try app.upsertProvider(copy) }
+                    let id = providerID
+                    run { try app.updateCustomProvider(id) { $0.proto = value } }
                 })) {
                     ForEach(LLMProtocol.allCases) { item in Text(item.title).tag(item) }
                 }
@@ -90,12 +104,13 @@ struct AISettingsView: View {
                     showingRename = true
                 }
                 Button("删除服务商", role: .destructive) {
+                    // Remove by id (the dictionary key the API key is stored under), not by name.
+                    let id = providerID
                     run {
-                        let name = provider.name
-                        if let first = app.sortedProviders.first(where: { $0.id != providerID }) {
+                        if let first = app.sortedProviders.first(where: { $0.id != id }) {
                             try app.switchProvider(first.id)
                         }
-                        try app.removeProvider(name)
+                        try app.removeProvider(id)
                     }
                 }
             }
@@ -189,15 +204,16 @@ struct AISettingsView: View {
                 SecureField("API Key", text: $keyDraft)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .focused($keyFocused)
                     .onSubmit(saveKey)
                 HStack {
                     Button("保存 API Key", action: saveKey)
                     Spacer()
-                    Text(app.apiKey(for: providerID) == nil ? "未配置" : "已配置")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    keyStatus
                 }
                 Button {
+                    // Typing a key and tapping 测试连接 directly must test with that key.
+                    guard saveKeyDraft(explicit: false, showAlert: true) else { return }
                     testing = true
                     Task {
                         do {
@@ -219,7 +235,7 @@ struct AISettingsView: View {
         } header: {
             Text("接口")
         } footer: {
-            Text("Endpoint 填写完整的请求地址。API Key 保存在 iOS 钥匙串，需至少 12 个 ASCII 字符；留空保存即清除。")
+            Text("Endpoint 填写完整的请求地址。API Key 需至少 12 个 ASCII 字符，输入后点「测试连接」、离开输入框或切换服务商时自动保存；保存在 iOS 钥匙串（签名不支持钥匙串时改存应用内受保护文件）。清空输入框后点「保存 API Key」即清除。")
         }
     }
 
@@ -245,10 +261,31 @@ struct AISettingsView: View {
         }
     }
 
+    /// 已配置 / 未配置, the store it came from, and whether the field holds an unsaved edit.
+    private var keyStatus: some View {
+        let source = app.apiKeySource(for: providerID)
+        let stored = app.apiKey(for: providerID) ?? ""
+        let draft = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let unsaved = keyDraftOwner == providerID && draft != stored && !(draft.isEmpty && stored.isEmpty)
+        return VStack(alignment: .trailing, spacing: 2) {
+            if source == .none {
+                Label("未配置", systemImage: "xmark.circle.fill")
+                    .foregroundStyle(.red)
+            } else {
+                Label(source == .file ? "已配置（本地文件）" : "已配置", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            }
+            if unsaved {
+                Text("有未保存的修改").foregroundStyle(.orange)
+            }
+        }
+        .font(.caption)
+    }
+
     // MARK: Actions
 
     private func reloadDrafts() {
-        keyDraft = app.apiKey(for: providerID) ?? ""
+        syncKeyDraft()
         endpointDraft = provider?.baseUrl ?? ""
         concurrencyDraft = String(app.config.general.concurrency)
         batchDraft = String(app.config.general.batchSize)
@@ -263,8 +300,57 @@ struct AISettingsView: View {
         reloadDrafts()
     }
 
+    /// When the active provider changed, auto-save the old provider's draft under its own id,
+    /// then load the new provider's key.
+    private func syncKeyDraft() {
+        guard keyDraftOwner != providerID else { return }
+        saveKeyDraft(explicit: false, showAlert: true)
+        keyDraft = app.apiKey(for: providerID) ?? ""
+        keyDraftOwner = providerID
+    }
+
+    /// Saves the key draft under `keyDraftOwner` when it differs from the stored key.
+    /// Automatic saves (explicit = false) never clear a stored key with an empty field.
+    /// Returns false when the draft could not be saved (validation or storage error).
+    @discardableResult
+    private func saveKeyDraft(explicit: Bool, showAlert: Bool) -> Bool {
+        let id = keyDraftOwner
+        guard !id.isEmpty, app.config.providers[id] != nil else { return true }
+        let draft = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stored = app.apiKey(for: id) ?? ""
+        if draft == stored { return true }
+        if draft.isEmpty && !explicit { return true }
+        do {
+            try app.setKey(draft, for: id)
+            if keyDraftOwner == id { keyDraft = app.apiKey(for: id) ?? "" }
+            return true
+        } catch {
+            let text = Solver.describe(error)
+            if showAlert {
+                message = ("API Key 未保存", text)
+            } else {
+                logWarn("API Key 未保存: \(text)")
+            }
+            return false
+        }
+    }
+
     private func saveKey() {
-        run { try app.setKey(keyDraft) }
+        let id = keyDraftOwner
+        let wasConfigured = app.apiKey(for: id) != nil
+        guard saveKeyDraft(explicit: true, showAlert: true) else { return }
+        switch app.apiKeySource(for: id) {
+        case .keychain:
+            message = ("API Key 已保存", "已保存到 iOS 钥匙串。")
+        case .file:
+            message = ("API Key 已保存", "钥匙串不可用（常见于自签安装），已保存到应用内受保护的本地文件。")
+        case .none:
+            if wasConfigured {
+                message = ("API Key 已清除", "当前服务商未配置 API Key。")
+            } else {
+                message = ("未配置 API Key", "请先输入至少 12 个 ASCII 字符的 API Key。")
+            }
+        }
     }
 
     private func saveEndpoint() {
@@ -274,9 +360,9 @@ struct AISettingsView: View {
             reloadDrafts()
             return
         }
-        var copy = provider
-        copy.baseUrl = endpointDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        run { try app.upsertProvider(copy) }
+        let id = providerID
+        let url = endpointDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        run { try app.updateCustomProvider(id) { $0.baseUrl = url } }
     }
 
     /// Non-zero u32, like the desktop `nonZeroU32` schema.
@@ -305,33 +391,44 @@ struct AISettingsView: View {
     }
 
     private func addModel() {
-        guard var copy = provider else { return }
+        guard let current = provider else { return }
         let name = newModelName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
-        copy.models.append(name)
+        let id = providerID
+        let index = current.models.count
         run {
-            try app.upsertProvider(copy)
-            app.switchModel(copy.models.count - 1)
+            try app.updateCustomProvider(id) { $0.models.append(name) }
+            app.switchModel(index)
         }
     }
 
     private func renameModel() {
-        guard var copy = provider, let index = editingModel, index < copy.models.count else { return }
-        copy.models[index] = modelDraft.trimmingCharacters(in: .whitespaces)
+        guard let current = provider, let index = editingModel, index < current.models.count else { return }
+        let id = providerID
+        let name = modelDraft.trimmingCharacters(in: .whitespaces)
         editingModel = nil
-        run { try app.upsertProvider(copy) }
+        run {
+            try app.updateCustomProvider(id) { provider in
+                if index < provider.models.count { provider.models[index] = name }
+            }
+        }
     }
 
     private func deleteModel(_ index: Int) {
-        guard var copy = provider, index < copy.models.count else { return }
-        var chosen = copy.chosenModel
-        if chosen == index {
-            chosen = nil
-        } else if let current = chosen, current > index {
-            chosen = current - 1
+        guard let current = provider, index < current.models.count else { return }
+        let id = providerID
+        run {
+            try app.updateCustomProvider(id) { provider in
+                guard index < provider.models.count else { return }
+                var chosen = provider.chosenModel
+                if chosen == index {
+                    chosen = nil
+                } else if let selected = chosen, selected > index {
+                    chosen = selected - 1
+                }
+                provider.models.remove(at: index)
+                provider.chosenModel = chosen
+            }
         }
-        copy.models.remove(at: index)
-        copy.chosenModel = chosen
-        run { try app.upsertProvider(copy) }
     }
 }

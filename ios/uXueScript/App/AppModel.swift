@@ -195,7 +195,7 @@ final class AppModel: ObservableObject {
             var fresh = AppConfigData.makeDefault()
             fresh.tabs = tabs
             config = fresh
-            Keychain.removeAll()
+            KeyStore.removeAll()
             AppLog.shared.setMinimumLevel(fresh.logLevel)
         } else {
             var copy = config
@@ -258,12 +258,21 @@ final class AppModel: ObservableObject {
     var activeProviderID: String { config.activeProvider }
     var activeProvider: LLMProvider? { config.providers[config.activeProvider] }
 
-    func apiKey(for id: String) -> String? { Keychain.get(id) }
+    /// Keys are stored under the provider id (the `providers` dictionary key), never its name.
+    func apiKey(for id: String) -> String? { KeyStore.get(id) }
+
+    func apiKeySource(for id: String) -> KeyStore.Source { KeyStore.lookup(id).source }
 
     func providerSnapshot() -> ProviderSnapshot? {
         let id = config.activeProvider
         guard let provider = config.providers[id] else { return nil }
-        return ProviderSnapshot(id: id, provider: provider, apiKey: Keychain.get(id))
+        let (key, source) = KeyStore.lookup(id)
+        if key == nil {
+            if id != "ollama" { logWarn("AI Provider [\(id)] 未配置 API Key，请求将不带身份验证") }
+        } else {
+            logDebug("AI Provider [\(id)] 使用\(source.title)中的 API Key")
+        }
+        return ProviderSnapshot(id: id, provider: provider, apiKey: key)
     }
 
     static func validateKey(_ raw: String) throws -> String? {
@@ -303,20 +312,22 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func setKey(_ key: String) throws {
+    /// Saves (or clears, for an empty key) the API key of provider `id` (default: the active one).
+    /// Throws on validation errors, an unknown provider, or when no key store accepted the change.
+    func setKey(_ key: String, for id: String? = nil) throws {
         let value = try Self.validateKey(key)
-        guard config.providers[config.activeProvider] != nil else {
-            logWarn("当前提供商不存在，未更新 API 密钥配置")
-            return
+        let target = id ?? config.activeProvider
+        guard config.providers[target] != nil else {
+            throw QuizError("AI Provider [\(target)] 不存在，未保存 API Key")
         }
-        Keychain.set(value, for: config.activeProvider)
-        objectWillChange.send()
-        logInfo("已更新当前提供商的 API 密钥配置，已配置: \(value != nil)")
+        defer { objectWillChange.send() }
+        try KeyStore.set(value, for: target)
+        logInfo("已更新 AI Provider [\(target)] 的 API 密钥配置，已配置: \(value != nil)")
     }
 
     /// `upsert_provider`: custom providers are keyed by name. The built-in Ollama endpoint may also
     /// be edited on iOS, because localhost is not reachable from a phone.
-    func upsertProvider(_ input: LLMProvider, previousID: String? = nil) throws {
+    func upsertProvider(_ input: LLMProvider) throws {
         var provider = input
         provider.name = provider.name.trimmingCharacters(in: .whitespaces)
         if provider.name.isEmpty { throw QuizError("AI Provider 名称不能为空") }
@@ -341,20 +352,42 @@ final class AppModel: ObservableObject {
         guard let provider = config.providers[trimmed] else { throw QuizError("AI Provider [\(trimmed)] 不存在") }
         if !provider.isCustom { throw QuizError("内置 AI Provider [\(trimmed)] 不允许移除") }
         mutate { $0.providers.removeValue(forKey: trimmed) }
-        Keychain.set(nil, for: trimmed)
+        do {
+            try KeyStore.set(nil, for: trimmed)
+        } catch {
+            logWarn("移除 AI Provider [\(trimmed)] 的 API Key 失败: \(Solver.describe(error))")
+        }
+        objectWillChange.send()
         logInfo("成功移除自定义 AI Provider: \(trimmed)")
     }
 
-    /// Rename = upsert under the new name, move the key, switch if selected, remove the old one.
+    /// Edits a custom provider in place under its existing id (protocol, endpoint, models), so the
+    /// API key stored under that id stays attached even if the id and the name ever differ.
+    func updateCustomProvider(_ id: String, _ change: (inout LLMProvider) -> Void) throws {
+        guard var provider = config.providers[id] else { throw QuizError("AI Provider [\(id)] 不存在") }
+        guard provider.isCustom else { throw QuizError("只能修改自定义 AI Provider") }
+        change(&provider)
+        mutate { $0.providers[id] = provider }
+        logInfo("成功更新 AI Provider: \(id)")
+    }
+
+    /// Rename = upsert under the new name, move the key (the target's own key is replaced, like the
+    /// desktop where the key is part of the provider), switch if selected, remove the old one.
     func renameProvider(_ id: String, to newName: String) throws {
         guard var provider = config.providers[id], provider.isCustom else { throw QuizError("只能重命名自定义 AI Provider") }
-        let key = Keychain.get(id)
+        let name = newName.trimmingCharacters(in: .whitespaces)
+        if name == id {
+            if provider.name != name { try updateCustomProvider(id) { $0.name = name } }
+            return
+        }
+        let key = KeyStore.get(id)
         let wasActive = config.activeProvider == id
-        provider.name = newName.trimmingCharacters(in: .whitespaces)
+        provider.name = name
         try upsertProvider(provider)
-        if let key { Keychain.set(key, for: provider.name) }
-        if wasActive { try switchProvider(provider.name) }
-        if provider.name != id { try removeProvider(id) }
+        // On failure the old provider (and its key) stay, so nothing is lost.
+        try KeyStore.set(key, for: name)
+        if wasActive { try switchProvider(name) }
+        try removeProvider(id)
     }
 
     func fetchOllamaModels() async throws {

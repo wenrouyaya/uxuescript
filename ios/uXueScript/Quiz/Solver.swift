@@ -1,6 +1,6 @@
 import Foundation
 
-/// Provider snapshot used by one solve (the API key comes from the Keychain).
+/// Provider snapshot used by one solve (the API key comes from `KeyStore`: Keychain, else the file fallback).
 struct ProviderSnapshot {
     var id: String
     var provider: LLMProvider
@@ -62,7 +62,13 @@ enum Solver {
         guard !(200..<300).contains(response.statusCode) else { return }
         var body = String(decoding: data, as: UTF8.self)
         let code = (try? JSON.parse(data))?.pointer("/error/code")?.stringValue
-        let advice = hint(response.statusCode, code)
+        var advice = hint(response.statusCode, code)
+        // Same condition as attaching the Authorization / x-goog-api-key header. Gemini answers a
+        // missing key with 403, the OpenAI-compatible services with 401.
+        let sentKey = !(snapshot.apiKey ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+        if !sentKey && (response.statusCode == 401 || response.statusCode == 403) {
+            advice = "未发送 API Key：请先在 AI 设置中填写并保存。"
+        }
         if let key = snapshot.apiKey, !key.isEmpty {
             body = body.replacingOccurrences(of: key, with: "[已隐藏 API Key]")
         }
