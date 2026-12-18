@@ -11,7 +11,8 @@ permissions:
 jobs:
   build:
     name: Build unsigned IPA
-    runs-on: macos-15
+    # macos-15 pool was stuck (jobs never acquired, 2026-12-18); macos-26 also ships Xcode 26.3.
+    runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
@@ -25,6 +26,7 @@ jobs:
 
       - name: Show toolchain
         run: |
+          test -d "$DEVELOPER_DIR" || { echo "missing $DEVELOPER_DIR"; ls /Applications; exit 1; }
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
