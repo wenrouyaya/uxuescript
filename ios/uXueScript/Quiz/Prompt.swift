@@ -1,0 +1,171 @@
+import Foundation
+
+/// Port of src-tauri/src/core/quiz/llm/prompt.rs and answers.rs.
+struct PromptImage {
+    var owner: String
+    var marker: String
+    var mime: String
+    var base64: String
+
+    var dataURL: String { "data:\(mime);base64,\(base64)" }
+}
+
+enum PromptPart {
+    case text(String)
+    case image(PromptImage)
+}
+
+struct Prompt {
+    var system: String
+    var parts: [PromptPart]
+}
+
+/// Raised for answer JSON/completeness failures; only these trigger the per-batch retry.
+struct AnswerError: LocalizedError, CustomStringConvertible {
+    let detail: String
+    var errorDescription: String? { "答案格式错误: \(detail)" }
+    var description: String { errorDescription ?? detail }
+}
+
+enum PromptBuilder {
+    /// Fixed order; a rule is appended once when any question kind contains its keyword.
+    static let rules: [(kind: String, file: String)] = [
+        ("单选", "single"),
+        ("多选", "multiple"),
+        ("判断", "judgment"),
+        ("填空", "completion"),
+        ("分录", "entry"),
+        ("简答", "short"),
+        ("论述", "essay"),
+        ("计算", "calculation"),
+        ("翻译", "translation"),
+        ("连线", "matching"),
+    ]
+
+    private static func ruleText(_ file: String) throws -> String {
+        guard let text = Resources.text("Prompts/\(file).txt") else {
+            throw QuizError("缺少内置提示词 \(file).txt")
+        }
+        return text
+    }
+
+    static func instructions(_ batch: Batch) throws -> String {
+        for item in batch.questions {
+            let kind = item.question.data.kind
+            if !rules.contains(where: { kind.contains($0.kind) }) {
+                throw QuizError("题号 \(item.question.data.id) 的题型 \(kind) 尚未支持")
+            }
+        }
+        var text = try ruleText("common")
+        for rule in rules where batch.questions.contains(where: { $0.question.data.kind.contains(rule.kind) }) {
+            text += "\n\n"
+            text += try ruleText(rule.file)
+        }
+        return text
+    }
+
+    /// `PromptQuestion { #[serde(flatten)] data: &QuestionData, passages }` through json!:
+    /// keys blank_count (null when absent), id, kind, options, passages, stem.
+    static func questionJSON(_ item: ScopedQuestion) -> JSON {
+        let data = item.question.data
+        return .object([
+            "id": .string(data.id),
+            "kind": .string(data.kind),
+            "stem": .string(data.stem),
+            "options": .array(data.options.map { JSON.string($0) }),
+            "blank_count": data.blankCount.map { JSON.int(Int64($0)) } ?? JSON.null,
+            "passages": .array(item.passages.map { JSON.string($0) }),
+        ])
+    }
+
+    private static func appendImages(_ parts: inout [PromptPart], _ images: ArraySlice<PromptImage>) {
+        for image in images {
+            parts.append(.text("\(image.owner) 的 [\(image.marker)]"))
+            parts.append(.image(image))
+        }
+    }
+
+    static func assemble(_ batch: Batch, images: [PromptImage], system: String) -> Prompt {
+        var parts: [PromptPart] = []
+        let context = batch.context.json
+        if let dict = context.objectValue, !dict.isEmpty {
+            parts.append(.text(JSON.object(["context": context]).serialized))
+        }
+        var cursor = 0
+        for material in batch.materials {
+            parts.append(.text(JSON.object(["passage": material.json]).serialized))
+            let end = min(images.count, cursor + material.images.count)
+            appendImages(&parts, images[cursor..<end])
+            cursor = end
+        }
+        let questions = JSON.array(batch.questions.map(questionJSON))
+        parts.append(.text(JSON.object(["questions": questions]).serialized))
+        appendImages(&parts, images[cursor..<images.count])
+        return Prompt(system: system, parts: parts)
+    }
+
+    static func build(_ batch: Batch) async throws -> Prompt {
+        // Check kinds first so an unsupported batch does not download images.
+        let system = try instructions(batch)
+        var sources: [(owner: String, images: [QuestionImage])] = []
+        for material in batch.materials {
+            sources.append((owner: "材料 \(material.id)", images: material.images))
+        }
+        for item in batch.questions {
+            sources.append((owner: "题号 \(item.question.data.id)", images: item.question.images))
+        }
+        let images = try await MediaLoader.load(sources)
+        return assemble(batch, images: images, system: system)
+    }
+
+    /// answers.rs `parse`: accepts a bare array or `{"answers": [...]}`, checks count, ids,
+    /// non-empty content and blank counts, and returns answers in input order.
+    static func parseAnswers(_ content: String, questions: [Question]) throws -> [AnswerItem] {
+        let parsed: JSON
+        do {
+            parsed = try JSON.parse(content)
+        } catch {
+            throw AnswerError(detail: "JSON 解析失败: \(error.localizedDescription)")
+        }
+        let list: [JSON]
+        if let array = parsed.arrayValue {
+            list = array
+        } else if let answers = parsed["answers"]?.arrayValue {
+            list = answers
+        } else {
+            throw AnswerError(detail: "JSON 解析失败: data did not match any variant of untagged enum Output")
+        }
+        var answers: [AnswerItem] = []
+        for item in list {
+            guard let index = item["index"]?.stringValue,
+                  let explanation = item["explanation"]?.stringValue,
+                  let content = item["content"]?.stringValue
+            else {
+                throw AnswerError(detail: "JSON 解析失败: data did not match any variant of untagged enum Output")
+            }
+            answers.append(AnswerItem(index: index, explanation: explanation, content: content))
+        }
+        if answers.count != questions.count {
+            throw AnswerError(detail: "预期 \(questions.count) 题，收到 \(answers.count) 个答案")
+        }
+        var ordered: [AnswerItem] = []
+        for question in questions {
+            guard let position = answers.firstIndex(where: { $0.index == question.data.id }) else {
+                throw AnswerError(detail: "题号 \(question.data.id) 缺失或重复")
+            }
+            let answer = answers.remove(at: position)
+            if answer.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw AnswerError(detail: "题号 \(question.data.id) 的答案为空")
+            }
+            if let count = question.data.blankCount {
+                let blanks = answer.content.split(separator: ";", omittingEmptySubsequences: false)
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                if blanks.count != count || blanks.contains(where: { $0.isEmpty }) {
+                    throw AnswerError(detail: "题号 \(question.data.id) 需要 \(count) 个非空答案，收到 \(blanks.count) 项")
+                }
+            }
+            ordered.append(answer)
+        }
+        return ordered
+    }
+}

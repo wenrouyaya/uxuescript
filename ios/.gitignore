@@ -1,0 +1,6 @@
+uXueScript/Bundled/
+build/
+tools/node_modules/
+*.xcodeproj/
+DerivedData/
+uXueScript/Info.plist

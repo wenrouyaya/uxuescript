@@ -1,0 +1,183 @@
+import SwiftUI
+import WebKit
+
+/// Replaces TheChaoxingWebviewController + the course area: account switcher, back/forward,
+/// home, reload, zoom, and the web stage.
+struct CourseTabView: View {
+    @EnvironmentObject private var app: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let session = app.activeSession {
+                CourseToolbar(session: session)
+            }
+            WebStageView()
+                .ignoresSafeArea(.container, edges: .bottom)
+        }
+    }
+}
+
+private struct CourseToolbar: View {
+    @EnvironmentObject private var app: AppModel
+    @ObservedObject var session: AccountSession
+    @State private var showingNewAccount = false
+    @State private var newAccountName = ""
+    @State private var error: String?
+
+    private let zoomLevels: [CGFloat] = [0.5, 0.67, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5]
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Menu {
+                ForEach(app.accounts) { account in
+                    Button {
+                        app.select(account.id)
+                    } label: {
+                        if app.isActive(account.id) {
+                            Label(account.name, systemImage: "checkmark")
+                        } else {
+                            Text(account.name)
+                        }
+                    }
+                }
+                Divider()
+                Button {
+                    newAccountName = "账号 \(app.accounts.count + 1)"
+                    showingNewAccount = true
+                } label: {
+                    Label("新建账号", systemImage: "plus")
+                }
+                .disabled(app.accounts.count >= AppModel.accountLimit)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "person.crop.circle")
+                    Text(app.accounts.first { app.isActive($0.id) }?.name ?? "账号")
+                        .lineLimit(1)
+                }
+                .font(.subheadline.weight(.medium))
+            }
+
+            Spacer(minLength: 4)
+
+            Button { session.goBack() } label: { Image(systemName: "chevron.backward") }
+                .disabled(!session.history.canBack)
+            Button { session.goForward() } label: { Image(systemName: "chevron.forward") }
+                .disabled(!session.history.canForward)
+            Button { session.goHome(app.homeURL) } label: { Image(systemName: "house") }
+            Button { session.reload() } label: {
+                Image(systemName: session.isLoading ? "xmark" : "arrow.clockwise")
+            }
+            Menu {
+                ForEach(zoomLevels, id: \.self) { level in
+                    Button("\(Int(level * 100))%") { session.webView.pageZoom = level }
+                }
+            } label: {
+                Image(systemName: "textformat.size")
+            }
+        }
+        .font(.body)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .overlay(alignment: .bottom) {
+            if session.isLoading {
+                ProgressView().progressViewStyle(.linear).frame(height: 2)
+            }
+        }
+        .alert("新建账号", isPresented: $showingNewAccount) {
+            TextField("名称", text: $newAccountName)
+            Button("取消", role: .cancel) {}
+            Button("新建") {
+                do {
+                    try app.openAccount(name: newAccountName)
+                } catch {
+                    self.error = Solver.describe(error)
+                }
+            }
+        }
+        .alert("操作失败", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("确定", role: .cancel) {}
+        } message: {
+            Text(error ?? "")
+        }
+    }
+}
+
+/// Replaces the chaoxing-mask confirmation: title, message, Yes/No and the reading countdown
+/// that keeps Yes disabled for `readSeconds`.
+struct PromptLayer: View {
+    @ObservedObject var session: AccountSession
+
+    var body: some View {
+        if let prompt = session.prompt, prompt.isOpen {
+            ConfirmCard(prompt: prompt) { value in
+                session.prompt = nil
+                prompt.finish(value)
+            }
+            .id(prompt.id)
+        }
+    }
+}
+
+private struct ConfirmCard: View {
+    let prompt: PromptRequest
+    let onAnswer: (Bool) -> Void
+    @State private var remaining: Int
+    @State private var answered = false
+
+    init(prompt: PromptRequest, onAnswer: @escaping (Bool) -> Void) {
+        self.prompt = prompt
+        self.onAnswer = onAnswer
+        _remaining = State(initialValue: prompt.readSeconds)
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 14) {
+                Text(prompt.title ?? "uXueScript")
+                    .font(.headline)
+                ScrollView {
+                    Text(prompt.message)
+                        .font(.callout)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                .frame(maxHeight: 380)
+                HStack(spacing: 12) {
+                    Button(role: .cancel) {
+                        finish(false)
+                    } label: {
+                        Text(prompt.cancelLabel).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    Button {
+                        finish(true)
+                    } label: {
+                        Text(remaining > 0 ? "\(prompt.confirmLabel) (\(remaining))" : prompt.confirmLabel)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(remaining > 0)
+                }
+            }
+            .padding(20)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.systemBackground)))
+            .padding(24)
+            .frame(maxWidth: 560)
+        }
+        .task {
+            while remaining > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                remaining -= 1
+            }
+        }
+    }
+
+    private func finish(_ value: Bool) {
+        guard !answered else { return }
+        answered = true
+        onAnswer(value)
+    }
+}

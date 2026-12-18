@@ -1,0 +1,244 @@
+import Foundation
+
+/// Mirrors src-tauri/src/config/llm.rs `LLMProtocol`.
+enum LLMProtocol: String, Codable, CaseIterable, Identifiable {
+    case openAIChatCompletions = "OpenAIChatCompletions"
+    case openAIResponses = "OpenAIResponses"
+    case googleGemini = "GoogleGemini"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .openAIChatCompletions: return "OpenAI Chat Completions（兼容）"
+        case .openAIResponses: return "OpenAI Responses"
+        case .googleGemini: return "Google Gemini"
+        }
+    }
+}
+
+/// Mirrors `LLMProvider`. The API key is not part of the persisted JSON; it lives in the Keychain
+/// under the provider id and is attached when a request is made.
+struct LLMProvider: Codable, Equatable {
+    var name: String
+    var isCustom: Bool
+    var proto: LLMProtocol
+    var baseUrl: String
+    var models: [String]
+    var chosenModel: Int?
+    var extraBody: JSONBox?
+
+    enum CodingKeys: String, CodingKey {
+        case name, isCustom, baseUrl, models, chosenModel, extraBody
+        case proto = "protocol"
+    }
+}
+
+/// Codable wrapper so the free-form `extraBody` JSON survives config round-trips.
+struct JSONBox: Codable, Equatable {
+    var value: JSON
+
+    init(_ value: JSON) { self.value = value }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        value = try JSONBox.decode(container)
+    }
+
+    private static func decode(_ container: SingleValueDecodingContainer) throws -> JSON {
+        if container.decodeNil() { return .null }
+        if let bool = try? container.decode(Bool.self) { return .bool(bool) }
+        if let int = try? container.decode(Int64.self) { return .int(int) }
+        if let double = try? container.decode(Double.self) { return .double(double) }
+        if let string = try? container.decode(String.self) { return .string(string) }
+        if let array = try? container.decode([JSONBox].self) { return .array(array.map { $0.value }) }
+        if let dict = try? container.decode([String: JSONBox].self) { return .object(dict.mapValues { $0.value }) }
+        throw DecodingError.dataCorruptedError(in: container, debugDescription: "无效的 JSON 值")
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch value {
+        case .null: try container.encodeNil()
+        case .bool(let v): try container.encode(v)
+        case .int(let v): try container.encode(v)
+        case .double(let v): try container.encode(v)
+        case .string(let v): try container.encode(v)
+        case .array(let items): try container.encode(items.map { JSONBox($0) })
+        case .object(let dict): try container.encode(dict.mapValues { JSONBox($0) })
+        }
+    }
+}
+
+/// Mirrors `OptionsConfig` (course options).
+struct OptionsConfig: Codable, Equatable {
+    var muteWebview: Bool = true
+    var lockSpeed: Double? = nil
+    var switchingCd: Double? = 1.0
+}
+
+/// Mirrors `GeneralConfig`; label language and theme are desktop-only and dropped.
+struct GeneralConfig: Codable, Equatable {
+    var oldHome: Bool = false
+    var concurrency: Int = 10
+    var batchSize: Int = 5
+}
+
+struct AccountTab: Codable, Equatable, Identifiable {
+    var id: UUID
+    var name: String
+}
+
+struct TabsConfig: Codable, Equatable {
+    var active: UUID
+    var items: [AccountTab]
+
+    static func makeDefault() -> TabsConfig {
+        let id = UUID()
+        return TabsConfig(active: id, items: [AccountTab(id: id, name: "账号 1")])
+    }
+}
+
+/// iOS-only runtime preferences (no desktop equivalent: screen idle and background audio).
+struct DeviceConfig: Codable, Equatable {
+    var keepScreenOn: Bool = true
+    var backgroundAudio: Bool = true
+}
+
+struct AppConfigData: Codable {
+    var version: String
+    var tabs: TabsConfig
+    var logLevel: String
+    var options: OptionsConfig
+    var general: GeneralConfig
+    var device: DeviceConfig
+    var activeProvider: String
+    var providers: [String: LLMProvider]
+
+    enum CodingKeys: String, CodingKey {
+        case version, tabs, logLevel, options, general, device, activeProvider, providers
+    }
+
+    init(version: String, tabs: TabsConfig, logLevel: String, options: OptionsConfig, general: GeneralConfig,
+         device: DeviceConfig, activeProvider: String, providers: [String: LLMProvider]) {
+        self.version = version
+        self.tabs = tabs
+        self.logLevel = logLevel
+        self.options = options
+        self.general = general
+        self.device = device
+        self.activeProvider = activeProvider
+        self.providers = providers
+    }
+
+    /// Missing fields fall back to defaults like `#[serde(default)]`.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = AppConfigData.makeDefault()
+        version = (try? c.decode(String.self, forKey: .version)) ?? ""
+        tabs = (try? c.decode(TabsConfig.self, forKey: .tabs)) ?? defaults.tabs
+        logLevel = (try? c.decode(String.self, forKey: .logLevel)) ?? defaults.logLevel
+        options = (try? c.decode(OptionsConfig.self, forKey: .options)) ?? defaults.options
+        general = (try? c.decode(GeneralConfig.self, forKey: .general)) ?? defaults.general
+        device = (try? c.decode(DeviceConfig.self, forKey: .device)) ?? defaults.device
+        activeProvider = (try? c.decode(String.self, forKey: .activeProvider)) ?? defaults.activeProvider
+        providers = (try? c.decode([String: LLMProvider].self, forKey: .providers)) ?? defaults.providers
+    }
+
+    static func defaultProviders() -> [String: LLMProvider] {
+        guard let url = Resources.url("Data/providers.default.json"),
+              let data = try? Data(contentsOf: url),
+              let providers = try? JSONDecoder().decode([String: LLMProvider].self, from: data)
+        else {
+            logError("无法解析默认 LLM 提供商预设配置文件 (providers.default.json)")
+            return [:]
+        }
+        return providers
+    }
+
+    static func makeDefault() -> AppConfigData {
+        AppConfigData(
+            version: AppInfo.version,
+            tabs: TabsConfig.makeDefault(),
+            logLevel: "INFO",
+            options: OptionsConfig(),
+            general: GeneralConfig(),
+            device: DeviceConfig(),
+            activeProvider: "bigmodel",
+            providers: defaultProviders()
+        )
+    }
+}
+
+enum AppInfo {
+    static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    }
+    static let homepage = "https://github.com/unraous/uxuescript"
+    static let desktopUserAgent =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15"
+}
+
+enum Resources {
+    static func url(_ relative: String) -> URL? {
+        guard let base = Bundle.main.resourceURL else { return nil }
+        let url = base.appendingPathComponent("Bundled").appendingPathComponent(relative)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    static func text(_ relative: String) -> String? {
+        guard let url = url(relative) else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+}
+
+enum ConfigStore {
+    static var fileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = base.appendingPathComponent("uXueScript", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("config.json")
+    }
+
+    /// Port of `Config::parse`: fills in missing built-in providers, and on a version change
+    /// refreshes built-in model presets while keeping the selected model by name.
+    static func load() -> (AppConfigData, String?) {
+        let url = fileURL
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return (AppConfigData.makeDefault(), nil)
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            var config = try JSONDecoder().decode(AppConfigData.self, from: data)
+            let versionChanged = config.version != AppInfo.version
+            for (id, preset) in AppConfigData.defaultProviders() {
+                guard var provider = config.providers[id] else {
+                    config.providers[id] = preset
+                    continue
+                }
+                if versionChanged && !provider.isCustom {
+                    let selected = provider.chosenModel.flatMap { index in
+                        index >= 0 && index < provider.models.count ? provider.models[index] : nil
+                    }
+                    provider.chosenModel = selected.flatMap { preset.models.firstIndex(of: $0) } ?? preset.chosenModel
+                    provider.models = preset.models
+                    config.providers[id] = provider
+                }
+            }
+            if config.tabs.items.isEmpty || !config.tabs.items.contains(where: { $0.id == config.tabs.active }) {
+                config.tabs = TabsConfig.makeDefault()
+            }
+            config.version = AppInfo.version
+            return (config, nil)
+        } catch {
+            return (AppConfigData.makeDefault(), "解析 config.json 失败，本次运行使用默认配置且暂停保存，请修复后重启")
+        }
+    }
+
+    static func save(_ config: AppConfigData) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(config)
+        try data.write(to: fileURL, options: .atomic)
+    }
+}

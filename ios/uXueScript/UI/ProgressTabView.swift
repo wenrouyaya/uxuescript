@@ -1,0 +1,129 @@
+import SwiftUI
+import UIKit
+
+/// Replaces TheCourseDashboard / TheTaskProgress: per-account progress pushed by send_status.
+struct ProgressTabView: View {
+    @EnvironmentObject private var app: AppModel
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(app.accounts) { account in
+                    if let session = app.sessions[account.id] {
+                        Section {
+                            AccountProgressView(session: session)
+                        } header: {
+                            HStack {
+                                Text(account.name)
+                                if app.isActive(account.id) {
+                                    Text("当前").font(.caption2).padding(.horizontal, 6).padding(.vertical, 2)
+                                        .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Text("在“课程”页打开学习通课程章节页（studentstudy）后脚本会请求确认开始；作业（dowork）与考试页面会分别弹出答题确认。运行时请保持应用在前台，或在设置中开启后台保活。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("进度")
+        }
+    }
+}
+
+private struct AccountProgressView: View {
+    @ObservedObject var session: AccountSession
+    @State private var cover: UIImage?
+    @State private var coverURL: String?
+
+    private var stateText: String {
+        switch session.progress.state {
+        case .loading: return "等待开始"
+        case .executing: return "运行中"
+        case .finished: return "已完成"
+        }
+    }
+
+    var body: some View {
+        let progress = session.progress
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                Group {
+                    if let cover {
+                        Image(uiImage: cover).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "book.closed").font(.title).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 72, height: 54)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(.secondarySystemBackground)))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(progress.metadata?.title ?? (session.pageTitle.isEmpty ? "未在课程中" : session.pageTitle))
+                        .font(.headline)
+                        .lineLimit(2)
+                    Text(stateText)
+                        .font(.subheadline)
+                        .foregroundStyle(progress.state == .executing ? Color.accentColor : Color.secondary)
+                }
+            }
+
+            if progress.state != .loading {
+                let chapter = progress.chapter
+                if chapter.total > 0 {
+                    ProgressView(value: Double(chapter.completed), total: Double(max(chapter.total, 1))) {
+                        Text("章节 \(chapter.completed)/\(chapter.total) 已完成")
+                            .font(.caption)
+                    }
+                }
+                if !chapter.title.isEmpty {
+                    LabeledContent("当前章节", value: "\(chapter.index + 1). \(chapter.title)")
+                }
+                if progress.tab.total > 0 {
+                    LabeledContent("页签", value: "\(progress.tab.index + 1)/\(progress.tab.total)")
+                }
+                if !progress.task.category.isEmpty {
+                    LabeledContent("任务点", value: "第 \(progress.task.index + 1) 个 · \(categoryName(progress.task.category))")
+                }
+            }
+            if let url = session.currentURL {
+                Text(url.host ?? url.absoluteString)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 4)
+        .task(id: progress.metadata?.cover) {
+            await loadCover(progress.metadata?.cover)
+        }
+    }
+
+    private func categoryName(_ category: String) -> String {
+        switch category {
+        case "Video": return "视频"
+        case "Audio": return "音频"
+        case "PDF": return "文档"
+        case "Quiz": return "章节测验"
+        case "Classroom": return "课堂回看"
+        default: return category
+        }
+    }
+
+    /// `load_course_cover`: downloaded through the Chaoxing image client (referer, host rules).
+    private func loadCover(_ url: String?) async {
+        guard let url, url != coverURL else { return }
+        coverURL = url
+        do {
+            let (_, data) = try await ImageDownloader.download(url)
+            cover = UIImage(data: data)
+        } catch {
+            logWarn("课程封面加载失败: \(Solver.describe(error))")
+            cover = nil
+        }
+    }
+}

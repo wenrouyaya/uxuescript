@@ -1,0 +1,8 @@
+{
+  "name": "uxs-ios-tools",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "esbuild": "0.25.10"
+  }
+}

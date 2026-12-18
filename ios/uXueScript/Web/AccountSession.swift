@@ -1,0 +1,695 @@
+import Foundation
+import UIKit
+import WebKit
+
+// MARK: Runtime state ported from commands/chaoxing/status.rs, commands/task.rs and
+// app/webview/course_views/{navigation,runtime}.rs
+
+struct CourseMetadata: Equatable {
+    var title: String
+    var cover: String
+
+    var json: JSON { .object(["title": .string(title), "cover": .string(cover)]) }
+}
+
+enum CoursePhase: String {
+    case loading, executing, finished
+}
+
+struct ChapterProgress: Equatable {
+    var title = ""
+    var index = 0
+    var completed = 0
+    var total = 0
+}
+
+struct TabProgress: Equatable {
+    var total = 0
+    var index = 0
+}
+
+struct TaskProgress: Equatable {
+    var index = 0
+    var category = ""
+}
+
+struct CourseProgress: Equatable {
+    var state: CoursePhase = .loading
+    var metadata: CourseMetadata? = nil
+    var chapter = ChapterProgress()
+    var tab = TabProgress()
+    var task = TaskProgress()
+}
+
+/// `UrlStack`: the desktop keeps its own history of finished page loads for back/forward.
+struct URLStack {
+    private(set) var urls: [URL] = []
+    private(set) var index = 0
+
+    var current: URL? { index < urls.count ? urls[index] : nil }
+    var canBack: Bool { index > 0 }
+    var canForward: Bool { index + 1 < urls.count }
+
+    mutating func push(_ url: URL) {
+        if url.absoluteString == "about:blank" || current == url { return }
+        if !urls.isEmpty { urls.removeSubrange(min(urls.count, index + 1)..<urls.count) }
+        index = urls.count
+        urls.append(url)
+    }
+
+    mutating func back() -> URL? {
+        guard canBack else { return nil }
+        index -= 1
+        return current
+    }
+
+    mutating func forward() -> URL? {
+        guard canForward else { return nil }
+        index += 1
+        return current
+    }
+}
+
+/// `TaskSession`: kept across page loads of one account, cleared by toolbar navigation.
+struct TaskSession {
+    var courseActive = false
+    var returnTrip: (back: URL, task: URL)? = nil
+    var completedTask: URL? = nil
+    var resume = false
+    var exam: (key: String, value: JSON)? = nil
+
+    mutating func clear() { self = TaskSession() }
+
+    mutating func startCourse() { courseActive = true }
+
+    mutating func resumeCourse() -> Bool {
+        let resume = self.resume && courseActive
+        self.resume = false
+        courseActive = resume
+        if !resume { completedTask = nil }
+        return resume
+    }
+}
+
+/// A pending course confirmation shown over the course page (replaces the chaoxing-mask WebView).
+final class PromptRequest: Identifiable {
+    let id = UUID()
+    let message: String
+    let title: String?
+    let readSeconds: Int
+    let confirmLabel: String
+    let cancelLabel: String
+    private var completion: ((Bool) -> Void)?
+
+    init(message: String, title: String?, readSeconds: Int, confirmLabel: String?, cancelLabel: String?, completion: @escaping (Bool) -> Void) {
+        self.message = message
+        self.title = title
+        self.readSeconds = readSeconds
+        self.confirmLabel = confirmLabel ?? "Yes"
+        self.cancelLabel = cancelLabel ?? "No"
+        self.completion = completion
+    }
+
+    var isOpen: Bool { completion != nil }
+
+    func finish(_ value: Bool) {
+        let completion = self.completion
+        self.completion = nil
+        completion?(value)
+    }
+}
+
+/// Weak proxy so WKUserContentController does not retain the session.
+final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+
+    init(_ target: WKScriptMessageHandler) { self.target = target }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+/// One course account: its WKWebView (own persistent data store), injection, bridge and runtime.
+@MainActor
+final class AccountSession: NSObject, ObservableObject, Identifiable {
+    let id: UUID
+    let webView: WKWebView
+    weak var app: AppModel?
+
+    @Published var progress = CourseProgress()
+    @Published private(set) var history = URLStack()
+    @Published var prompt: PromptRequest?
+    @Published var currentURL: URL?
+    @Published var isLoading = false
+    @Published var pageTitle = ""
+
+    var task = TaskSession()
+    var metadata: [String: CourseMetadata] = [:]
+    private var queuedPrompt = false
+
+    var label: String { "third-party-\(id.uuidString.lowercased())" }
+
+    init(id: UUID, app: AppModel) {
+        self.id = id
+        self.app = app
+
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        configuration.allowsPictureInPictureMediaPlayback = true
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        configuration.defaultWebpagePreferences.preferredContentMode = .desktop
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.applicationNameForUserAgent = "Version/18.6 Safari/605.1.15"
+        let controller = WKUserContentController()
+        configuration.userContentController = controller
+
+        webView = WKWebView(frame: .zero, configuration: configuration)
+        super.init()
+
+        controller.add(WeakMessageHandler(self), contentWorld: .page, name: Shim.handlerName)
+        installScripts(controller)
+
+        webView.customUserAgent = AppInfo.desktopUserAgent
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = false
+        webView.backgroundColor = UIColor(red: 242 / 255, green: 244 / 255, blue: 247 / 255, alpha: 1)
+        webView.isOpaque = true
+        if #available(iOS 16.4, *) {
+            webView.isInspectable = true
+        }
+    }
+
+    /// Order matters: bridge, console forwarding (main frame), then the desktop frame.js in every
+    /// frame (course redirect, link/window.open handling, focus spoofing, classroom mute, course list
+    /// metadata). The media adapter goes first so frame scripts see the patched volume.
+    private func installScripts(_ controller: WKUserContentController) {
+        func add(_ source: String, mainOnly: Bool) {
+            controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart,
+                                                  forMainFrameOnly: mainOnly, in: .page))
+        }
+        add(Shim.mediaVolumeAdapter, mainOnly: false)
+        add(Shim.tauriBridge(label: label), mainOnly: true)
+        if let log = ScriptLibrary.source("webview-log") {
+            add(log, mainOnly: true)
+        }
+        if let frame = ScriptLibrary.source("frame") {
+            add(frame, mainOnly: false)
+        } else {
+            logError("缺少内置脚本 frame.js")
+        }
+    }
+
+    func load(_ url: URL) {
+        webView.load(URLRequest(url: url))
+    }
+
+    // MARK: Toolbar navigation (commands/webview.rs + navigation.rs): clears the task session.
+
+    func goHome(_ url: URL) {
+        task.clear()
+        load(url)
+    }
+
+    func reload() {
+        task.clear()
+        if webView.url == nil, let current = history.current {
+            load(current)
+        } else {
+            webView.reload()
+        }
+    }
+
+    func goBack() {
+        task.clear()
+        guard let url = history.back() else { return }
+        load(url)
+    }
+
+    func goForward() {
+        task.clear()
+        guard let url = history.forward() else { return }
+        load(url)
+    }
+
+    // MARK: Prompts
+
+    /// `confirm` command: one prompt per page; a second concurrent request returns false.
+    /// The prompt waits while another account is shown and is cancelled when the page navigates.
+    func requestConfirm(message: String, options: JSON?, completion: @escaping (Bool) -> Void) {
+        if let prompt, prompt.isOpen {
+            logDebug("已忽略账号 [\(id)] 的重复课程确认请求")
+            completion(false)
+            return
+        }
+        let title = options?["title"]?.stringValue
+        let readSeconds = options?["readSeconds"]?.intValue ?? 0
+        let request = PromptRequest(
+            message: message, title: title, readSeconds: max(0, readSeconds),
+            confirmLabel: options?["confirmLabel"]?.stringValue,
+            cancelLabel: options?["cancelLabel"]?.stringValue
+        ) { [weak self] value in
+            completion(value)
+            guard let self else { return }
+            if self.prompt?.isOpen == false { self.prompt = nil }
+        }
+        prompt = request
+        app?.objectWillChange.send()
+    }
+
+    func cancelPrompt() {
+        if let prompt {
+            self.prompt = nil
+            prompt.finish(false)
+        }
+    }
+
+    // MARK: Status (CourseRuntime::apply_status)
+
+    func applyStatus(_ status: JSON) throws {
+        guard let kind = status["kind"]?.stringValue else { throw QuizError("无效的课程状态") }
+        let payload = status["payload"]
+        switch kind {
+        case "waiting":
+            progress = CourseProgress()
+        case "start":
+            logInfo("账号 [\(id)] 课程任务开始")
+            task.startCourse()
+            var meta: CourseMetadata? = nil
+            if let url = history.current,
+               let courseId = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "courseId" })?.value {
+                meta = metadata[courseId]
+            }
+            progress = CourseProgress(state: .executing, metadata: meta)
+        case "chapter":
+            progress.chapter = ChapterProgress(
+                title: payload?["title"]?.stringValue ?? "",
+                index: payload?["index"]?.intValue ?? 0,
+                completed: payload?["completed"]?.intValue ?? 0,
+                total: payload?["total"]?.intValue ?? 0)
+            logDebug("账号 [\(id)] 章节索引 \(progress.chapter.index)，已完成 \(progress.chapter.completed)/\(progress.chapter.total)")
+        case "tab":
+            progress.tab = TabProgress(total: payload?["total"]?.intValue ?? 0, index: payload?["index"]?.intValue ?? 0)
+            logTrace("账号 [\(id)] 章节页索引 \(progress.tab.index)，共 \(progress.tab.total) 页")
+        case "task":
+            progress.task = TaskProgress(index: payload?["index"]?.intValue ?? 0, category: payload?["category"]?.stringValue ?? "")
+            logTrace("账号 [\(id)] 任务点索引 \(progress.task.index)")
+        case "cancel":
+            logInfo("账号 [\(id)] 课程任务取消")
+            task.clear()
+            progress = CourseProgress()
+        case "finish":
+            logInfo("账号 [\(id)] 课程任务完成")
+            task.clear()
+            progress.state = .finished
+        default:
+            throw QuizError("未知的课程状态 \(kind)")
+        }
+        app?.refreshRunningState()
+    }
+
+    // MARK: Script injection after load (core/script.rs load_on)
+
+    fileprivate func pageFinished(_ url: URL?) {
+        guard let url else { return }
+        history.push(url)
+        progress = CourseProgress()
+        currentURL = url
+        app?.refreshRunningState()
+
+        let type = URLClassifier.classify(url)
+        let state = app?.isActive(id) == true ? "前台" : "后台"
+        let entry: String?
+        switch type {
+        case .course: entry = "core"
+        case .work: entry = "work"
+        case .exam: entry = "exam"
+        case .login: entry = "click-auto-login"
+        default: entry = nil
+        }
+        guard let entry else {
+            logDebug("\(state)账号 [\(id)] 的 \(type.rawValue) 页面加载完成，\(type == .other ? "未匹配页面规则" : "无专用脚本")：\(url.absoluteString)")
+            return
+        }
+        guard let source = ScriptLibrary.source(entry) else {
+            logError("\(state)账号 [\(id)] 的 \(type.rawValue) 页面加载完成，脚本注入失败：缺少 \(entry).js")
+            return
+        }
+        webView.evaluateJavaScript(source + "\n;undefined;") { [id] _, error in
+            if let error {
+                logError("\(state)账号 [\(id)] 的 \(type.rawValue) 页面加载完成，脚本注入失败：\(error.localizedDescription)")
+            }
+        }
+        logDebug("\(state)账号 [\(id)] 的 \(type.rawValue) 页面加载完成，已提交脚本：\(url.absoluteString)")
+    }
+}
+
+// MARK: Bridge commands (the `webview = "chaoxing"` command set)
+
+extension AccountSession: WKScriptMessageHandler {
+    nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let isMainFrame = message.frameInfo.isMainFrame
+        let body = message.body
+        MainActor.assumeIsolated {
+            self.receive(body: body, isMainFrame: isMainFrame)
+        }
+    }
+
+    private func receive(body: Any, isMainFrame: Bool) {
+        guard let dict = body as? [String: Any], let cmd = dict["cmd"] as? String else { return }
+        let callID = (dict["id"] as? NSNumber)?.intValue ?? 0
+        let args: JSON
+        if let text = dict["args"] as? String, let parsed = try? JSON.parse(text) {
+            args = parsed
+        } else {
+            args = .null
+        }
+        guard isMainFrame else {
+            reply(callID, error: "此 Webview 不能调用命令 \(cmd)")
+            return
+        }
+        handle(cmd: cmd, args: args) { [weak self] result in
+            switch result {
+            case .success(let value): self?.reply(callID, value: value)
+            case .failure(let error): self?.reply(callID, error: Solver.describe(error))
+            }
+        }
+    }
+
+    private func reply(_ id: Int, value: JSON) {
+        send(id, envelope: .object(["ok": value]))
+    }
+
+    private func reply(_ id: Int, error: String) {
+        send(id, envelope: .object(["error": .string(error)]))
+    }
+
+    private func send(_ id: Int, envelope: JSON) {
+        guard id > 0 else { return }
+        webView.evaluateJavaScript("window.__uxsBridgeReply && window.__uxsBridgeReply(\(id), \(envelope.serialized));undefined;", completionHandler: nil)
+    }
+
+    private func handle(cmd: String, args: JSON, done: @escaping (Result<JSON, Error>) -> Void) {
+        guard let app else {
+            done(.failure(QuizError("应用状态不可用")))
+            return
+        }
+        switch cmd {
+        case "options":
+            let options = app.config.options
+            done(.success(.object([
+                "muteWebview": .bool(options.muteWebview),
+                "lockSpeed": JSON.from(options.lockSpeed),
+                "switchingCd": JSON.from(options.switchingCd),
+            ])))
+
+        case "platform":
+            done(.success(.string("ios")))
+
+        case "plugin:log|log":
+            let level = LogLevel(rawValue: args["level"]?.intValue ?? 3) ?? .info
+            AppLog.shared.log(level, args["message"]?.stringValue ?? "", target: "webview")
+            done(.success(.null))
+
+        case "confirm":
+            let message = args["message"]?.stringValue ?? ""
+            let options = args["options"].flatMap { $0.isNull ? nil : $0 }
+            requestConfirm(message: message, options: options) { value in done(.success(.bool(value))) }
+
+        case "send_status":
+            do {
+                try applyStatus(args["status"] ?? .null)
+                done(.success(.null))
+            } catch {
+                done(.failure(error))
+            }
+
+        case "insert_course_meta_map":
+            guard let courseId = args["courseId"]?.stringValue,
+                  let title = args["metadata"]?["title"]?.stringValue,
+                  let cover = args["metadata"]?["cover"]?.stringValue else {
+                done(.failure(QuizError("invalid args for command insert_course_meta_map")))
+                return
+            }
+            metadata[courseId] = CourseMetadata(title: title, cover: cover)
+            done(.success(.null))
+
+        case "query_course_meta":
+            let courseId = args["courseId"]?.stringValue ?? ""
+            done(.success(metadata[courseId]?.json ?? .null))
+
+        case "course_automation":
+            let resume = task.resumeCourse()
+            if resume { logDebug("[\(label)] 已恢复上次课程任务") }
+            done(.success(.bool(resume)))
+
+        case "navigate_to_task":
+            guard let text = args["url"]?.stringValue, let url = URL(string: text), url.scheme != nil else {
+                done(.failure(QuizError("relative URL without a base")))
+                return
+            }
+            if URLClassifier.classify(url) == .unknown {
+                done(.failure(QuizError("不支持的任务地址: \(url.absoluteString)")))
+                return
+            }
+            guard let back = webView.url else {
+                done(.failure(QuizError("无法读取当前页面地址")))
+                return
+            }
+            task.returnTrip = (back: back, task: url)
+            task.completedTask = nil
+            task.resume = false
+            task.exam = nil
+            load(url)
+            done(.success(.null))
+
+        case "return_from_task":
+            guard let trip = task.returnTrip else {
+                done(.failure(QuizError("当前没有需要返回的任务")))
+                return
+            }
+            task.returnTrip = nil
+            // The page may finish loading before the reply, so issue the resume token first.
+            task.resume = true
+            task.completedTask = trip.task
+            load(trip.back)
+            done(.success(.null))
+
+        case "take_completed_task":
+            guard let text = args["url"]?.stringValue, let url = URL(string: text) else {
+                done(.failure(QuizError("relative URL without a base")))
+                return
+            }
+            if task.completedTask == url {
+                task.completedTask = nil
+                done(.success(.bool(true)))
+            } else {
+                done(.success(.bool(false)))
+            }
+
+        case "save_exam_state":
+            guard let key = args["key"]?.stringValue, let value = args["value"], !value.isNull else {
+                done(.failure(QuizError("invalid args for command save_exam_state")))
+                return
+            }
+            task.exam = (key: key, value: value)
+            done(.success(.null))
+
+        case "read_exam_state":
+            let key = args["key"]?.stringValue ?? ""
+            if let exam = task.exam, exam.key == key {
+                done(.success(exam.value))
+            } else {
+                done(.success(.null))
+            }
+
+        case "clear_exam_state":
+            let key = args["key"]?.stringValue ?? ""
+            if task.exam?.key == key { task.exam = nil }
+            done(.success(.null))
+
+        case "solve_questions":
+            let allowPartial = args["allowPartial"]?.boolValue ?? false
+            let folio: Folio
+            do {
+                folio = try FolioDecoder.decodeFolio(args["payload"] ?? .null)
+            } catch {
+                done(.failure(error))
+                return
+            }
+            let snapshot = app.providerSnapshot()
+            let activeID = app.config.activeProvider
+            let general = app.config.general
+            let started = Date()
+            app.beginSolving()
+            Task {
+                do {
+                    let answers = try await Solver.solve(snapshot, activeID: activeID, folio: folio, general: general, allowPartial: allowPartial)
+                    logInfo("求解返回 \(answers.count) 条答案，耗时 \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+                    await MainActor.run {
+                        app.endSolving()
+                        done(.success(.array(answers.map { $0.json })))
+                    }
+                } catch {
+                    logError("求解失败，耗时 \(Int(Date().timeIntervalSince(started) * 1000)) ms: \(Solver.describe(error))")
+                    await MainActor.run {
+                        app.endSolving()
+                        done(.failure(error))
+                    }
+                }
+            }
+
+        default:
+            done(.failure(QuizError("command \(cmd) not found")))
+        }
+    }
+}
+
+// MARK: Navigation (on_navigation + on_page_load)
+
+extension AccountSession: WKNavigationDelegate {
+    private static let passThroughSchemes: Set<String> = ["about", "blob", "data", "javascript"]
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        let url = navigationAction.request.url
+        let isMain = navigationAction.targetFrame?.isMainFrame ?? true
+        let scheme = url?.scheme?.lowercased() ?? ""
+        guard isMain, !Self.passThroughSchemes.contains(scheme) else {
+            return .allow
+        }
+        let kind = URLClassifier.classify(url)
+        let allowed = kind != .unknown
+        logDebug("账号 [\(id)] \(allowed ? "放行" : "拦截")了 \(kind.rawValue) 页面的导航请求：\(url?.absoluteString ?? "")")
+        if allowed && navigationAction.targetFrame == nil, let url {
+            // A new-window request: open it in this account's view.
+            load(url)
+            return .cancel
+        }
+        return allowed ? .allow : .cancel
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        isLoading = true
+        // A new document ends the old page's confirmation.
+        cancelPrompt()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        isLoading = false
+        pageTitle = webView.title ?? ""
+        pageFinished(webView.url)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        isLoading = false
+        logWarn("账号 [\(id)] 页面加载失败：\(error.localizedDescription)")
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        isLoading = false
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
+        logWarn("账号 [\(id)] 页面加载失败：\(error.localizedDescription)")
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        logError("账号 [\(id)] 的网页进程被系统终止（可能内存不足），正在重新加载")
+        cancelPrompt()
+        progress = CourseProgress()
+        app?.refreshRunningState()
+        if let url = history.current ?? webView.url {
+            load(url)
+        } else {
+            webView.reload()
+        }
+    }
+}
+
+// MARK: Page dialogs and window.open
+
+extension AccountSession: WKUIDelegate {
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url, URLClassifier.classify(url) != .unknown {
+            load(url)
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            PagePanels.present(title: nil, message: message, buttons: [("确定", true)]) { _ in continuation.resume() }
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo) async -> Bool {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            PagePanels.present(title: nil, message: message, buttons: [("取消", false), ("确定", true)]) { continuation.resume(returning: $0) }
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo) async -> String? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
+            PagePanels.prompt(message: prompt, defaultText: defaultText) { continuation.resume(returning: $0) }
+        }
+    }
+}
+
+/// UIAlertController presenter for the page's own alert/confirm/prompt.
+@MainActor
+enum PagePanels {
+    static func topController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap { $0.windows }.first { $0.isKeyWindow } ?? scenes.first?.windows.first
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        return top
+    }
+
+    static func present(title: String?, message: String, buttons: [(String, Bool)], completion: @escaping (Bool) -> Void) {
+        guard let top = topController() else {
+            completion(false)
+            return
+        }
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        for (label, value) in buttons {
+            alert.addAction(UIAlertAction(title: label, style: value ? .default : .cancel) { _ in completion(value) })
+        }
+        top.present(alert, animated: true)
+    }
+
+    static func prompt(message: String, defaultText: String?, completion: @escaping (String?) -> Void) {
+        guard let top = topController() else {
+            completion(nil)
+            return
+        }
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        alert.addTextField { $0.text = defaultText }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completion(nil) })
+        alert.addAction(UIAlertAction(title: "确定", style: .default) { [weak alert] _ in
+            completion(alert?.textFields?.first?.text ?? "")
+        })
+        top.present(alert, animated: true)
+    }
+}
+
+/// Bundled copies of the desktop injected/ entries (built by ios/tools/build-injected.mjs).
+enum ScriptLibrary {
+    private static var cache: [String: String] = [:]
+    private static let lock = NSLock()
+
+    static func source(_ name: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = cache[name] { return cached }
+        guard let text = Resources.text("Scripts/\(name).js") else { return nil }
+        cache[name] = text
+        return text
+    }
+}

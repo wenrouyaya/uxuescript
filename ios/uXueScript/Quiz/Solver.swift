@@ -1,0 +1,344 @@
+import Foundation
+
+/// Provider snapshot used by one solve (the API key comes from the Keychain).
+struct ProviderSnapshot {
+    var id: String
+    var provider: LLMProvider
+    var apiKey: String?
+}
+
+/// Ports of llm/protocol/{chat,responses,gemini,error}.rs, llm.rs and quiz.rs.
+enum Solver {
+    private static let templateChat = #"{"model":"","messages":[{"role":"system","content":""},{"role":"user","content":""}]}"#
+    private static let templateGemini = #"""
+    {"systemInstruction":{"parts":[{"text":""}]},"contents":[{"parts":[{"text":""}]}],"generationConfig":{"responseFormat":{"text":{"mimeType":"APPLICATION_JSON","schema":{"type":"array","items":{"type":"object","properties":{"index":{"type":"string","description":"题目的编号或索引，应与输入的题目列表中的题号对应"},"explanation":{"type":"string","description":"对题目的解析/分析内容，包含错别字的猜测与修正，以及对题目选项的分析，最后给出正确答案的选择理由"},"content":{"type":"string","description":"题目的答案，具体取决于题目的类型，通常是选项中的一个，如 A、B、C、D 等，或者是简答题的直接答案文本。"}},"required":["index","explanation","content"]}}}}}}
+    """#
+    private static let templateResponses = #"""
+    {"model":"","instructions":"","input":"","text":{"format":{"type":"json_schema","name":"answer_lists","schema":{"type":"object","properties":{"answers":{"type":"array","items":{"type":"object","properties":{"index":{"type":"string"},"explanation":{"type":"string"},"content":{"type":"string"}},"required":["index","explanation","content"],"additionalProperties":false}}},"required":["answers"],"additionalProperties":false},"strict":true}}}
+    """#
+
+    static func makeSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        // reqwest has no default timeout; non-streaming answers can take minutes.
+        config.timeoutIntervalForRequest = 600
+        config.timeoutIntervalForResource = 1800
+        config.httpAdditionalHeaders = [
+            "User-Agent": "uXueScript/\(AppInfo.version)",
+            "Accept": "application/json",
+        ]
+        return URLSession(configuration: config)
+    }
+
+    // MARK: error.rs
+
+    private static func hint(_ status: Int, _ code: String?) -> String {
+        switch (status, code) {
+        case (429, "insufficient_quota"), (429, "quota_exceeded"):
+            return "账户额度不足，请检查服务商的额度和账单。"
+        case (400, "context_length_exceeded"):
+            return "请求内容超过模型长度限制，请减少每批题数或更换模型。"
+        case (400, _), (422, _):
+            return "服务商拒绝了请求，请查看服务端错误信息并检查请求内容与模型配置。"
+        case (401, _):
+            return "身份验证失败，请检查 API Key。"
+        case (403, _):
+            return "服务商拒绝访问，请检查账户权限、API Key 和模型权限。"
+        case (404, _):
+            return "未找到请求的接口或模型，请检查 Endpoint 和模型名称。"
+        case (408, _), (504, _):
+            return "服务处理超时，请稍后重试。"
+        case (413, _):
+            return "请求内容过大，请减少每批题数后重试。"
+        case (429, _):
+            return "请求受到限制，请稍后重试，并检查账户额度和请求频率。"
+        case (500...599, _):
+            return "模型服务暂时无法处理请求，请稍后重试。"
+        default:
+            return "模型服务返回错误，请检查服务商的错误信息和接口配置。"
+        }
+    }
+
+    private static func check(_ data: Data, _ response: HTTPURLResponse, _ snapshot: ProviderSnapshot) throws {
+        guard !(200..<300).contains(response.statusCode) else { return }
+        var body = String(decoding: data, as: UTF8.self)
+        let code = (try? JSON.parse(data))?.pointer("/error/code")?.stringValue
+        let advice = hint(response.statusCode, code)
+        if let key = snapshot.apiKey, !key.isEmpty {
+            body = body.replacingOccurrences(of: key, with: "[已隐藏 API Key]")
+        }
+        throw QuizError("\(snapshot.provider.name) API 请求失败（HTTP \(response.statusCode)）：\(advice) 服务端响应：\(body)")
+    }
+
+    private static func jsonRequest(url: URL, body: JSON, headers: [String: String]) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
+        request.httpBody = Data(body.serialized.utf8)
+        return request
+    }
+
+    private static func parseBody(_ data: Data) throws -> JSON {
+        do {
+            return try JSON.parse(data)
+        } catch {
+            throw QuizError("error decoding response body: \(error.localizedDescription)")
+        }
+    }
+
+    private static func setting(_ object: inout JSON, _ key: String, _ value: JSON) {
+        if case .object(var dict) = object {
+            dict[key] = value
+            object = .object(dict)
+        }
+    }
+
+    // MARK: protocol/chat.rs
+
+    private static func solveChat(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool) async throws -> [AnswerItem] {
+        var body = try JSON.parse(templateChat)
+        setting(&body, "model", .string(model))
+        let userContent: [JSON] = prompt.parts.map { part in
+            switch part {
+            case .text(let text):
+                return JSON.object(["type": .string("text"), "text": .string(text)])
+            case .image(let image):
+                return JSON.object(["type": .string("image_url"), "image_url": .object(["url": .string(image.dataURL)])])
+            }
+        }
+        var systemText = prompt.system
+        if let extra = snapshot.provider.extraBody?.value.objectValue, case .object(var dict) = body {
+            for (key, value) in extra { dict[key] = value }
+            body = .object(dict)
+        }
+        if body.pointer("/response_format/type")?.stringValue == "json_object" {
+            systemText = "\(prompt.system)\n本次使用 JSON 对象模式：将输出数组放在 answers 字段中，只返回 {\"answers\": [...]} 对象。"
+        }
+        // messages are written before extra_body in Rust; an extra `messages` key would replace them,
+        // and the json_object rewrite then patches messages[0].content. Keep that order.
+        let messages: JSON = .array([
+            .object(["role": .string("system"), "content": .string(prompt.system)]),
+            .object(["role": .string("user"), "content": .array(userContent)]),
+        ])
+        if case .object(var dict) = body {
+            if snapshot.provider.extraBody?.value["messages"] == nil {
+                dict["messages"] = messages
+            }
+            if systemText != prompt.system, case .array(var items)? = dict["messages"], !items.isEmpty,
+               case .object(var first) = items[0] {
+                first["content"] = .string(systemText)
+                items[0] = .object(first)
+                dict["messages"] = .array(items)
+            }
+            body = .object(dict)
+        }
+
+        guard let url = URL(string: snapshot.provider.baseUrl) else {
+            throw QuizError("builder error: 无效的接口地址 \(snapshot.provider.baseUrl)")
+        }
+        var headers: [String: String] = [:]
+        if let key = snapshot.apiKey, !key.trimmingCharacters(in: .whitespaces).isEmpty {
+            headers["Authorization"] = "Bearer \(key)"
+        }
+        let requestBody = body
+        let (data, response) = try await pool.send { jsonRequest(url: url, body: requestBody, headers: headers) }
+        try check(data, response, snapshot)
+        let json = try parseBody(data)
+        guard let content = (json.pointer("/choices/0/message/content") ?? json.pointer("/message/content"))?.stringValue else {
+            throw QuizError("无法从 \(snapshot.provider.name) 响应提取文本。原始响应: \(json.serialized)")
+        }
+        return try PromptBuilder.parseAnswers(content, questions: batch.questions.map { $0.question })
+    }
+
+    // MARK: protocol/responses.rs
+
+    private static func solveResponses(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool) async throws -> [AnswerItem] {
+        var body = try JSON.parse(templateResponses)
+        setting(&body, "model", .string(model))
+        setting(&body, "instructions", .string("\(prompt.system)\n本次输出遵循 JSON Schema，将答案数组放在 answers 字段中。"))
+        let content: [JSON] = prompt.parts.map { part in
+            switch part {
+            case .text(let text):
+                return JSON.object(["type": .string("input_text"), "text": .string(text)])
+            case .image(let image):
+                return JSON.object(["type": .string("input_image"), "image_url": .string(image.dataURL)])
+            }
+        }
+        setting(&body, "input", .array([.object(["role": .string("user"), "content": .array(content)])]))
+        guard let url = URL(string: snapshot.provider.baseUrl) else {
+            throw QuizError("builder error: 无效的接口地址 \(snapshot.provider.baseUrl)")
+        }
+        var headers: [String: String] = [:]
+        if let key = snapshot.apiKey, !key.trimmingCharacters(in: .whitespaces).isEmpty {
+            headers["Authorization"] = "Bearer \(key)"
+        }
+        let requestBody = body
+        let (data, response) = try await pool.send { jsonRequest(url: url, body: requestBody, headers: headers) }
+        try check(data, response, snapshot)
+        let json = try parseBody(data)
+        var text = json.pointer("/output/1/content/0/text")?.stringValue
+        if text == nil, let outputs = json["output"]?.arrayValue {
+            text = outputs.first(where: { $0["type"]?.stringValue == "message" })?.pointer("/content/0/text")?.stringValue
+        }
+        guard let text else {
+            throw QuizError("无法从 OpenAI 响应提取文本。原始响应: \(json.serialized)")
+        }
+        return try PromptBuilder.parseAnswers(text, questions: batch.questions.map { $0.question })
+    }
+
+    // MARK: protocol/gemini.rs
+
+    private static func solveGemini(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool) async throws -> [AnswerItem] {
+        var body = try JSON.parse(templateGemini)
+        let parts: [JSON] = prompt.parts.map { part in
+            switch part {
+            case .text(let text):
+                return JSON.object(["text": .string(text)])
+            case .image(let image):
+                return JSON.object(["inline_data": .object(["mime_type": .string(image.mime), "data": .string(image.base64)])])
+            }
+        }
+        setting(&body, "contents", .array([.object(["parts": .array(parts)])]))
+        setting(&body, "systemInstruction", .object(["parts": .array([.object(["text": .string(prompt.system)])])]))
+        guard let url = URL(string: "\(snapshot.provider.baseUrl)/\(model):generateContent") else {
+            throw QuizError("builder error: 无效的接口地址 \(snapshot.provider.baseUrl)")
+        }
+        var headers: [String: String] = [:]
+        if let key = snapshot.apiKey, !key.trimmingCharacters(in: .whitespaces).isEmpty {
+            headers["x-goog-api-key"] = key
+        }
+        let requestBody = body
+        let (data, response) = try await pool.send { jsonRequest(url: url, body: requestBody, headers: headers) }
+        try check(data, response, snapshot)
+        let json = try parseBody(data)
+        guard let text = json.pointer("/candidates/0/content/parts/0/text")?.stringValue else {
+            throw QuizError("无法从 Google 响应提取文本。原始响应: \(json.serialized)")
+        }
+        return try PromptBuilder.parseAnswers(text, questions: batch.questions.map { $0.question })
+    }
+
+    // MARK: llm.rs
+
+    private static func dispatch(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool) async throws -> [AnswerItem] {
+        switch snapshot.provider.proto {
+        case .openAIChatCompletions:
+            return try await solveChat(snapshot, model: model, batch: batch, prompt: prompt, pool: pool)
+        case .openAIResponses:
+            return try await solveResponses(snapshot, model: model, batch: batch, prompt: prompt, pool: pool)
+        case .googleGemini:
+            return try await solveGemini(snapshot, model: model, batch: batch, prompt: prompt, pool: pool)
+        }
+    }
+
+    /// Only answer-format errors are re-requested, at most twice per batch.
+    private static func solveBatch(_ snapshot: ProviderSnapshot, model: String, batch: Batch, pool: RequestPool) async throws -> [AnswerItem] {
+        let maxRetries = 2
+        let prompt = try await PromptBuilder.build(batch)
+        var attempt = 0
+        while true {
+            do {
+                return try await dispatch(snapshot, model: model, batch: batch, prompt: prompt, pool: pool)
+            } catch let error as AnswerError where attempt < maxRetries {
+                logWarn("题号 \(batch.firstID)–\(batch.lastID) 的批次\(error.description)，重试 \(attempt + 1)/\(maxRetries)")
+                attempt += 1
+            }
+        }
+    }
+
+    static func describe(_ error: Error) -> String {
+        if let error = error as? QuizError { return error.message }
+        if let error = error as? AnswerError { return error.description }
+        if let error = error as? URLError {
+            return "error sending request: \(error.localizedDescription)"
+        }
+        return error.localizedDescription
+    }
+
+    static func solveFolio(_ snapshot: ProviderSnapshot, folio: Folio, general: GeneralConfig, allowPartial: Bool) async throws -> [AnswerItem] {
+        let provider = snapshot.provider
+        guard let index = provider.chosenModel, index >= 0, index < provider.models.count else {
+            throw QuizError("未为提供商 [\(provider.name)] 选择有效模型")
+        }
+        let model = provider.models[index]
+        let batches = try Batcher.prepare(folio, size: general.batchSize)
+        let questionCount = batches.reduce(0) { $0 + $1.questions.count }
+        logDebug("将使用 [\(provider.name)] 提供商模型 [\(model)] 进行推理 (题目总数: \(questionCount), 分组大小: \(general.batchSize), 最大并发: \(general.concurrency))")
+
+        let session = makeSession()
+        defer { session.finishTasksAndInvalidate() }
+        let pool = RequestPool(concurrency: general.concurrency, session: session)
+
+        let results: [Result<[AnswerItem], Error>] = await withTaskGroup(of: (Int, Result<[AnswerItem], Error>).self) { group in
+            for (offset, batch) in batches.enumerated() {
+                group.addTask {
+                    do {
+                        let answers = try await solveBatch(snapshot, model: model, batch: batch, pool: pool)
+                        return (offset, .success(answers))
+                    } catch {
+                        let message = "题号 \(batch.firstID)–\(batch.lastID) 求解失败，未提交答案: \(describe(error))"
+                        return (offset, .failure(QuizError(message)))
+                    }
+                }
+            }
+            var collected = [Result<[AnswerItem], Error>?](repeating: nil, count: batches.count)
+            for await (offset, result) in group { collected[offset] = result }
+            return collected.map { $0 ?? .failure(QuizError("批次未返回结果")) }
+        }
+
+        var answers: [AnswerItem] = []
+        var failures: [String] = []
+        for result in results {
+            switch result {
+            case .success(let items): answers += items
+            case .failure(let error): failures.append(describe(error))
+            }
+        }
+        if !failures.isEmpty {
+            let message = "成功求解 \(answers.count) 题，失败 \(failures.count) 批。\(failures.joined(separator: "；"))"
+            if !allowPartial || answers.isEmpty {
+                throw QuizError(message)
+            }
+            logWarn(message)
+        }
+        return answers
+    }
+
+    /// quiz.rs `solve`: decrypt with the font table, then solve with the active provider.
+    static func solve(_ snapshot: ProviderSnapshot?, activeID: String, folio: Folio, general: GeneralConfig, allowPartial: Bool) async throws -> [AnswerItem] {
+        let decrypted = FontMapper.decrypt(folio)
+        if decrypted.entries.isEmpty { throw QuizError("题目解析失败") }
+        guard let snapshot else { throw QuizError("大模型提供商 [\(activeID)] 不存在") }
+        return try await solveFolio(snapshot, folio: decrypted, general: general, allowPartial: allowPartial)
+    }
+
+    /// quiz.rs `check_model`: a fixed short-answer probe.
+    static func checkModel(_ snapshot: ProviderSnapshot?, activeID: String, general: GeneralConfig) async throws {
+        guard let snapshot else { throw QuizError("大模型提供商 [\(activeID)] 不存在") }
+        let probe = Folio(entries: [.question(Question(data: QuestionData(id: "1", kind: "简答题", stem: "天空为什么是蓝色的？请用一句话回答。", options: [], blankCount: nil), images: []))],
+                          font: nil, context: FolioContext())
+        _ = try await solveFolio(snapshot, folio: probe, general: general, allowPartial: false)
+    }
+
+    /// config/llm/ollama.rs `fetch_models`.
+    static func fetchOllamaModels(baseURL: String) async -> [String] {
+        let base: String
+        if let slash = baseURL.range(of: "/", options: .backwards) {
+            base = String(baseURL[..<slash.lowerBound])
+        } else {
+            base = baseURL
+        }
+        guard let url = URL(string: "\(base)/tags") else { return [] }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard let models = (try? JSON.parse(data))?["models"]?.arrayValue else {
+                logWarn("Ollama 模型列表解析失败 (HTTP \(status))")
+                return []
+            }
+            return models.compactMap { $0["model"]?.stringValue }
+        } catch {
+            logWarn("Ollama 模型列表请求失败: \(error.localizedDescription)")
+            return []
+        }
+    }
+}
