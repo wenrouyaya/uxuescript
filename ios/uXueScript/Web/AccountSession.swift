@@ -358,7 +358,7 @@ extension AccountSession: WKScriptMessageHandler {
 
     private func receive(body: Any, isMainFrame: Bool) {
         guard let dict = body as? [String: Any], let cmd = dict["cmd"] as? String else { return }
-        let callID = (dict["id"] as? NSNumber)?.intValue ?? 0
+        let callID = dict["id"] as? String ?? ""
         let args: JSON
         if let text = dict["args"] as? String, let parsed = try? JSON.parse(text) {
             args = parsed
@@ -377,17 +377,18 @@ extension AccountSession: WKScriptMessageHandler {
         }
     }
 
-    private func reply(_ id: Int, value: JSON) {
+    private func reply(_ id: String, value: JSON) {
         send(id, envelope: .object(["ok": value]))
     }
 
-    private func reply(_ id: Int, error: String) {
+    private func reply(_ id: String, error: String) {
         send(id, envelope: .object(["error": .string(error)]))
     }
 
-    private func send(_ id: Int, envelope: JSON) {
-        guard id > 0 else { return }
-        webView.evaluateJavaScript("window.__uxsBridgeReply && window.__uxsBridgeReply(\(id), \(envelope.serialized));undefined;", completionHandler: nil)
+    private func send(_ id: String, envelope: JSON) {
+        guard !id.isEmpty else { return }
+        let idLiteral = JSON.string(id).serialized
+        webView.evaluateJavaScript("window.__uxsBridgeReply && window.__uxsBridgeReply(\(idLiteral), \(envelope.serialized));undefined;", completionHandler: nil)
     }
 
     private func handle(cmd: String, args: JSON, done: @escaping (Result<JSON, Error>) -> Void) {

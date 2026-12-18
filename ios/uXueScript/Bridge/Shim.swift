@@ -20,6 +20,8 @@ enum Shim {
           var post = port.postMessage.bind(port);
           var pending = new Map();
           var nextId = 1;
+          // Per-document prefix: a late reply for an old page can never resolve a new page's call.
+          var token = Math.random().toString(36).slice(2) + Date.now().toString(36);
           Object.defineProperty(window, "__uxsBridgeReply", {
             value: function (id, envelope) {
               var entry = pending.get(id);
@@ -34,7 +36,7 @@ enum Shim {
           });
           function invoke(cmd, args) {
             return new Promise(function (resolve, reject) {
-              var id = nextId++;
+              var id = token + ":" + nextId++;
               pending.set(id, { resolve: resolve, reject: reject });
               var payload;
               try {
@@ -68,7 +70,8 @@ enum Shim {
         """
     }
 
-    /// All frames. iOS ignores writes to HTMLMediaElement.volume (it is always 1), so the
+    /// All frames. Also adds `playsinline` before `play()` so iPhone keeps course videos inline.
+    /// iOS ignores writes to HTMLMediaElement.volume (it is always 1), so the
     /// desktop "volume 0.0001" mute in course/chapter/tasks/media.js would do nothing.
     /// Keep a per-element virtual volume (so the page and media.js read back what they wrote,
     /// avoiding a volumechange loop) and map near-zero volume to `muted`.
@@ -102,6 +105,18 @@ enum Shim {
             }
           }
         });
+        // iPhone plays <video> fullscreen unless it carries playsinline; mark it before every play().
+        var play = proto.play;
+        proto.play = function () {
+          try {
+            if (this instanceof HTMLVideoElement && !this.hasAttribute("playsinline")) {
+              this.setAttribute("playsinline", "");
+              this.setAttribute("webkit-playsinline", "");
+              this.playsInline = true;
+            }
+          } catch (error) {}
+          return play.apply(this, arguments);
+        };
         Object.defineProperty(proto, "__uxsVolumeAdapter", { value: true });
       } catch (error) {}
     })();
