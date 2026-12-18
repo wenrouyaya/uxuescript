@@ -11,8 +11,9 @@ permissions:
 jobs:
   build:
     name: Build unsigned IPA
-    # macos-15 pool was stuck (jobs never acquired, 2026-12-18); macos-26 also ships Xcode 26.3.
-    runs-on: macos-26
+    # macOS arm64 pools (macos-15, macos-26) could not acquire runners on 2026-12-18 ("capacity
+    # constraints"); the Intel macos-26 image also ships /Applications/Xcode_26.3.app.
+    runs-on: macos-26-intel
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
