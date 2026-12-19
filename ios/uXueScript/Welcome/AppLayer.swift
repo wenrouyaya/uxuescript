@@ -317,3 +317,32 @@ struct PageMetrics: Equatable {
         return .ok
     }
 }
+
+/// Launch order of the app model and the web stage (build 14, unit-tested). Build 13 created the
+/// model inside the first SwiftUI body evaluation and parked the web views in the window from its
+/// initializer, which re-entered that evaluation and crashed on launch. The order is now:
+/// 1. `bootstrap` — exactly once, from the app delegate's didFinishLaunching (after
+///    UIApplicationMain, before any SwiftUI body); creates the model and the web views, but puts
+///    nothing in a window.
+/// 2. `attachStage` — exactly once, after bootstrap and only when the window exists (RootView's
+///    onAppear, next run-loop turn): the web stage enters the window and the preload is scheduled.
+struct LaunchGate: Equatable {
+    private(set) var bootstrapped = false
+    private(set) var stageAttached = false
+
+    /// True the first time only.
+    mutating func bootstrap() -> Bool {
+        guard !bootstrapped else { return false }
+        bootstrapped = true
+        return true
+    }
+
+    /// True once: when the model exists and a window is ready. A call before bootstrap (should not
+    /// happen) bootstraps implicitly — the model is created by the caller's access anyway.
+    mutating func attachStage(windowReady: Bool) -> Bool {
+        guard !stageAttached, windowReady else { return false }
+        bootstrapped = true
+        stageAttached = true
+        return true
+    }
+}

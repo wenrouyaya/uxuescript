@@ -13,6 +13,9 @@ final class LayerModel: ObservableObject {
     private var picker = GreetingPicker()
     private var greetedEntry = -1
     private var launched = false
+    /// App-entry intros the welcome view has already played (not published; the view re-renders
+    /// through its own intro state when it changes). Survives the welcome view being unmounted.
+    var playedIntro = 0
 
     var layer: AppLayer { state.layer }
     /// App entries to the welcome area (cold launch / back after the background rule); each one

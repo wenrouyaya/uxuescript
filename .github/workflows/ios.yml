@@ -31,22 +31,33 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
-      - name: Guard — no app gesture recognizers near the course web view
+      - name: Guard — 课程 tap crash (build 14) and launch order
         run: |
-          # Build 11 crashed on any tap in 课程 (UIKit -[UIGestureRecognizer _delayTouchesForEvent:inPhase:]
-          # inserting nil) after adding a bridged UIKit pan recognizer. Keep UIKit recognizers out:
-          if grep -rn "UIGestureRecognizerRepresentable" ios/uXueScript; then exit 1; fi
-          test "$(grep -rln "addGestureRecognizer" ios/uXueScript)" = "ios/uXueScript/Welcome/Keyboard.swift"
-          grep -q "delaysTouchesBegan = false" ios/uXueScript/Welcome/Keyboard.swift
-          grep -q "delaysTouchesEnded = false" ios/uXueScript/Welcome/Keyboard.swift
-          grep -q "cancelsTouchesInView = false" ios/uXueScript/Welcome/Keyboard.swift
-          # Build 13 (real cause): no UIKit view / web view may be created before UIApplicationMain.
-          # UXSApp.init and the App's stored properties run in App.main() before it, so they must
-          # not touch AppModel / WebStage / AccountSession / WKWebView.
+          set -e
+          # 课程 tap crash (-[UIGestureRecognizer _delayTouchesForEvent:inPhase:] inserting nil, builds
+          # 8–13; build 7 fine). Suspect 1: the app must add NO UIKit gesture recognizer at all
+          # (build 8's window tap-to-dismiss-keyboard, build 11's bridged pan).
+          if grep -rnE "addGestureRecognizer|UIGestureRecognizerRepresentable|UI[A-Za-z]*GestureRecognizer\(|KeyboardDismissTap" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "^[^:]+:[0-9]+: *//"; then
+            echo "UIKit gesture recognizers are not allowed"; exit 1; fi
+          # Suspect 3: the welcome layer (SwiftUI gestures on the root hosting view, an ancestor of
+          # the web view) is mounted only while it is in front.
+          grep -q "if welcome {" ios/uXueScript/App/UXSApp.swift
+          if grep -nE "WelcomeView\(active: welcome\)" ios/uXueScript/App/UXSApp.swift; then exit 1; fi
+          # Suspect 2 + build-13 launch crash: no UIKit view / web view before UIApplicationMain, and
+          # AppModel created once by the app delegate, never first by a SwiftUI body.
           INIT="$(awk '/^    init\(\) \{/{f=1} f{print} f&&/^    \}/{exit}' ios/uXueScript/App/UXSApp.swift)"
           test -n "$INIT"
-          if printf '%s\n' "$INIT" | grep -v '^ *//' | grep -nE "AppModel|WebStage|AccountSession|WKWebView|KeyboardDismissTap"; then exit 1; fi
+          if printf '%s\n' "$INIT" | grep -v '^ *//' | grep -nE "AppModel|WebStage|AccountSession|WKWebView"; then exit 1; fi
           if grep -nE "@(StateObject|ObservedObject).*AppModel" ios/uXueScript/App/UXSApp.swift; then exit 1; fi
+          grep -q "@UIApplicationDelegateAdaptor(AppDelegate.self)" ios/uXueScript/App/UXSApp.swift
+          DELEGATE="$(awk '/didFinishLaunchingWithOptions/{f=1} f{print} f&&/^    \}/{exit}' ios/uXueScript/App/UXSApp.swift)"
+          printf '%s\n' "$DELEGATE" | grep -q "AppModel.bootstrap()"
+          # AppModel.init does no view-hierarchy work (no stage sync / park / window access).
+          MINIT="$(awk '/^    private init\(\) \{/{f=1} f{print} f&&/^    \}/{exit}' ios/uXueScript/App/AppModel.swift)"
+          test -n "$MINIT"
+          if printf '%s\n' "$MINIT" | grep -v '^ *//' | grep -nE "WebStage|keyWindow|connectedScenes|whenInWindow|addSubview|insertSubview"; then exit 1; fi
+          grep -q "AppModel.shared.attachWebStage()" ios/uXueScript/App/UXSApp.swift
+          echo "guards ok"
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)
         timeout-minutes: 10

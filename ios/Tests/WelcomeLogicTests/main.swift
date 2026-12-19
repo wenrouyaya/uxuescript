@@ -352,6 +352,17 @@ do {
     var r = LayerState()
     r.launch(running: true)
     expect(r.layer == .workspace && !r.enterWorkspace(), "launch straight into the workspace (运行中) is not an entry from the welcome area")
+
+    // Build 14: launch order (model once, then the web stage once, only with a window).
+    var g = LaunchGate()
+    expect(!g.attachStage(windowReady: false), "no window yet → stage not attached")
+    expect(g.bootstrap(), "first bootstrap creates the model")
+    expect(!g.bootstrap(), "second bootstrap does nothing (model created exactly once)")
+    expect(!g.stageAttached, "bootstrap never attaches the web stage (no view-hierarchy work)")
+    expect(!g.attachStage(windowReady: false), "bootstrapped but no window → wait")
+    expect(g.attachStage(windowReady: true), "window ready → attach once")
+    expect(!g.attachStage(windowReady: true), "second attach does nothing")
+    expect(g.bootstrapped && g.stageAttached, "final state")
 }
 
 if failures == 0 {

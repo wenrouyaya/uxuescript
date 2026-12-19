@@ -1,11 +1,24 @@
 import SwiftUI
+import UIKit
+
+/// Build 14: creates the app model (and with it every account's WKWebView) exactly once, after
+/// UIApplicationMain (gesture environment ready) and before SwiftUI evaluates any body. Build 13
+/// let `UXSApp.body` be the first accessor of `AppModel.shared`; the model's initializer then
+/// parked the web views in the window, which re-entered that body evaluation → recursive
+/// dispatch_once → crash on launch.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        AppModel.bootstrap()
+        return true
+    }
+}
 
 @main
 struct UXSApp: App {
-    /// Not a stored property (build 13): the model — and with it every account's WKWebView — is
-    /// first created when the scene builds its window content, which UIKit does after
-    /// UIApplicationMain has set up the gesture environment. AppModel.shared lives for the whole
-    /// process, so nothing here needs SwiftUI to own or observe it.
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    /// Not a stored property: AppModel is created by `AppDelegate` (`AppModel.bootstrap()`) before
+    /// the scene builds its window content, so this only reads the existing instance.
     private var app: AppModel { AppModel.shared }
     @Environment(\.scenePhase) private var scenePhase
 
@@ -13,16 +26,10 @@ struct UXSApp: App {
         // Decide the first layer before the first frame, so the welcome page starts in its
         // 「欢迎回来」 intro phase instead of flashing its content first.
         //
-        // Build 13: must NOT touch AppModel (or anything that creates a UIView) here. App.init runs
-        // inside `App.main()` BEFORE UIApplicationMain, i.e. before UIKit's gesture environment
-        // exists. Builds 9–12 created every account's WKWebView here (via AppModel.shared), so the
-        // web views' built-in gesture recognizers (WKScrollView's) were registered with a nil
-        // gesture environment / delayed-touch dispatcher; with the iOS 26 deployment target
-        // (build 11+) the first touch UIKit delays on the loaded, scrollable page then inserted
-        // nil → NSInvalidArgumentException in -[UIGestureRecognizer _delayTouchesForEvent:inPhase:].
-        // Runs are never restored across launches, so `running` is always false at this point
-        // (AppModel.anyRunning starts false); RootView.onAppear calls launch again (no-op).
-        // AppModel.shared is first created inside the WindowGroup content, once UIKit is up.
+        // Must NOT touch AppModel (or anything that creates a UIView) here: App.init runs inside
+        // `App.main()` BEFORE UIApplicationMain (build 13). Runs are never restored across
+        // launches, so `running` is always false at this point; RootView.onAppear calls launch
+        // again (no-op).
         LayerModel.shared.launch(running: false)
     }
 
@@ -75,16 +82,26 @@ struct RootView: View {
                 .allowsHitTesting(!welcome)
                 .accessibilityHidden(welcome)
 
-            WelcomeView(active: welcome)
-                .opacity(welcome ? 1 : 0)
-                .scaleEffect(welcome || reduceMotion ? 1 : 1.04)
-                .allowsHitTesting(welcome)
-                .accessibilityHidden(!welcome)
+            // Build 14: the welcome layer is mounted ONLY while it is in front (it fades out with
+            // the layer animation, then leaves the hierarchy). Builds 8–13 kept it mounted, hidden
+            // at opacity 0, for the whole session: its SwiftUI gestures (tap-to-skip on the intro,
+            // buttons, card paging) are UIKit gesture recognizers on the ROOT hosting view, i.e. an
+            // ancestor of the 课程 web view, so they took part in every touch on the page (suspect 3
+            // of the 课程 tap crash; build 7 had no welcome layer). The workspace below stays
+            // mounted and untouched, so web views, sessions and the selected tab are unaffected.
+            if welcome {
+                WelcomeView(active: true)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 1.04)))
+                    .zIndex(1)
+            }
         }
         .onAppear {
             LayerModel.shared.launch(running: app.anyRunning)
-            KeyboardDismissTap.shared.install()
-            updateKeyboardTap()
+            // Build 14: the web stage enters the window one run-loop turn later, outside this
+            // SwiftUI update (inserting into the window re-enters SwiftUI's update; see AppModel).
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { AppModel.shared.attachWebStage() }
+            }
             app.webTabMaybeShown(layer: layer.layer)
             // Build 12: no launch pre-warm (build 11 selected every tab at launch, which mounted all
             // pages — with their keyboard toolbars and gesture recognizers — beside the 课程 web view
@@ -93,20 +110,11 @@ struct RootView: View {
         }
         .onChange(of: layer.layer) { _, value in
             app.webTabMaybeShown(layer: value)
-            updateKeyboardTap()
         }
         .onChange(of: app.selectedTab) { _, _ in
             app.webTabMaybeShown(layer: layer.layer)
-            updateKeyboardTap()
         }
         .onChange(of: app.config.tabs.active) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
-    }
-}
-
-extension RootView {
-    /// The window's tap-to-dismiss-keyboard recognizer is enabled only on the native pages.
-    fileprivate func updateKeyboardTap() {
-        KeyboardDismissTap.shared.setEnabled(layer.layer == .workspace && app.selectedTab != .course)
     }
 }
 

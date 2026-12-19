@@ -20,7 +20,12 @@ struct WelcomeView: View {
 
     // Intro phase (「欢迎回来」).
     private enum IntroStage { case start, shown, gone }
-    @State private var playedIntro = 0
+    /// Intro entries already played. Kept in LayerModel (build 14): the welcome view is now
+    /// re-created on every entry and must not replay an intro it already showed.
+    private var playedIntro: Int {
+        get { layer.playedIntro }
+        nonmutating set { layer.playedIntro = newValue }
+    }
     @State private var introRunning = false
     @State private var introStage: IntroStage = .start
     @State private var introGeneration = 0

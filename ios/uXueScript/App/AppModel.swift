@@ -45,19 +45,14 @@ final class AppModel: ObservableObject {
         for tab in config.tabs.items {
             sessions[tab.id] = AccountSession(id: tab.id, app: self)
         }
-        WebStage.shared.sync(order: config.tabs.items.map { $0.id }, active: config.tabs.active, sessions: sessions)
-        // First loads wait until the web stage is in the window with a real size: loading into a
-        // zero-sized, window-less WKWebView left 学习通's home page laid out wrongly until 回主页
-        // (see NOTES.md, build 8).
-        let initial = config.tabs.items.map { $0.id }
-        WebStage.shared.whenInWindow { [weak self] _ in
-            // Build 12: not while the 「欢迎回来」 intro animates (starting the WebContent processes
-            // and laying the web views out cost main-thread time that froze the intro for a frame).
-            LayerModel.shared.whenIntroIdle { [weak self] in
-                guard let self else { return }
-                self.preloadHome(initial)
-                Task { await self.cleanupDataStores() }
-            }
+        // Build 14: NO view-hierarchy work here (no WebStage.sync / park / window access). Build 13
+        // parked the web stage in the window from this initializer, which ran inside the first
+        // SwiftUI update: inserting into the window re-entered that update (safe area → status bar
+        // → SwiftUI preferences → UXSApp.body → AppModel.shared) and crashed on launch with
+        // "dispatch_once … trying to lock recursively". The stage is put in the window by
+        // `attachWebStage()` once the window exists (RootView.onAppear, next run-loop turn).
+        if !Self.bootstrapping {
+            AppLog.shared.log(.warn, "AppModel 未经启动引导创建（应由 AppDelegate 在启动完成时创建）", target: "webview")
         }
         // Live Activity: remembers the model; activities left over from an earlier launch
         // (crash / force quit) are ended now.
@@ -72,6 +67,52 @@ final class AppModel: ObservableObject {
         typealias Getter = @convention(c) (AnyClass, Selector) -> Unmanaged<AnyObject>?
         let getter = unsafeBitCast(method_getImplementation(method), to: Getter.self)
         return getter(UIApplication.self, selector) != nil
+    }
+
+    // MARK: Launch order (build 14)
+
+    /// True only while `bootstrap()` creates the model (diagnostic: anything else creating it first
+    /// is logged).
+    private static var bootstrapping = false
+    private static var launch = LaunchGate()
+
+    /// Creates the model exactly once, from `AppDelegate.application(_:didFinishLaunchingWithOptions:)`:
+    /// after UIApplicationMain (gesture environment ready) and outside any SwiftUI body evaluation.
+    /// No views are put in a window here.
+    static func bootstrap() {
+        guard launch.bootstrap() else { return }
+        bootstrapping = true
+        _ = shared
+        bootstrapping = false
+    }
+
+    /// Puts the web stage (every account's WKWebView) in the window and schedules the launch
+    /// preload. Called from RootView.onAppear, one run-loop turn later (outside the SwiftUI update),
+    /// once the window exists. Idempotent.
+    func attachWebStage() {
+        guard Self.launch.attachStage(windowReady: WebStage.keyWindow() != nil) else {
+            if !Self.launch.stageAttached {
+                // No window yet: try again next turn.
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated { self?.attachWebStage() }
+                }
+            }
+            return
+        }
+        WebStage.shared.sync(order: config.tabs.items.map { $0.id }, active: config.tabs.active, sessions: sessions)
+        // First loads wait until the web stage is in the window with a real size: loading into a
+        // zero-sized, window-less WKWebView left 学习通's home page laid out wrongly until 回主页
+        // (see NOTES.md, build 8).
+        let initial = config.tabs.items.map { $0.id }
+        WebStage.shared.whenInWindow { [weak self] _ in
+            // Build 12: not while the 「欢迎回来」 intro animates (starting the WebContent processes
+            // and laying the web views out cost main-thread time that froze the intro for a frame).
+            LayerModel.shared.whenIntroIdle { [weak self] in
+                guard let self else { return }
+                self.preloadHome(initial)
+                Task { await self.cleanupDataStores() }
+            }
+        }
     }
 
     /// Launch preload: every account loads its 学习通 home (what 回主页 does), behind the welcome area.
