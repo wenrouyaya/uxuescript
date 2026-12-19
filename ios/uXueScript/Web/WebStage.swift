@@ -121,32 +121,59 @@ struct WebStageView: UIViewRepresentable {
 @MainActor
 final class KeepAlive {
     static let shared = KeepAlive()
-    private var player: AVAudioPlayer?
-    private var wanted = false
+    private(set) var player: AVAudioPlayer?
+    private(set) var wanted = false
     private var observers: [NSObjectProtocol] = []
 
     private init() {
         // A phone call, Siri or an alarm interrupts the session and stops the player; without a
         // restart the process would quietly lose its background keep-alive. A media-services reset
-        // invalidates the player outright.
+        // invalidates the player outright. Each of these may also have suspended the pages'
+        // AudioContexts (page keep-alive), so those are resumed as well.
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            let ended = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .ended
+            let type = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
             MainActor.assumeIsolated {
-                if ended { KeepAlive.shared.restart(reason: "音频中断结束") }
+                if type == .ended {
+                    KeepAlive.shared.restart(reason: "音频中断结束")
+                    AppModel.shared.kickPageKeepAlive()
+                } else if type == .began {
+                    AppLog.shared.log(.warn, "音频会话被中断（来电 / Siri / 闹钟 / 其他应用）", target: "keepalive")
+                }
+            }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { note in
+            let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            MainActor.assumeIsolated {
+                // Category changes (WebKit adjusting the session) are frequent and harmless.
+                guard reason != .categoryChange else { return }
+                if KeepAlive.shared.wanted, KeepAlive.shared.player?.isPlaying != true {
+                    KeepAlive.shared.restart(reason: "音频线路变化")
+                }
+                AppModel.shared.kickPageKeepAlive()
             }
         })
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { KeepAlive.shared.restart(reason: "系统媒体服务重置") }
+            MainActor.assumeIsolated {
+                KeepAlive.shared.restart(reason: "系统媒体服务重置")
+                AppModel.shared.kickPageKeepAlive()
+            }
         })
+    }
+
+    /// For the heartbeat log line.
+    var statusText: String {
+        guard wanted else { return "关" }
+        return player?.isPlaying == true ? "播放中" : "已停止"
     }
 
     private func restart(reason: String) {
         guard wanted else { return }
         player?.stop()
         player = nil
-        logInfo("\(reason)，重新开启后台保活")
+        AppLog.shared.log(.info, "\(reason)，重新开启后台保活", target: "keepalive")
         setActive(true)
     }
 

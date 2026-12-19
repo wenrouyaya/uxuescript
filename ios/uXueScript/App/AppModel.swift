@@ -137,6 +137,7 @@ final class AppModel: ObservableObject {
             next = config.tabs.items[index - 1].id
         }
         let session = sessions.removeValue(forKey: id)
+        session?.stopPageKeepAlive(reason: "账号已关闭")
         session?.cancelPrompt()
         session?.webView.stopLoading()
         session?.webView.removeFromSuperview()
@@ -450,6 +451,7 @@ final class AppModel: ObservableObject {
     /// run does not let the screen lock or stop the background audio session.
     func refreshRunningState() {
         RunActivityController.shared.refresh()
+        updatePageKeepAlive()
         if isRunning {
             idleOff?.cancel()
             idleOff = nil
@@ -469,6 +471,51 @@ final class AppModel: ObservableObject {
         idleOff?.cancel()
         idleOff = nil
         applyRunning(isRunning)
+        updatePageKeepAlive()
+    }
+
+    // MARK: Page keep-alive (PageKeepAlive.swift)
+
+    private func updatePageKeepAlive() {
+        for session in sessions.values {
+            session.updatePageKeepAlive(feature: config.device.pageKeepAlive)
+        }
+        startHeartbeatWatchdog()
+    }
+
+    /// Resume the pages' AudioContexts (audio interruption ended, route change, app state change).
+    func kickPageKeepAlive() {
+        for session in sessions.values { session.kickPageKeepAlive() }
+    }
+
+    func appDidEnterBackground() {
+        for session in sessions.values { session.backgroundEntered() }
+        kickPageKeepAlive()
+    }
+
+    func appDidBecomeActive() {
+        for session in sessions.values { session.foregroundReturned() }
+        kickPageKeepAlive()
+    }
+
+    private var heartbeatWatchdog: Task<Void, Never>?
+
+    /// Logs a page that stopped sending heartbeats while the app process still runs.
+    private func startHeartbeatWatchdog() {
+        guard heartbeatWatchdog == nil, sessions.values.contains(where: { $0.pageAudio.heartbeat }) else { return }
+        heartbeatWatchdog = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard let self else { return }
+                let active = self.sessions.values.filter { $0.pageAudio.heartbeat }
+                if active.isEmpty {
+                    self.heartbeatWatchdog = nil
+                    return
+                }
+                let now = Date()
+                for session in active { session.checkHeartbeat(now: now) }
+            }
+        }
     }
 
     private func applyRunning(_ running: Bool) {

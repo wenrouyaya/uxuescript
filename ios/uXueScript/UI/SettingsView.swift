@@ -170,10 +170,15 @@ struct SettingsView: View {
                 device.backgroundAudio = value
                 app.setDevice(device)
             }))
+            Toggle("后台保活（实验）", isOn: Binding(get: { app.config.device.pageKeepAlive }, set: { value in
+                var device = app.config.device
+                device.pageKeepAlive = value
+                app.setDevice(device)
+            }))
         } header: {
             Text("运行")
         } footer: {
-            Text("iOS 会暂停后台应用的网页。任务运行时建议保持应用在前台并常亮；后台保活通过播放静音音频尽量延长运行，但系统仍可能暂停视频或网页进程。")
+            Text("iOS 会暂停后台应用的网页。「静音音频」只保住应用本身；「后台保活（实验）」在课程网页里播放听不见的音频，并让课程视频以 1% 音量（不静音）播放，尽量让网页在后台和锁屏时继续运行。运行中每 10 秒在「日志」记录一次心跳，可用来检查后台是否被暂停。如果听到课程声音，请关闭此项。")
         }
     }
 

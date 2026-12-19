@@ -15,7 +15,9 @@ struct UXSApp: App {
             case .background:
                 logInfo("应用进入后台\(app.isRunning ? "，任务仍在运行（依赖后台保活）" : "")")
                 app.save()
+                app.appDidEnterBackground()
             case .active:
+                app.appDidBecomeActive()
                 app.refreshRunningState()
                 // A run that became 运行中 while backgrounded gets its Live Activity now.
                 RunActivityController.shared.applicationDidBecomeActive()

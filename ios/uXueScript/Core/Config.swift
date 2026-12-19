@@ -127,6 +127,8 @@ struct TabsConfig: Codable, Equatable {
 struct DeviceConfig: Codable, Equatable {
     var keepScreenOn: Bool = true
     var backgroundAudio: Bool = true
+    /// 后台保活（实验）: inaudible AudioContext in the course page + course media unmuted at 1%.
+    var pageKeepAlive: Bool = true
 
     init() {}
 
@@ -134,6 +136,7 @@ struct DeviceConfig: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         keepScreenOn = (try? c.decodeIfPresent(Bool.self, forKey: .keepScreenOn)) ?? true
         backgroundAudio = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundAudio)) ?? true
+        pageKeepAlive = (try? c.decodeIfPresent(Bool.self, forKey: .pageKeepAlive)) ?? true
     }
 }
 

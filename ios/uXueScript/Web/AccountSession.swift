@@ -166,6 +166,8 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     /// A 作业 / 考试 answering run of the current document: from its `solve_questions` until the
     /// page's result confirm (or the document goes away).
     private var pageRun: LiveRunKind?
+    /// Page-level background keep-alive + heartbeat diagnostics (PageKeepAlive.swift).
+    let pageAudio = PageKeepAliveState()
 
     var label: String { "third-party-\(id.uuidString.lowercased())" }
 
@@ -189,6 +191,7 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         super.init()
 
         controller.add(WeakMessageHandler(self), contentWorld: .page, name: Shim.handlerName)
+        controller.add(WeakMessageHandler(self), contentWorld: .page, name: Shim.keepAliveHandlerName)
         installScripts(controller)
 
         webView.customUserAgent = AppInfo.desktopUserAgent
@@ -204,12 +207,14 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
 
     /// Order matters: bridge, console forwarding (main frame), then the desktop frame.js in every
     /// frame (course redirect, link/window.open handling, focus spoofing, classroom mute, course list
-    /// metadata). The media adapter goes first so frame scripts see the patched volume.
+    /// metadata). The page keep-alive and media adapter go first so frame scripts see the patched
+    /// volume / audioSession and the keep-alive's visibilitychange listener runs before focus.js.
     private func installScripts(_ controller: WKUserContentController) {
         func add(_ source: String, mainOnly: Bool) {
             controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart,
                                                   forMainFrameOnly: mainOnly, in: .page))
         }
+        add(Shim.pageKeepAlive, mainOnly: false)
         add(Shim.mediaVolumeAdapter, mainOnly: false)
         add(Shim.tauriBridge(label: label), mainOnly: true)
         if let log = ScriptLibrary.source("webview-log") {
@@ -390,11 +395,13 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
             task.clear()
             progress = CourseProgress()
             RunActivityController.shared.accountEnded(id, outcome: .stopped("已取消"))
+            stopPageKeepAlive(reason: "课程任务取消")
         case "finish":
             logInfo("账号 [\(id)] 课程任务完成")
             task.clear()
             progress.state = .finished
             RunActivityController.shared.accountEnded(id, outcome: .completed)
+            stopPageKeepAlive(reason: "课程任务完成")
         default:
             throw QuizError("未知的课程状态 \(kind)")
         }
@@ -442,7 +449,12 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
 extension AccountSession: WKScriptMessageHandler {
     nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         MainActor.assumeIsolated {
-            self.receive(body: message.body, isMainFrame: message.frameInfo.isMainFrame)
+            if message.name == Shim.keepAliveHandlerName {
+                guard message.frameInfo.isMainFrame else { return }
+                self.receiveKeepAlive(message.body)
+            } else {
+                self.receive(body: message.body, isMainFrame: message.frameInfo.isMainFrame)
+            }
         }
     }
 
@@ -694,6 +706,8 @@ extension AccountSession: WKNavigationDelegate {
         isLoading = false
         pageTitle = webView.title ?? ""
         pageFinished(webView.url)
+        // The new document normally asked for it with `hello`; send it again in case it did not.
+        pushPageKeepAlive()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -710,6 +724,7 @@ extension AccountSession: WKNavigationDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         logError("账号 [\(id)] 的网页进程被系统终止（可能内存不足），正在重新加载")
+        AppLog.shared.log(.error, "[\(accountName)] ⚠️ 网页进程被系统终止（应用\(AppStateText.current)），正在重新加载", target: "keepalive")
         cancelPrompt()
         progress = CourseProgress()
         app?.refreshRunningState()

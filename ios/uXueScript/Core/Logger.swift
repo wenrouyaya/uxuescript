@@ -79,12 +79,13 @@ final class AppLog: ObservableObject {
         lock.unlock()
     }
 
-    /// `webview` logs are always kept (the desktop logger sets the webview target to Trace).
+    /// `webview` logs are always kept (the desktop logger sets the webview target to Trace), and so
+    /// are `keepalive` diagnostics (background keep-alive heartbeat).
     func log(_ level: LogLevel, _ message: String, target: String = "uxs") {
         lock.lock()
         let minimum = minimumLevel
         lock.unlock()
-        if target != "webview" && level < minimum { return }
+        if target != "webview" && target != "keepalive" && level < minimum { return }
         let date = Date()
         let line = "[\(AppLog.lineFormatter.string(from: date)) \(level.name) \(target)] \(message)\n"
         queue.async { [weak self] in
@@ -108,6 +109,10 @@ final class AppLog: ObservableObject {
     }
 
     func exportText() -> String {
+        exportText(entries)
+    }
+
+    func exportText(_ entries: [LogEntry]) -> String {
         entries.map { "[\(AppLog.lineFormatter.string(from: $0.date)) \($0.level.name) \($0.target)] \($0.message)" }
             .joined(separator: "\n")
     }

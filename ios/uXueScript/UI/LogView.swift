@@ -4,7 +4,13 @@ import SwiftUI
 struct LogView: View {
     @ObservedObject private var log = AppLog.shared
     @State private var filter = ""
-    @State private var webviewOnly = false
+    @State private var source: Source = .all
+
+    /// 全部 / 网页（页面 console）/ 保活（后台心跳诊断）.
+    enum Source: String, CaseIterable, Identifiable {
+        case all = "全部", webview = "网页", keepalive = "保活"
+        var id: String { rawValue }
+    }
 
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -14,7 +20,7 @@ struct LogView: View {
 
     private var visible: [LogEntry] {
         log.entries.reversed().filter { entry in
-            (!webviewOnly || entry.target == "webview")
+            (source == .all || entry.target == source.target)
                 && (filter.isEmpty || entry.message.localizedCaseInsensitiveContains(filter))
         }
     }
@@ -40,15 +46,23 @@ struct LogView: View {
             .navigationTitle("日志")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Toggle(isOn: $webviewOnly) { Image(systemName: "globe") }
-                        .toggleStyle(.button)
+                    Picker("来源", selection: $source) {
+                        ForEach(Source.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    ShareLink(item: log.exportText()) { Image(systemName: "square.and.arrow.up") }
+                    ShareLink(item: exportText) { Image(systemName: "square.and.arrow.up") }
                     Button { log.clear() } label: { Image(systemName: "trash") }
                 }
             }
         }
+    }
+
+    /// Shares what the current filter shows (e.g. only the keep-alive lines after a test).
+    private var exportText: String {
+        source == .all && filter.isEmpty ? log.exportText() : log.exportText(Array(visible.reversed()))
     }
 
     private func color(_ level: LogLevel) -> Color {
@@ -59,4 +73,8 @@ struct LogView: View {
         default: return .secondary
         }
     }
+}
+
+private extension LogView.Source {
+    var target: String { self == .webview ? "webview" : "keepalive" }
 }
