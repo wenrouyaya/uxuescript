@@ -151,6 +151,9 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     @Published private(set) var chapterTracker = ChapterTracker()
     /// `course_automation` answered "resume" for the page that is starting now.
     private var courseResuming = false
+    /// Course (courseId) the chapter tracker belongs to: a 刷新 / new start of the SAME course keeps
+    /// the tracker; another course starts empty.
+    private var chapterCourseKey: String?
     private var lastCatalogProbe = Date.distantPast
     @Published private(set) var history = URLStack()
     @Published var prompt: PromptRequest?
@@ -187,7 +190,8 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         let controller = WKUserContentController()
         configuration.userContentController = controller
 
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        // Never zero-sized: a page that starts laying out at 0×0 can stay broken (build 8 fix).
+        webView = WKWebView(frame: CGRect(origin: .zero, size: WebStage.provisionalSize), configuration: configuration)
         super.init()
 
         controller.add(WeakMessageHandler(self), contentWorld: .page, name: Shim.handlerName)
@@ -366,7 +370,13 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     /// Stores a new tracker state; a visible change is logged (保活 log) and pushed to the Live
     /// Activity.
     private func setChapter(_ tracker: ChapterTracker, changed: Bool) {
+        let old = chapterTracker.chapter
         chapterTracker = tracker
+        // 欢迎区 today's chapters: a finished count that grew within the same chapter list.
+        let delta = AccountDailyStats.chapterDelta(oldCompleted: old.completed, oldTotal: old.total,
+                                                   newCompleted: tracker.chapter.completed, newTotal: tracker.chapter.total)
+        DailyStatsStore.shared.addChapters(id, delta)
+        if changed { DailyStatsStore.shared.setLast(id, course: progress.metadata?.title, chapter: tracker.chapter) }
         progress.chapter = tracker.chapter
         guard changed else { return }
         AppLog.shared.log(.info, "[\(accountName)] 章节 → \(tracker.logText)（来源：\(tracker.source?.rawValue ?? "?")，应用\(AppStateText.current)）", target: "keepalive")
@@ -399,7 +409,7 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         switch kind {
         case "waiting":
             progress = CourseProgress()
-            chapterTracker.reset()
+            resetChapterIfOtherCourse()
         case "start":
             logInfo("账号 [\(id)] 课程任务开始")
             task.startCourse()
@@ -409,10 +419,13 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
                 meta = metadata[courseId]
             }
             progress = CourseProgress(state: .executing, metadata: meta)
-            // A resumed run (back from a task page) keeps its chapter; a new run starts empty.
-            if !courseResuming { chapterTracker.reset() }
+            // A resumed run (back from a task page) keeps its chapter; a new run of another course
+            // starts empty (a 刷新 / restart of the same course keeps it).
+            if !courseResuming { resetChapterIfOtherCourse() }
             courseResuming = false
+            chapterCourseKey = currentCourseKey
             progress.chapter = chapterTracker.chapter
+            DailyStatsStore.shared.setLast(id, course: meta?.title, chapter: chapterTracker.chapter)
         case "chapter":
             var tracker = chapterTracker
             let changed = tracker.applyEvent(
@@ -435,18 +448,36 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
             task.clear()
             progress = CourseProgress()
             chapterTracker.reset()
+            chapterCourseKey = nil
             RunActivityController.shared.accountEnded(id, outcome: .stopped("已取消"))
             stopPageKeepAlive(reason: "课程任务取消")
         case "finish":
             logInfo("账号 [\(id)] 课程任务完成")
             task.clear()
             progress.state = .finished
+            // The last chapter event precedes its chapter: count it now unless a catalog read did
+            // (same rule as the Live Activity's final count).
+            let lastChapter = chapterTracker.finalChapter()
+            DailyStatsStore.shared.addChapters(id, lastChapter.completed - chapterTracker.chapter.completed)
+            DailyStatsStore.shared.setLast(id, course: progress.metadata?.title, chapter: lastChapter)
             RunActivityController.shared.accountEnded(id, outcome: .completed)
             stopPageKeepAlive(reason: "课程任务完成")
         default:
             throw QuizError("未知的课程状态 \(kind)")
         }
         app?.refreshRunningState()
+    }
+
+    /// courseId of the current page (or the last finished one).
+    private var currentCourseKey: String? {
+        guard let url = history.current ?? webView.url else { return nil }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "courseId" })?.value
+    }
+
+    private func resetChapterIfOtherCourse() {
+        if let key = currentCourseKey, key == chapterCourseKey { return }
+        chapterTracker.reset()
+        chapterCourseKey = nil
     }
 
     // MARK: Script injection after load (core/script.rs load_on)
@@ -691,6 +722,7 @@ extension AccountSession: WKScriptMessageHandler {
                     logInfo("求解返回 \(answers.count) 条答案，耗时 \(Int(Date().timeIntervalSince(started) * 1000)) ms")
                     await MainActor.run {
                         tracker.finish(error: nil)
+                        DailyStatsStore.shared.addQuestions(self.id, answers.count)
                         self.solvingCount = max(0, self.solvingCount - 1)
                         app.endSolving()
                         done(.success(.array(answers.map { $0.json })))

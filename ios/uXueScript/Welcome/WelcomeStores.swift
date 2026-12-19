@@ -1,0 +1,151 @@
+import Foundation
+import SwiftUI
+
+/// Single source of truth for which layer is in front (welcome / workspace) and the greeting of the
+/// current welcome entry. Changing it never touches AppModel's sessions or the TabView selection.
+@MainActor
+final class LayerModel: ObservableObject {
+    static let shared = LayerModel()
+
+    @Published private(set) var state = LayerState()
+    @Published private(set) var greetingLine = ""
+    private var picker = GreetingPicker()
+    private var greetedEntry = -1
+    private var launched = false
+
+    var layer: AppLayer { state.layer }
+
+    private init() {}
+
+    func launch(running: Bool) {
+        guard !launched else { return }
+        launched = true
+        state.launch(running: running)
+        refreshGreeting()
+    }
+
+    func enterWorkspace() {
+        withAnimation(Motion.layerSpring) { state.enterWorkspace() }
+    }
+
+    func showWelcome() {
+        withAnimation(Motion.layerSpring) { state.showWelcome() }
+        refreshGreeting()
+    }
+
+    func didEnterBackground() {
+        state.didEnterBackground(at: Date())
+    }
+
+    func didBecomeActive(running: Bool) {
+        state.didBecomeActive(at: Date(), running: running)
+        refreshGreeting()
+    }
+
+    /// A new random line for each entry to the welcome area.
+    private func refreshGreeting() {
+        guard state.layer == .welcome, greetedEntry != state.welcomeEntries else { return }
+        greetedEntry = state.welcomeEntries
+        greetingLine = picker.pick(hour: Calendar.current.component(.hour, from: Date()))
+    }
+}
+
+/// Today's per-account statistics for the welcome card, persisted locally
+/// (Application Support/uXueScript/daily-stats.json). Fed only by the app's own events.
+@MainActor
+final class DailyStatsStore: ObservableObject {
+    static let shared = DailyStatsStore()
+
+    @Published private(set) var stats: [UUID: AccountDailyStats] = [:]
+    private var saveTask: Task<Void, Never>?
+
+    private static var fileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = base.appendingPathComponent("uXueScript", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("daily-stats.json")
+    }
+
+    private init() {
+        if let data = try? Data(contentsOf: Self.fileURL),
+           let decoded = try? JSONDecoder().decode([String: AccountDailyStats].self, from: data) {
+            for (key, value) in decoded {
+                if let id = UUID(uuidString: key) { stats[id] = value }
+            }
+        }
+    }
+
+    func today(_ id: UUID, now: Date = Date()) -> AccountDailyStats {
+        (stats[id] ?? AccountDailyStats(day: AccountDailyStats.dayKey(now))).current(at: now)
+    }
+
+    private func update(_ id: UUID, now: Date = Date(), _ change: (inout AccountDailyStats) -> Void) {
+        var value = stats[id] ?? AccountDailyStats(day: AccountDailyStats.dayKey(now))
+        value.roll(to: now)
+        change(&value)
+        guard value != stats[id] else { return }
+        stats[id] = value
+        scheduleSave()
+    }
+
+    func addStudy(_ id: UUID, from start: Date, to end: Date) {
+        update(id, now: end) { $0.addStudy(from: start, to: end) }
+    }
+
+    func addChapters(_ id: UUID, _ count: Int) {
+        guard count > 0 else { return }
+        update(id) { $0.addChapters(count, at: Date()) }
+    }
+
+    func addQuestions(_ id: UUID, _ count: Int) {
+        guard count > 0 else { return }
+        update(id) { $0.addQuestions(count, at: Date()) }
+    }
+
+    func setLast(_ id: UUID, course: String?, chapter: ChapterProgress) {
+        let course = course?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !course.isEmpty || !chapter.title.isEmpty || chapter.total > 0 else { return }
+        update(id) { stats in
+            let old = stats.last
+            let sameCourse = course.isEmpty || old?.course == course
+            stats.last = LastPosition(
+                course: course.isEmpty ? (old?.course ?? "") : course,
+                chapter: chapter.title.isEmpty && sameCourse ? (old?.chapter ?? "") : chapter.title,
+                completed: chapter.total > 0 ? chapter.completed : (sameCourse ? old?.completed ?? 0 : 0),
+                total: chapter.total > 0 ? chapter.total : (sameCourse ? old?.total ?? 0 : 0),
+                updatedAt: Date())
+        }
+    }
+
+    func remove(_ id: UUID) {
+        guard stats.removeValue(forKey: id) != nil else { return }
+        scheduleSave()
+    }
+
+    func removeAll() {
+        stats = [:]
+        saveNow()
+    }
+
+    private func scheduleSave() {
+        guard saveTask == nil else { return }
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard let self else { return }
+            self.saveTask = nil
+            self.saveNow()
+        }
+    }
+
+    func saveNow() {
+        saveTask?.cancel()
+        saveTask = nil
+        let encoded = Dictionary(uniqueKeysWithValues: stats.map { ($0.key.uuidString, $0.value) })
+        do {
+            let data = try JSONEncoder().encode(encoded)
+            try data.write(to: Self.fileURL, options: .atomic)
+        } catch {
+            logWarn("今日统计保存失败: \(error.localizedDescription)")
+        }
+    }
+}

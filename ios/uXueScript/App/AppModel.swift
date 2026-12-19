@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var sessions: [UUID: AccountSession] = [:]
     @Published var selectedTab: AppTab = .course
     @Published private(set) var solving = 0
+    /// Any account 运行中 (same signal as the Live Activity); drives the welcome area.
+    @Published private(set) var anyRunning = false
     let loadWarning: String?
 
     static let accountLimit = 10
@@ -36,10 +38,19 @@ final class AppModel: ObservableObject {
         for tab in config.tabs.items {
             sessions[tab.id] = AccountSession(id: tab.id, app: self)
         }
-        for tab in config.tabs.items {
-            sessions[tab.id]?.load(homeURL)
-        }
         WebStage.shared.sync(order: config.tabs.items.map { $0.id }, active: config.tabs.active, sessions: sessions)
+        // First loads wait until the web stage is in the window with a real size: loading into a
+        // zero-sized, window-less WKWebView left 学习通's home page laid out wrongly until 回主页
+        // (see NOTES.md, build 8).
+        let initial = config.tabs.items.map { $0.id }
+        WebStage.shared.whenInWindow { [weak self] size in
+            guard let self else { return }
+            for id in initial {
+                guard let session = self.sessions[id] else { continue }
+                AppLog.shared.log(.info, "[\(session.accountName)] 首次加载主页（网页视图已在窗口中，\(Int(size.width))×\(Int(size.height))）", target: "webview")
+                session.load(self.homeURL)
+            }
+        }
         Task { await cleanupDataStores() }
         // Live Activity: remembers the model; activities left over from an earlier launch
         // (crash / force quit) are ended now.
@@ -108,8 +119,10 @@ final class AppModel: ObservableObject {
             $0.tabs.items.append(AccountTab(id: id, name: trimmed.isEmpty ? nextAccountName() : trimmed))
             $0.tabs.active = id
         }
-        session.load(homeURL)
         WebStage.shared.sync(order: config.tabs.items.map { $0.id }, active: id, sessions: sessions)
+        session.load(homeURL)
+        // Opened while the stage is in the window: no first-appearance 回主页 needed.
+        autoHomeDone.insert(id)
         logInfo("已新建账号 [\(id)]，当前共 \(config.tabs.items.count) 个账号")
     }
 
@@ -120,6 +133,57 @@ final class AppModel: ObservableObject {
             }
         }
         logInfo("已更新账号 [\(id)] 的标签名称")
+    }
+
+    /// 备注 shown on the welcome area (blank = 「账号 N」).
+    func setNote(_ id: UUID, to note: String) {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        mutate { config in
+            if let index = config.tabs.items.firstIndex(where: { $0.id == id }) {
+                config.tabs.items[index].note = trimmed.isEmpty ? nil : trimmed
+            }
+        }
+    }
+
+    /// 1-based position in the account list.
+    func accountNumber(_ id: UUID) -> Int {
+        (config.tabs.items.firstIndex(where: { $0.id == id }) ?? 0) + 1
+    }
+
+    /// Welcome-area label: the user's 备注, else 「账号 N」 by position. Never anything read from
+    /// the 学习通 page (privacy).
+    func displayLabel(for id: UUID) -> String {
+        if let note = config.tabs.items.first(where: { $0.id == id })?.note?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+            return note
+        }
+        return "账号 \(accountNumber(id))"
+    }
+
+    func setWelcome(_ welcome: WelcomeConfig) {
+        mutate { $0.welcome = welcome }
+    }
+
+    var keepAliveEnabled: Bool { config.device.pageKeepAlive || config.device.backgroundAudio }
+
+    // MARK: First appearance of the web tab → 回主页 once per account per launch
+
+    private var autoHomeDone = Set<UUID>()
+
+    /// Called whenever the 课程 tab may have become visible (layer, tab or account changed). The
+    /// first time each account's web view is shown this launch, do exactly what 「回主页」 does —
+    /// unless that account is 运行中 (a run is never interrupted).
+    func webTabMaybeShown(layer: AppLayer) {
+        guard layer == .workspace, selectedTab == .course, let session = activeSession else { return }
+        let id = session.id
+        guard autoHomeDone.insert(id).inserted else { return }
+        if session.liveSnapshot.running || session.prompt?.isOpen == true {
+            AppLog.shared.log(.info, "[\(session.accountName)] 首次显示课程页：账号运行中，跳过自动回主页", target: "webview")
+            return
+        }
+        let size = session.webView.bounds.size
+        AppLog.shared.log(.info, "[\(session.accountName)] 首次显示课程页，自动回主页一次（本次启动不再重复；网页视图 \(Int(size.width))×\(Int(size.height))\(session.webView.window == nil ? "，不在窗口中" : "")）", target: "webview")
+        session.goHome(homeURL)
     }
 
     /// Closing the active account selects its right neighbour, else the left one.
@@ -137,6 +201,8 @@ final class AppModel: ObservableObject {
             next = config.tabs.items[index - 1].id
         }
         let session = sessions.removeValue(forKey: id)
+        DailyStatsStore.shared.remove(id)
+        studyMarks[id] = nil
         session?.stopPageKeepAlive(reason: "账号已关闭")
         session?.cancelPrompt()
         session?.webView.stopLoading()
@@ -196,6 +262,8 @@ final class AppModel: ObservableObject {
             session.webView.removeFromSuperview()
         }
         sessions = [:]
+        studyMarks = [:]
+        DailyStatsStore.shared.removeAll()
         let tabs = TabsConfig.makeDefault()
         if factory {
             var fresh = AppConfigData.makeDefault()
@@ -214,6 +282,7 @@ final class AppModel: ObservableObject {
         sessions[id] = session
         WebStage.shared.sync(order: [id], active: id, sessions: sessions)
         session.load(homeURL)
+        autoHomeDone.insert(id)
         // Defer removal until the old web views are released.
         try? await Task.sleep(nanoseconds: 500_000_000)
         for oldID in old.keys {
@@ -452,6 +521,9 @@ final class AppModel: ObservableObject {
     func refreshRunningState() {
         RunActivityController.shared.refresh()
         updatePageKeepAlive()
+        let running = solving > 0 || sessions.values.contains { $0.liveSnapshot.running }
+        if anyRunning != running { anyRunning = running }
+        sampleStudy(force: false)
         if isRunning {
             idleOff?.cancel()
             idleOff = nil
@@ -489,6 +561,8 @@ final class AppModel: ObservableObject {
     }
 
     func appDidEnterBackground() {
+        sampleStudy(force: true)
+        DailyStatsStore.shared.saveNow()
         for session in sessions.values { session.backgroundEntered() }
         kickPageKeepAlive()
     }
@@ -514,6 +588,35 @@ final class AppModel: ObservableObject {
                 }
                 let now = Date()
                 for session in active { session.checkHeartbeat(now: now) }
+            }
+        }
+    }
+
+    // MARK: Today's study time (welcome card), from the app's own 运行中 state only
+
+    private var studyMarks: [UUID: Date] = [:]
+    private var studyTicker: Task<Void, Never>?
+
+    /// Adds the time since the previous sample to each account that was 运行中 then. Runs on every
+    /// change of the set of running accounts and every 15 s while any account runs.
+    func sampleStudy(force: Bool) {
+        let now = Date()
+        let running = Set(sessions.compactMap { $0.value.liveSnapshot.running ? $0.key : nil })
+        guard force || running != Set(studyMarks.keys) else { return }
+        for (id, mark) in studyMarks where sessions[id] != nil {
+            DailyStatsStore.shared.addStudy(id, from: mark, to: now)
+        }
+        studyMarks = Dictionary(uniqueKeysWithValues: running.map { ($0, now) })
+        if studyMarks.isEmpty {
+            studyTicker?.cancel()
+            studyTicker = nil
+        } else if studyTicker == nil {
+            studyTicker = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 15_000_000_000)
+                    guard let self, !Task.isCancelled else { return }
+                    self.sampleStudy(force: true)
+                }
             }
         }
     }

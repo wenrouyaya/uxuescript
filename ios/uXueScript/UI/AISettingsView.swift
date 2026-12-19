@@ -9,6 +9,9 @@ struct AISettingsView: View {
     /// Provider id the key draft belongs to; a draft is only ever saved under this id.
     @State private var keyDraftOwner = ""
     @FocusState private var keyFocused: Bool
+    @FocusState private var fieldFocus: Field?
+
+    enum Field: Hashable { case endpoint, concurrency, batch }
     @State private var endpointDraft = ""
     @State private var concurrencyDraft = ""
     @State private var batchDraft = ""
@@ -30,12 +33,29 @@ struct AISettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                providerSection
-                modelSection
-                connectionSection
-                globalSection
+                Group {
+                    providerSection
+                    modelSection
+                    connectionSection
+                    globalSection
+                }
+                .listRowBackground(GlassRowBackground())
             }
+            .workspacePage()
             .navigationTitle("AI 设置")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
+                KeyboardDoneToolbar(visible: keyFocused || fieldFocus != nil) {
+                    keyFocused = false
+                    fieldFocus = nil
+                }
+            }
+            .onChange(of: fieldFocus) { old, new in
+                // Number pads have no return key: leaving 并发数 / 每批题数 saves them.
+                if (old == .concurrency || old == .batch) && new != .concurrency && new != .batch {
+                    saveGeneralIfChanged()
+                }
+            }
             .onAppear(perform: reloadDrafts)
             .onDisappear { _ = saveKeyDraft(explicit: false, showAlert: false) }
             .onChange(of: app.activeProviderID) { _, _ in reloadDrafts() }
@@ -195,6 +215,8 @@ struct AISettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+                    .submitLabel(.done)
+                    .focused($fieldFocus, equals: .endpoint)
                     .disabled(!editable)
                     .foregroundStyle(editable ? Color.primary : Color.secondary)
                     .onSubmit(saveEndpoint)
@@ -244,16 +266,21 @@ struct AISettingsView: View {
             LabeledContent("请求并发数") {
                 TextField("10", text: $concurrencyDraft)
                     .keyboardType(.numberPad)
+                    .focused($fieldFocus, equals: .concurrency)
                     .multilineTextAlignment(.trailing)
                     .onSubmit(saveGeneral)
             }
             LabeledContent("每批题数") {
                 TextField("5", text: $batchDraft)
                     .keyboardType(.numberPad)
+                    .focused($fieldFocus, equals: .batch)
                     .multilineTextAlignment(.trailing)
                     .onSubmit(saveGeneral)
             }
-            Button("保存", action: saveGeneral)
+            Button("保存") {
+                fieldFocus = nil
+                saveGeneral()
+            }
         } header: {
             Text("全局")
         } footer: {
@@ -378,6 +405,25 @@ struct AISettingsView: View {
         general.batchSize = Int(batch)
         app.setGeneral(general)
         reloadDrafts()
+    }
+
+    /// Focus left 并发数 / 每批题数: save when the numbers changed; invalid input only restores
+    /// those two fields (other drafts such as the endpoint stay as typed).
+    private func saveGeneralIfChanged() {
+        let general = app.config.general
+        guard let concurrency = Int(concurrencyDraft.trimmingCharacters(in: .whitespaces)), concurrency > 0,
+              let batch = Int(batchDraft.trimmingCharacters(in: .whitespaces)), batch > 0,
+              concurrency <= Int(UInt32.max), batch <= Int(UInt32.max) else {
+            message = ("全局请求配置操作失败", "请输入大于 0 的整数")
+            concurrencyDraft = String(general.concurrency)
+            batchDraft = String(general.batchSize)
+            return
+        }
+        guard concurrency != general.concurrency || batch != general.batchSize else { return }
+        var updated = general
+        updated.concurrency = concurrency
+        updated.batchSize = batch
+        app.setGeneral(updated)
     }
 
     private func addProvider() {

@@ -111,6 +111,21 @@ struct GeneralConfig: Codable, Equatable {
 struct AccountTab: Codable, Equatable, Identifiable {
     var id: UUID
     var name: String
+    /// 备注 shown on the welcome area instead of 「账号 N」 (optional, iOS only).
+    var note: String? = nil
+}
+
+/// 欢迎区 settings (iOS only).
+struct WelcomeConfig: Codable, Equatable {
+    /// 称呼 added to the greeting; blank = no name.
+    var nickname: String = ""
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        nickname = (try? c.decodeIfPresent(String.self, forKey: .nickname)) ?? ""
+    }
 }
 
 struct TabsConfig: Codable, Equatable {
@@ -171,11 +186,12 @@ struct AppConfigData: Codable {
     var options: OptionsConfig
     var general: GeneralConfig
     var device: DeviceConfig
+    var welcome: WelcomeConfig = WelcomeConfig()
     var activeProvider: String
     var providers: [String: LLMProvider]
 
     enum CodingKeys: String, CodingKey {
-        case version, tabs, logLevel, options, general, device, activeProvider, providers
+        case version, tabs, logLevel, options, general, device, welcome, activeProvider, providers
     }
 
     init(version: String, tabs: TabsConfig, logLevel: String, options: OptionsConfig, general: GeneralConfig,
@@ -213,6 +229,7 @@ struct AppConfigData: Codable {
         options = field(OptionsConfig.self, .options, defaults.options)
         general = field(GeneralConfig.self, .general, defaults.general)
         device = field(DeviceConfig.self, .device, defaults.device)
+        welcome = field(WelcomeConfig.self, .welcome, defaults.welcome)
         activeProvider = field(String.self, .activeProvider, defaults.activeProvider)
         if c.contains(.providers) {
             if let lossy = try? c.decode(LossyProviders.self, forKey: .providers) {
@@ -259,6 +276,9 @@ struct AppConfigData: Codable {
 enum AppInfo {
     static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    }
+    static var build: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
     }
     static let homepage = "https://github.com/unraous/uxuescript"
     static let desktopUserAgent =

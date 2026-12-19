@@ -25,14 +25,38 @@ extension UIColor {
 final class WebStage {
     static let shared = WebStage()
 
+    /// Provisional size until the stage is laid out in the window (never zero: a page that starts
+    /// loading in a zero-sized web view computes its layout for that size).
+    nonisolated static let provisionalSize = CGSize(width: 390, height: 844)
+
     let container: UIView = {
-        let view = UIView()
+        let view = UIView(frame: CGRect(origin: .zero, size: WebStage.provisionalSize))
         view.backgroundColor = .webStageBackground
         view.clipsToBounds = true
         return view
     }()
 
     private weak var host: UIView?
+    private var windowWaiters: [(CGSize) -> Void] = []
+
+    /// Runs `action` once the stage is in a window and has a real size (now, if it already is).
+    func whenInWindow(_ action: @escaping (CGSize) -> Void) {
+        windowWaiters.append(action)
+        flushWindowWaiters()
+    }
+
+    private func flushWindowWaiters() {
+        guard !windowWaiters.isEmpty else { return }
+        // Next run-loop turn: the host has been laid out by then.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.container.window != nil, !self.container.bounds.isEmpty else { return }
+                let waiters = self.windowWaiters
+                self.windowWaiters = []
+                for waiter in waiters { waiter(self.container.bounds.size) }
+            }
+        }
+    }
 
     func sync(order: [UUID], active: UUID, sessions: [UUID: AccountSession]) {
         for view in container.subviews where view is WKWebView {
@@ -43,7 +67,7 @@ final class WebStage {
         for id in order {
             guard let webView = sessions[id]?.webView else { continue }
             if webView.superview !== container {
-                webView.frame = container.bounds
+                webView.frame = container.bounds.isEmpty ? CGRect(origin: .zero, size: Self.provisionalSize) : container.bounds
                 webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 container.addSubview(webView)
             }
@@ -58,9 +82,18 @@ final class WebStage {
     func attach(to host: UIView) {
         self.host = host
         container.removeFromSuperview()
-        container.frame = host.bounds
-        container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        // The host is often still zero-sized when it enters the window; keep the current size
+        // until its first layout (`layoutHost`) instead of shrinking the pages to nothing.
+        if !host.bounds.isEmpty { container.frame = host.bounds }
+        container.autoresizingMask = []
         host.addSubview(container)
+        flushWindowWaiters()
+    }
+
+    func layoutHost(_ host: UIView) {
+        guard self.host === host, container.superview === host, !host.bounds.isEmpty else { return }
+        if container.frame != host.bounds { container.frame = host.bounds }
+        flushWindowWaiters()
     }
 
     func detach(from host: UIView) {
@@ -81,9 +114,10 @@ final class WebStage {
         if container.superview === window { return }
         let size = container.bounds.size
         container.removeFromSuperview()
-        container.frame = CGRect(origin: .zero, size: size == .zero ? window.bounds.size : size)
+        container.frame = CGRect(origin: .zero, size: size.width < 1 || size.height < 1 ? window.bounds.size : size)
         container.autoresizingMask = []
         window.insertSubview(container, at: 0)
+        flushWindowWaiters()
     }
 
     static func keyWindow() -> UIWindow? {
@@ -93,6 +127,11 @@ final class WebStage {
 }
 
 final class WebStageHostView: UIView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        MainActor.assumeIsolated { WebStage.shared.layoutHost(self) }
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         MainActor.assumeIsolated {

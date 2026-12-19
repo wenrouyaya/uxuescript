@@ -40,12 +40,15 @@ struct LogView: View {
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
                 }
+                .listRowBackground(GlassRowBackground())
             }
             .listStyle(.plain)
+            .workspacePage()
             .searchable(text: $filter, prompt: "筛选日志")
             .navigationTitle("日志")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    WelcomeButton()
                     Picker("来源", selection: $source) {
                         ForEach(Source.allCases) { Text($0.rawValue).tag($0) }
                     }

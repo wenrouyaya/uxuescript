@@ -12,6 +12,7 @@ struct ProgressTabView: View {
                     if let session = app.sessions[account.id] {
                         Section {
                             AccountProgressView(session: session)
+                                .listRowBackground(GlassRowBackground())
                         } header: {
                             HStack {
                                 Text(account.name)
@@ -27,9 +28,14 @@ struct ProgressTabView: View {
                     Text("在“课程”页打开学习通课程章节页（studentstudy）后脚本会请求确认开始；作业（dowork）与考试页面会分别弹出答题确认。运行时请保持应用在前台，或在设置中开启后台保活。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .listRowBackground(GlassRowBackground())
                 }
             }
+            .workspacePage()
             .navigationTitle("进度")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
+            }
         }
     }
 }

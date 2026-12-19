@@ -16,11 +16,14 @@ struct UXSApp: App {
                 logInfo("应用进入后台\(app.isRunning ? "，任务仍在运行（依赖后台保活）" : "")")
                 app.save()
                 app.appDidEnterBackground()
+                LayerModel.shared.didEnterBackground()
             case .active:
                 app.appDidBecomeActive()
                 app.refreshRunningState()
                 // A run that became 运行中 while backgrounded gets its Live Activity now.
                 RunActivityController.shared.applicationDidBecomeActive()
+                // Idle and away for a while → welcome area; never while an account is 运行中.
+                LayerModel.shared.didBecomeActive(running: app.anyRunning)
             default:
                 break
             }
@@ -28,7 +31,59 @@ struct UXSApp: App {
     }
 }
 
+/// Two layers: the 欢迎区 over the 工作区 (the tabs). The workspace is mounted from launch and
+/// never removed, so switching layers never recreates sessions, web views, keep-alive, the Live
+/// Activity or the chapter tracker, and keeps the selected tab and account. The welcome layer is
+/// opaque and simply covers it.
 struct RootView: View {
+    @EnvironmentObject private var app: AppModel
+    @ObservedObject private var layer = LayerModel.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Blur of the workspace while it comes in (only during the transition; no filter is left on
+    /// the workspace afterwards or while it sits behind the welcome area).
+    @State private var workspaceBlur: CGFloat = 0
+
+    var body: some View {
+        let welcome = layer.layer == .welcome
+        // The 课程 (web) tab gets no effects at all, not even during the transition.
+        let effects = !reduceMotion && app.selectedTab != .course
+        ZStack {
+            WorkspaceView()
+                .scaleEffect(welcome && effects ? 0.96 : 1)
+                .blur(radius: effects ? workspaceBlur : 0)
+                .allowsHitTesting(!welcome)
+                .accessibilityHidden(welcome)
+
+            WelcomeView(active: welcome)
+                .opacity(welcome ? 1 : 0)
+                .scaleEffect(welcome || reduceMotion ? 1 : 1.06)
+                .blur(radius: welcome || reduceMotion ? 0 : 20)
+                .allowsHitTesting(welcome)
+                .accessibilityHidden(!welcome)
+        }
+        .onAppear {
+            LayerModel.shared.launch(running: app.anyRunning)
+            KeyboardDismissTap.shared.install()
+            app.webTabMaybeShown(layer: layer.layer)
+        }
+        .onChange(of: layer.layer) { _, value in
+            if value == .workspace && !reduceMotion && app.selectedTab != .course {
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) { workspaceBlur = 14 }
+                DispatchQueue.main.async {
+                    withAnimation(.easeOut(duration: 0.45)) { workspaceBlur = 0 }
+                }
+            }
+            app.webTabMaybeShown(layer: value)
+        }
+        .onChange(of: app.selectedTab) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
+        .onChange(of: app.config.tabs.active) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
+    }
+}
+
+/// 工作区: the original tabs, unchanged behaviour.
+struct WorkspaceView: View {
     @EnvironmentObject private var app: AppModel
 
     var body: some View {
@@ -49,6 +104,7 @@ struct RootView: View {
                 .tabItem { Label("日志", systemImage: "doc.text") }
                 .tag(AppTab.logs)
         }
+        .minimizingTabBar()
         .overlay {
             if let session = app.activeSession {
                 PromptLayer(session: session)

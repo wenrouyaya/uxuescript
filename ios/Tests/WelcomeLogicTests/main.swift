@@ -1,0 +1,197 @@
+import Foundation
+
+// Plain executable test (CI: swiftc Greetings.swift DailyStats.swift AppLayer.swift main.swift).
+
+var failures = 0
+var checks = 0
+func expect(_ condition: @autoclosure () -> Bool, _ message: String, line: Int = #line) {
+    checks += 1
+    if !condition() {
+        failures += 1
+        print("FAIL (line \(line)): \(message)")
+    }
+}
+
+/// Deterministic generator (SplitMix64).
+struct SeededRNG: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// Always picks index 0 (worst case for repeats).
+struct ZeroRNG: RandomNumberGenerator {
+    mutating func next() -> UInt64 { 0 }
+}
+
+var calendar = Calendar(identifier: .gregorian)
+calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int = 0, _ s: Int = 0) -> Date {
+    calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min, second: s))!
+}
+
+// MARK: Greetings
+
+do {
+    // Slot boundaries: start inclusive, end exclusive.
+    let expected: [(Int, GreetingSlot)] = [
+        (0, .lateNight), (4, .lateNight), (5, .morning), (8, .morning), (9, .forenoon), (10, .forenoon),
+        (11, .noon), (12, .noon), (13, .afternoon), (16, .afternoon), (17, .evening), (18, .evening),
+        (19, .night), (22, .night), (23, .midnight), (24, .lateNight), (-1, .midnight),
+    ]
+    for (hour, slot) in expected {
+        expect(GreetingSlot.slot(hour: hour) == slot, "hour \(hour) → \(slot), got \(GreetingSlot.slot(hour: hour))")
+    }
+    for slot in GreetingSlot.allCases {
+        expect(slot.lines.count == 10, "\(slot) has 10 lines (\(slot.lines.count))")
+        expect(Set(slot.lines).count == 10, "\(slot) lines unique")
+    }
+    expect(GreetingSlot.morning.lines.first == "早上好呀 ☀️", "verbatim first morning line")
+    expect(GreetingSlot.midnight.lines.last == "晚安，做个好梦", "verbatim last midnight line")
+    expect(GreetingSlot.lateNight.lines.contains("夜猫子你好 🌙"), "verbatim emoji line")
+}
+
+do {
+    // Never the same line twice in a row, even with a generator that always picks index 0.
+    var zero = ZeroRNG()
+    var picker = GreetingPicker()
+    var previous: String?
+    for i in 0..<50 {
+        let line = picker.pick(hour: 14, using: &zero)
+        expect(line != previous, "zero rng repeat at \(i)")
+        expect(GreetingSlot.afternoon.lines.contains(line), "line from the afternoon pool")
+        previous = line
+    }
+    var rng = SeededRNG(state: 42)
+    var picker2 = GreetingPicker()
+    var last: String?
+    var seen = Set<String>()
+    for hour in [7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 3, 12, 12, 20, 23, 23] {
+        let line = picker2.pick(hour: hour, using: &rng)
+        expect(line != last, "seeded repeat")
+        expect(GreetingSlot.slot(hour: hour).lines.contains(line), "line belongs to its slot (\(hour))")
+        seen.insert(line)
+        last = line
+    }
+    expect(seen.count > 5, "random lines vary (\(seen.count))")
+    expect(GreetingPicker.compose("早上好呀 ☀️", nickname: "") == "早上好呀 ☀️", "blank nickname")
+    expect(GreetingPicker.compose("早上好呀 ☀️", nickname: "  小明 ") == "小明，早上好呀 ☀️", "nickname prefix")
+}
+
+// MARK: Daily stats
+
+do {
+    let day1 = date(2026, 12, 19, 22, 0)
+    var s = AccountDailyStats(day: AccountDailyStats.dayKey(day1, calendar: calendar))
+    expect(s.day == "2026-12-19", "day key \(s.day)")
+    s.addStudy(from: day1, to: day1.addingTimeInterval(15), calendar: calendar)
+    expect(s.studySeconds == 15, "15 s study")
+    s.addStudy(from: day1, to: day1.addingTimeInterval(600), calendar: calendar)
+    expect(s.studySeconds == 15 + AccountDailyStats.maxSampleGap, "gap capped at 60 s: \(s.studySeconds)")
+    s.addStudy(from: day1.addingTimeInterval(10), to: day1, calendar: calendar)
+    expect(s.studySeconds == 75, "backwards interval ignored")
+    s.addChapters(2, at: day1, calendar: calendar)
+    s.addChapters(0, at: day1, calendar: calendar)
+    s.addChapters(-3, at: day1, calendar: calendar)
+    s.addQuestions(23, at: day1, calendar: calendar)
+    expect(s.chapters == 2 && s.questions == 23, "counters")
+    s.last = LastPosition(course: "机械制图", chapter: "1.4 投影基础", completed: 5, total: 12, updatedAt: day1)
+
+    // Same day later: unchanged.
+    let late = date(2026, 12, 19, 23, 59, 59)
+    expect(s.current(at: late, calendar: calendar) == s, "same day keeps counters")
+
+    // Midnight: counters reset, last position kept.
+    let midnight = date(2026, 12, 20, 0, 0, 0)
+    let next = s.current(at: midnight, calendar: calendar)
+    expect(next.day == "2026-12-20", "rolled day")
+    expect(next.studySeconds == 0 && next.chapters == 0 && next.questions == 0, "reset at midnight")
+    expect(next.last == s.last, "last position survives midnight")
+
+    // A sample across midnight counts only the part after midnight, on the new day.
+    var t = s
+    t.addStudy(from: date(2026, 12, 19, 23, 59, 40), to: date(2026, 12, 20, 0, 0, 10), calendar: calendar)
+    expect(t.day == "2026-12-20" && t.studySeconds == 10, "across midnight: \(t.day) \(t.studySeconds)")
+
+    // Counting on a later day rolls first.
+    var u = s
+    u.addQuestions(4, at: date(2026, 12, 21, 9), calendar: calendar)
+    expect(u.day == "2026-12-21" && u.questions == 4 && u.chapters == 0, "roll before adding")
+}
+
+do {
+    expect(AccountDailyStats.durationText(0) == "0分", "0分")
+    expect(AccountDailyStats.durationText(59) == "0分", "59 s")
+    expect(AccountDailyStats.durationText(42 * 60 + 5) == "42分", "42分")
+    expect(AccountDailyStats.durationText(102 * 60) == "1时42分", "1时42分: \(AccountDailyStats.durationText(102 * 60))")
+    expect(AccountDailyStats.durationText(185 * 60) == "3时05分", "3时05分")
+    expect(AccountDailyStats.chapterDelta(oldCompleted: 3, oldTotal: 12, newCompleted: 4, newTotal: 12) == 1, "delta +1")
+    expect(AccountDailyStats.chapterDelta(oldCompleted: 0, oldTotal: 0, newCompleted: 5, newTotal: 12) == 0, "first reading is a baseline")
+    expect(AccountDailyStats.chapterDelta(oldCompleted: 3, oldTotal: 12, newCompleted: 7, newTotal: 20) == 0, "other course list")
+    expect(AccountDailyStats.chapterDelta(oldCompleted: 5, oldTotal: 12, newCompleted: 4, newTotal: 12) == 0, "never negative")
+
+    // Codable round trip (persisted file).
+    var s = AccountDailyStats(day: "2026-12-19")
+    s.studySeconds = 61
+    s.last = LastPosition(course: "PLC应用技术", chapter: "2.3 定时器指令", completed: 7, total: 16, updatedAt: Date(timeIntervalSince1970: 1000))
+    let data = try! JSONEncoder().encode(["x": s])
+    let back = try! JSONDecoder().decode([String: AccountDailyStats].self, from: data)
+    expect(back["x"] == s, "codable round trip")
+}
+
+// MARK: Layer switch
+
+do {
+    var l = LayerState()
+    l.launch(running: false)
+    expect(l.layer == .welcome && l.welcomeEntries == 1, "cold launch idle → welcome")
+    l.enterWorkspace()
+    expect(l.layer == .workspace, "enter workspace")
+    l.showWelcome()
+    expect(l.layer == .welcome && l.welcomeEntries == 2, "back to welcome (new greeting)")
+    l.showWelcome()
+    expect(l.welcomeEntries == 2, "already on welcome: no new entry")
+
+    var r = LayerState()
+    r.launch(running: true)
+    expect(r.layer == .workspace && r.welcomeEntries == 0, "launch with restored run → workspace")
+
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    // Running: never forced to welcome.
+    var a = LayerState()
+    a.launch(running: false)
+    a.enterWorkspace()
+    a.didEnterBackground(at: t0)
+    a.didBecomeActive(at: t0.addingTimeInterval(3600), running: true)
+    expect(a.layer == .workspace, "running → stays in workspace")
+    // Idle, short app switch → stays.
+    a.didEnterBackground(at: t0)
+    a.didBecomeActive(at: t0.addingTimeInterval(LayerState.welcomeAfterBackground - 1), running: false)
+    expect(a.layer == .workspace, "short background → stays")
+    // Idle, long away → welcome.
+    a.didEnterBackground(at: t0)
+    a.didBecomeActive(at: t0.addingTimeInterval(LayerState.welcomeAfterBackground), running: false)
+    expect(a.layer == .welcome, "idle and away long → welcome")
+    // Inactive → active without background (control centre) changes nothing.
+    a.enterWorkspace()
+    a.didBecomeActive(at: t0.addingTimeInterval(99999), running: false)
+    expect(a.layer == .workspace, "no background → stays")
+    // Welcome stays welcome.
+    var w = LayerState()
+    w.launch(running: false)
+    w.didEnterBackground(at: t0)
+    w.didBecomeActive(at: t0.addingTimeInterval(9999), running: false)
+    expect(w.layer == .welcome && w.welcomeEntries == 1, "welcome unchanged, no extra entry")
+}
+
+if failures == 0 {
+    print("Welcome logic tests: \(checks)/\(checks) passed")
+} else {
+    print("Welcome logic tests: \(failures) of \(checks) FAILED")
+    exit(1)
+}

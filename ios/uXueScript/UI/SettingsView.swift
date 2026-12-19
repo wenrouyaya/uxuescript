@@ -13,6 +13,12 @@ struct SettingsView: View {
     @State private var showingNewAccount = false
     @State private var newAccountName = ""
     @State private var closing: AccountTab?
+    @State private var noting: AccountTab?
+    @State private var noteDraft = ""
+    @State private var nicknameDraft = ""
+    @FocusState private var focus: Field?
+
+    enum Field: Hashable { case speed, cd, nickname }
 
     enum ResetAction: Identifiable {
         case clear, factory
@@ -24,14 +30,28 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                courseSection
-                accountsSection
-                deviceSection
-                generalSection
-                aboutSection
+                Group {
+                    courseSection
+                    accountsSection
+                    welcomeSection
+                    deviceSection
+                    generalSection
+                    aboutSection
+                }
+                .listRowBackground(GlassRowBackground())
             }
+            .workspacePage()
             .navigationTitle("设置")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
+                KeyboardDoneToolbar(visible: focus != nil) { focus = nil }
+            }
             .onAppear(perform: reloadDrafts)
+            .onDisappear { commit(focus) }
+            .onChange(of: focus) { old, new in
+                // Leaving a field saves it (number pads have no return key).
+                if let old, old != new { commit(old) }
+            }
             .alert("操作失败", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("确定", role: .cancel) {}
             } message: {
@@ -76,6 +96,16 @@ struct SettingsView: View {
             } message: { account in
                 Text("删除「\(account.name)」后，该标签页中正在运行的任务将停止，应用也将无法恢复该标签页的登录状态。")
             }
+            .alert("账号备注", isPresented: Binding(get: { noting != nil }, set: { if !$0 { noting = nil } })) {
+                TextField("例如：我的账号", text: $noteDraft)
+                Button("取消", role: .cancel) {}
+                Button("保存") {
+                    if let account = noting { app.setNote(account.id, to: noteDraft) }
+                    noting = nil
+                }
+            } message: {
+                Text("只显示在欢迎区，代替「账号 N」；留空则显示「账号 N」。")
+            }
             .alert("新建账号", isPresented: $showingNewAccount) {
                 TextField("名称", text: $newAccountName)
                 Button("取消", role: .cancel) {}
@@ -92,15 +122,20 @@ struct SettingsView: View {
                 TextField("留空不调整", text: $speedDraft)
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
+                    .focused($focus, equals: .speed)
                     .onSubmit(saveOptions)
             }
             LabeledContent("等待时间（秒）") {
                 TextField("留空不等待", text: $cdDraft)
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
+                    .focused($focus, equals: .cd)
                     .onSubmit(saveOptions)
             }
-            Button("保存倍速与等待时间", action: saveOptions)
+            Button("保存倍速与等待时间") {
+                focus = nil
+                saveOptions()
+            }
             Toggle("自动静音", isOn: Binding(get: { app.config.options.muteWebview }, set: { value in
                 var options = app.config.options
                 options.muteWebview = value
@@ -126,6 +161,9 @@ struct SettingsView: View {
                 } label: {
                     HStack {
                         Text(account.name).foregroundStyle(.primary)
+                        if let note = account.note, !note.isEmpty {
+                            Text("备注：\(note)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
                         Spacer()
                         if app.isActive(account.id) {
                             Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
@@ -142,6 +180,11 @@ struct SettingsView: View {
                         renameDraft = account.name
                         renaming = account
                     }
+                    Button("备注") {
+                        noteDraft = account.note ?? ""
+                        noting = account
+                    }
+                    .tint(.indigo)
                 }
             }
             Button {
@@ -154,7 +197,23 @@ struct SettingsView: View {
         } header: {
             Text("账号")
         } footer: {
-            Text("每个账号使用独立的网页数据（登录状态互不影响），最多 \(AppModel.accountLimit) 个。左滑可重命名或关闭。")
+            Text("每个账号使用独立的网页数据（登录状态互不影响），最多 \(AppModel.accountLimit) 个。左滑可重命名、设置备注或关闭；备注只显示在欢迎区。")
+        }
+    }
+
+    private var welcomeSection: some View {
+        Section {
+            LabeledContent("称呼") {
+                TextField("留空不显示", text: $nicknameDraft)
+                    .multilineTextAlignment(.trailing)
+                    .submitLabel(.done)
+                    .focused($focus, equals: .nickname)
+                    .onSubmit(saveNickname)
+            }
+        } header: {
+            Text("欢迎区")
+        } footer: {
+            Text("欢迎区的问候语会带上这个称呼，例如「小明，早上好呀」。只保存在本机。")
         }
     }
 
@@ -210,7 +269,24 @@ struct SettingsView: View {
         }
     }
 
+    private func commit(_ field: Field?) {
+        switch field {
+        case .speed?, .cd?: saveOptions()
+        case .nickname?: saveNickname()
+        case nil: break
+        }
+    }
+
+    private func saveNickname() {
+        var welcome = app.config.welcome
+        let value = nicknameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard welcome.nickname != value else { return }
+        welcome.nickname = value
+        app.setWelcome(welcome)
+    }
+
     private func reloadDrafts() {
+        nicknameDraft = app.config.welcome.nickname
         speedDraft = app.config.options.lockSpeed.map { Self.format($0) } ?? ""
         cdDraft = app.config.options.switchingCd.map { Self.format($0) } ?? ""
     }
@@ -237,7 +313,7 @@ struct SettingsView: View {
         var options = app.config.options
         options.lockSpeed = speed.value
         options.switchingCd = cd.value
-        app.setOptions(options)
+        if options != app.config.options { app.setOptions(options) }
         reloadDrafts()
     }
 }

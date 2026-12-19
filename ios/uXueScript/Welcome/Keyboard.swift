@@ -1,0 +1,61 @@
+import SwiftUI
+import UIKit
+import WebKit
+
+/// Tap anywhere outside a text field ends editing (number pads have no return key). Installed once
+/// on the key window; never interferes with the course web view, text inputs, or alerts.
+@MainActor
+final class KeyboardDismissTap: NSObject, UIGestureRecognizerDelegate {
+    static let shared = KeyboardDismissTap()
+    private weak var window: UIWindow?
+
+    func install() {
+        guard let window = WebStage.keyWindow() else {
+            DispatchQueue.main.async { KeyboardDismissTap.shared.install() }
+            return
+        }
+        guard window !== self.window else { return }
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
+        window.addGestureRecognizer(tap)
+        self.window = window
+    }
+
+    @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
+        recognizer.view?.endEditing(true)
+    }
+
+    nonisolated func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        MainActor.assumeIsolated {
+            var view = touch.view
+            while let current = view {
+                if current is UITextField || current is UITextView || current is WKWebView { return false }
+                if current.next is UIAlertController { return false }
+                view = current.superview
+            }
+            return true
+        }
+    }
+
+    nonisolated func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                                       shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
+}
+
+/// 「完成」 above the keyboard, shown only by the view whose field is focused (several tabs adding
+/// keyboard toolbars at once would duplicate the button).
+struct KeyboardDoneToolbar: ToolbarContent {
+    let visible: Bool
+    let done: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .keyboard) {
+            if visible {
+                Spacer()
+                Button("完成", action: done).fontWeight(.semibold)
+            }
+        }
+    }
+}

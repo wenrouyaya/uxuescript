@@ -39,6 +39,15 @@ jobs:
             -o "$RUNNER_TEMP/chapter-tracker-tests"
           "$RUNNER_TEMP/chapter-tracker-tests"
 
+      - name: Unit tests (welcome greetings, daily stats, layer switch)
+        run: |
+          set -o pipefail
+          xcrun --sdk macosx swiftc -swift-version 5 \
+            ios/uXueScript/Welcome/Greetings.swift ios/uXueScript/Welcome/DailyStats.swift \
+            ios/uXueScript/Welcome/AppLayer.swift ios/Tests/WelcomeLogicTests/main.swift \
+            -o "$RUNNER_TEMP/welcome-logic-tests"
+          "$RUNNER_TEMP/welcome-logic-tests"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
@@ -86,6 +95,8 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$APPEX/Info.plist")" = "top.wenrouyaya.uxs.LiveActivity"
           test "$(plutil -extract CFBundleVersion raw "$APPEX/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")"
           file "$APPEX/LiveActivity"
+          # No URL schemes / deep links (Live Activity taps must not navigate).
+          ! plutil -extract CFBundleURLTypes raw "$APP/Info.plist" >/dev/null 2>&1
           rm -rf build/ipa && mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/
           (cd build/ipa && zip -qry "../uXueScript-iOS-$VERSION-b$BUILD.ipa" Payload)
