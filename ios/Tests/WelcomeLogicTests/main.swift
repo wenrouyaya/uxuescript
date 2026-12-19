@@ -272,14 +272,20 @@ do {
 
 do {
     expect(PageRevealTiming.cardDelay(section: 0) == 0, "first card starts at once")
-    expect(abs(PageRevealTiming.cardDelay(section: 2) - 0.16) < 1e-9, "cards cascade 80 ms apart")
+    expect(abs(PageRevealTiming.cardDelay(section: 2) - 0.10) < 1e-9, "cards cascade 50 ms apart")
     expect(PageRevealTiming.rowDelay(section: 0, row: 0) > PageRevealTiming.cardDelay(section: 0), "rows follow their card")
-    expect(abs(PageRevealTiming.rowDelay(section: 0, row: 3) - (0.06 + 0.12)) < 1e-9, "rows 40 ms apart")
+    expect(abs(PageRevealTiming.rowDelay(section: 0, row: 3) - (0.03 + 0.075)) < 1e-9, "rows 25 ms apart")
     expect(PageRevealTiming.rowDelay(section: 1, row: 0) > PageRevealTiming.cardDelay(section: 1), "second card's rows follow it")
     expect(PageRevealTiming.rowDelay(section: 9, row: 99) == PageRevealTiming.maxDelay, "row delay capped")
     expect(PageRevealTiming.cardDelay(section: 99) == PageRevealTiming.maxDelay, "card delay capped")
     expect(PageRevealTiming.rowDelay(section: -1, row: -5) == PageRevealTiming.rowLead, "negative indices clamp")
-    expect(PageRevealTiming.total <= 0.75, "whole entrance ≈ 0.7 s")
+    expect(PageRevealTiming.total <= 0.5, "whole entrance ≤ 0.5 s (build 12)")
+    expect(PageRevealTiming.total + PageRevealTiming.afterWelcome <= 0.6, "entrance from the welcome ≤ 0.6 s")
+    expect(PageRevealTiming.afterWelcome < LayerTiming.toWorkspace, "cards start while the welcome finishes fading")
+    expect(LayerTiming.toWorkspace <= 0.3, "welcome fades out fast (no clock ghost over 进度)")
+    expect(LayerTiming.hideUnderWelcome > LayerTiming.toWelcome, "page reset only once the welcome covers it")
+    expect(PrewarmTiming.afterIntro >= 1.0, "pre-warm waits for the welcome's own entrance")
+    expect(PrewarmTiming.step >= 0.1, "pre-warm one page per step")
     var ordered = true
     for row in 0..<12 where PageRevealTiming.rowDelay(section: 0, row: row + 1) < PageRevealTiming.rowDelay(section: 0, row: row) {
         ordered = false

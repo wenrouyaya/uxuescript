@@ -35,7 +35,7 @@ struct LogView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .padding(.horizontal, RowMetrics.sideMargin)
-                    .revealItem(.row, delay: 0)
+                    .revealItem(.text, delay: 0)
 
                     LogCard(entries: shownLines, color: color)
                         .padding(.horizontal, RowMetrics.sideMargin)

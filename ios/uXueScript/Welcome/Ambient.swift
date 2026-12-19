@@ -4,6 +4,11 @@ import UIKit
 /// Shared motion values (Reduce Motion is checked at each use).
 enum Motion {
     static let layerSpring = Animation.spring(response: 0.55, dampingFraction: 0.86)
+    /// Welcome → workspace: the welcome fades out quickly (no ghosting over the page) while the
+    /// page's own entrance starts just after it (`PageRevealTiming.afterWelcome`).
+    static let toWorkspace = Animation.easeOut(duration: LayerTiming.toWorkspace)
+    /// Workspace → welcome.
+    static let toWelcome = Animation.easeInOut(duration: LayerTiming.toWelcome)
 }
 
 /// Low-saturation colours of the ambient background by time of day: morning warm, afternoon light

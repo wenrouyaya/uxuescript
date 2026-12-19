@@ -79,25 +79,40 @@ struct RootView: View {
 }
 
 extension RootView {
-    /// While the welcome area (its 「欢迎回来」 intro) covers the workspace, select each non-web tab
-    /// once without animation so its page is built and laid out before the user first enters it
-    /// (a page built during its own entrance animation glitched the first time in build 10). Ends
-    /// back on the tab that was selected, so the 课程 launch preload and its blank check behave as
-    /// in build 10 (the web views stay parked in the window meanwhile). Stops as soon as the
+    /// Build each non-web page once before the user first enters it, by selecting its tab without
+    /// animation while the welcome area covers the workspace, then going back to the tab that was
+    /// selected (so the 课程 launch preload and its blank check behave as before).
+    /// Build 12: only after the 「欢迎回来」 intro AND the welcome's own entrance have finished
+    /// (`PrewarmTiming.afterIntro`), one tab per `PrewarmTiming.step`, each on its own run-loop
+    /// turn — build 11 ran it 0.25 s after launch, in the middle of the intro, and every selection
+    /// (building a whole page on the main thread) froze the intro for a frame. Stops as soon as the
     /// welcome area is left; does nothing when the app launched straight into the workspace.
     fileprivate func prewarmPages() {
         guard LayerModel.shared.layer == .welcome else { return }
         let model = app
-        let original = model.selectedTab
-        let tabs: [AppTab] = [.progress, .ai, .settings, .logs].filter { $0 != original } + [original]
-        let start = 0.25, step = 0.08
-        for (index, tab) in tabs.enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + start + Double(index) * step) {
-                guard LayerModel.shared.layer == .welcome, model.selectedTab != tab else { return }
-                var instant = Transaction()
-                instant.disablesAnimations = true
-                withTransaction(instant) { model.selectedTab = tab }
+        LayerModel.shared.whenIntroIdle {
+            DispatchQueue.main.asyncAfter(deadline: .now() + PrewarmTiming.afterIntro) {
+                MainActor.assumeIsolated {
+                    guard LayerModel.shared.layer == .welcome else { return }
+                    let original = model.selectedTab
+                    let tabs: [AppTab] = [.progress, .ai, .settings, .logs].filter { $0 != original } + [original]
+                    Self.prewarmStep(model, tabs: tabs, index: 0)
+                }
             }
+        }
+    }
+
+    @MainActor
+    private static func prewarmStep(_ model: AppModel, tabs: [AppTab], index: Int) {
+        guard index < tabs.count, LayerModel.shared.layer == .welcome else { return }
+        let tab = tabs[index]
+        if model.selectedTab != tab {
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { model.selectedTab = tab }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + PrewarmTiming.step) {
+            MainActor.assumeIsolated { prewarmStep(model, tabs: tabs, index: index + 1) }
         }
     }
 }

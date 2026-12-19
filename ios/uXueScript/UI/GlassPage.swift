@@ -4,12 +4,12 @@ import UIKit
 // MARK: Entrance (reveal) state of a workspace page
 
 /// What a page tells its cards and rows about its entrance: whether they are in their final state
-/// (`shown`), the entry token, and where the visible area ends (elements below it appear at once).
+/// (`shown`), the entry token and the extra start delay of this entry.
 struct PageRevealState: Equatable {
     var enabled = false
     var shown = true
     var token = 0
-    var viewportMaxY: CGFloat = .greatestFiniteMagnitude
+    var baseDelay: TimeInterval = 0
 }
 
 private struct PageRevealKey: EnvironmentKey {
@@ -23,37 +23,45 @@ extension EnvironmentValues {
     }
 }
 
-/// One element of a page's entrance: a glass card floats up 12 pt and fades in (no blur on the glass
-/// itself — blurring a Liquid Glass shape renders it offscreen); a row inside follows (8 pt, light
-/// 3 pt blur on its contents only). Explicit state only: hidden while the
-/// page's `shown` is false, animated with its own delay when it turns true; elements that are below
-/// the visible area at that moment appear at once.
+/// One element of a page's entrance (build 12):
+/// - `.card`: a glass card fades in, rises 14 pt and grows from 98.5 % (one opacity per card, no
+///   blur — blurring Liquid Glass renders it offscreen);
+/// - `.row`: a row inside a card only rises 6 pt (a transform; the card's fade carries it), so no
+///   nested opacity / blur layers are animated;
+/// - `.text`: section header / footer text outside the cards: fades and rises.
+/// Hidden while the page's `shown` is false. When `shown` turns true every element animates with
+/// its own delay (`.smooth`, ≤ 0.5 s in total); when it turns false they snap back at once (nil
+/// animation), so a page that is left is reset instantly. No per-element geometry decides whether
+/// an element animates (build 11's `onScreen` state could be stale on entry → no animation).
 struct RevealItem: ViewModifier {
-    enum Kind { case card, row }
+    enum Kind { case card, row, text }
     var kind: Kind
     var delay: TimeInterval
 
     @Environment(\.pageReveal) private var reveal
-    @State private var onScreen = true
 
     func body(content: Content) -> some View {
         let hidden = reveal.enabled && !reveal.shown
-        let offset = kind == .card ? PageRevealTiming.cardOffset : PageRevealTiming.rowOffset
-        let blur = kind == .card ? 0 : PageRevealTiming.rowBlur
-        let maxY = reveal.viewportMaxY
-        content
-            .opacity(hidden ? 0 : 1)
-            .offset(y: hidden ? offset : 0)
-            .blur(radius: hidden ? blur : 0)
-            .animation(reveal.enabled && onScreen
-                       ? .spring(response: PageRevealTiming.response, dampingFraction: 0.88).delay(delay)
-                       : nil,
-                       value: reveal.shown)
-            .onGeometryChange(for: Bool.self) { proxy in
-                proxy.frame(in: .global).minY < maxY
-            } action: { value in
-                onScreen = value
-            }
+        let animation: Animation? = reveal.enabled && reveal.shown
+            ? .smooth(duration: PageRevealTiming.duration).delay(reveal.baseDelay + delay)
+            : nil
+        switch kind {
+        case .card:
+            content
+                .opacity(hidden ? 0 : 1)
+                .scaleEffect(hidden ? PageRevealTiming.cardScale : 1, anchor: .top)
+                .offset(y: hidden ? PageRevealTiming.cardOffset : 0)
+                .animation(animation, value: reveal.shown)
+        case .row:
+            content
+                .offset(y: hidden ? PageRevealTiming.rowOffset : 0)
+                .animation(animation, value: reveal.shown)
+        case .text:
+            content
+                .opacity(hidden ? 0 : 1)
+                .offset(y: hidden ? PageRevealTiming.cardOffset : 0)
+                .animation(animation, value: reveal.shown)
+        }
     }
 }
 
@@ -64,14 +72,16 @@ extension View {
 }
 
 /// Non-web workspace page (进度 / AI 设置 / 设置 / 日志): the static ambient background (the same
-/// one behind every non-web page, so tab switches read as one surface; the 课程 tab never gets it),
-/// soft scroll edge under the bars, interactive keyboard dismiss, and the entrance:
-/// - the page waits in its start state (hidden) whenever it is not in front; a tab switch hides
-///   the page it leaves at once (it is off screen already), a switch to the welcome area hides it
-///   after the cross-fade, so it never vanishes while still visible;
-/// - every entry (tab switch, or back from the welcome area) gets a new token and — after the
-///   page's first layout pass and the next run-loop turn — sets `shown`, which each card / row
-///   animates itself; a quick switch cancels the pending entrance (token), so nothing overlaps;
+/// one behind every non-web page; the 课程 tab never gets it), soft scroll edge under the bars,
+/// interactive keyboard dismiss, and the entrance (build 12):
+/// - a page that is not in front waits in its start state (hidden). A tab switch resets the page it
+///   leaves at once (it is off screen already); leaving for the welcome area resets it once the
+///   welcome covers it;
+/// - every entry gets a new token and sets `shown` in the SAME update as the switch (no run-loop
+///   hops, so there is no blank frame before the entrance), and each element animates itself;
+///   only a page that has never been laid out waits for its first layout;
+/// - a quick switch away resets the page instantly and the next page starts its own entrance, so
+///   entrances never overlap and no element is left half-faded;
 /// - 「页面入场动画」 off or Reduce Motion: everything is always visible.
 private struct WorkspacePage: ViewModifier {
     let tab: AppTab
@@ -84,7 +94,7 @@ private struct WorkspacePage: ViewModifier {
     @State private var shown = false
     @State private var token = 0
     @State private var laidOut = false
-    @State private var viewportMaxY: CGFloat = .greatestFiniteMagnitude
+    @State private var baseDelay: TimeInterval = 0
 
     private var front: Bool { layer.layer == .workspace && app.selectedTab == tab }
     private var enabled: Bool { app.config.welcome.pageAnimations && !reduceMotion }
@@ -95,15 +105,13 @@ private struct WorkspacePage: ViewModifier {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { AmbientBackground(animated: false) }
             .environment(\.pageReveal, PageRevealState(enabled: enabled, shown: shown, token: token,
-                                                       viewportMaxY: viewportMaxY))
-            .onGeometryChange(for: CGRect.self) { proxy in
-                proxy.frame(in: .global)
-            } action: { frame in
-                viewportMaxY = frame.maxY
-                if !laidOut, frame.width > 0, frame.height > 0 {
-                    laidOut = true
-                    if front { scheduleReveal() }
-                }
+                                                       baseDelay: baseDelay))
+            .onGeometryChange(for: Bool.self) { proxy in
+                proxy.size.width > 0 && proxy.size.height > 0
+            } action: { hasSize in
+                guard hasSize, !laidOut else { return }
+                laidOut = true
+                if front, !shown { reveal(token) }
             }
             .onAppear {
                 if front { enter() }
@@ -115,27 +123,31 @@ private struct WorkspacePage: ViewModifier {
 
     private func enter() {
         token += 1
-        if shown { hide() }
-        if laidOut { scheduleReveal() }
+        let expected = token
+        // From the welcome area: its cards wait a moment for the welcome's fade.
+        baseDelay = layer.justEnteredFromWelcome ? PageRevealTiming.afterWelcome : 0
+        if shown {
+            // Re-entered before the reset under the welcome ran: reset now, reveal next turn.
+            hide()
+            DispatchQueue.main.async { reveal(expected) }
+        } else if laidOut {
+            reveal(expected)
+        }
+        // Not laid out yet: the first layout (onGeometryChange) reveals it.
     }
 
-    /// Two run-loop turns: the reset (and the first layout) is committed before the animation starts.
-    private func scheduleReveal() {
-        let expected = token
-        DispatchQueue.main.async {
-            DispatchQueue.main.async {
-                guard expected == token, front, !shown else { return }
-                shown = true
-            }
-        }
+    private func reveal(_ expected: Int) {
+        guard expected == token, front, !shown else { return }
+        // Each element carries its own animation (RevealItem); this transaction only sets state.
+        shown = true
     }
 
     private func leave() {
         token += 1
         let expected = token
         if layer.layer == .welcome {
-            // Still visible under the welcome area's cross-fade: hide once it is covered.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            // Still visible under the welcome area's cross-fade: reset once it is covered.
+            DispatchQueue.main.asyncAfter(deadline: .now() + LayerTiming.hideUnderWelcome) {
                 guard expected == token, !front else { return }
                 hide()
             }
@@ -235,7 +247,7 @@ struct GlassSection<Header: View, Content: View, Footer: View>: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, RowMetrics.horizontalPadding)
                 .padding(.bottom, 8)
-                .revealItem(.row, delay: cardDelay)
+                .revealItem(.text, delay: cardDelay)
 
             Group(subviews: content) { rows in
                 if !rows.isEmpty {
@@ -258,7 +270,7 @@ struct GlassSection<Header: View, Content: View, Footer: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, RowMetrics.horizontalPadding)
                 .padding(.top, 8)
-                .revealItem(.row, delay: PageRevealTiming.rowDelay(section: order, row: 1))
+                .revealItem(.text, delay: PageRevealTiming.rowDelay(section: order, row: 1))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, RowMetrics.sideMargin)

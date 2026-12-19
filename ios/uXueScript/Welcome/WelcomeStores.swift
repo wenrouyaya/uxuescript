@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import QuartzCore
 
 /// Single source of truth for which layer is in front (welcome / workspace) and the greeting of the
 /// current welcome entry. Changing it never touches AppModel's sessions or the TabView selection.
@@ -18,13 +19,61 @@ final class LayerModel: ObservableObject {
     /// plays the welcome page's 「欢迎回来」 intro phase once.
     var introEntries: Int { state.introEntries }
 
+    /// False while an app-entry 「欢迎回来」 intro is (about to be) on screen. Launch work that
+    /// costs main-thread time (web preload, page pre-warm) waits for it (`whenIntroIdle`).
+    private(set) var introIdle = true
+    private var idleWaiters: [() -> Void] = []
+    private var idleGeneration = 0
+
+    private var enteredFromWelcomeAt: CFTimeInterval = -1
+
+    /// The workspace was entered from the welcome area within the current update (pages use it
+    /// to start their entrance just after the welcome's fade).
+    var justEnteredFromWelcome: Bool {
+        enteredFromWelcomeAt >= 0 && CACurrentMediaTime() - enteredFromWelcomeAt < 0.25
+    }
+
     private init() {}
 
     func launch(running: Bool) {
         guard !launched else { return }
         launched = true
         state.launch(running: running)
+        if state.introEntries > 0 { introBegan() }
         refreshGreeting()
+    }
+
+    /// Runs `action` once the intro has finished (at once when none is playing).
+    func whenIntroIdle(_ action: @escaping () -> Void) {
+        if introIdle {
+            action()
+        } else {
+            idleWaiters.append(action)
+        }
+    }
+
+    /// An intro is pending / playing. A safety net ends the wait if the welcome page never reports
+    /// its end (e.g. it was never drawn).
+    func introBegan() {
+        introIdle = false
+        idleGeneration += 1
+        let generation = idleGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + IntroTiming.total(reduceMotion: false) + 2.5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, generation == self.idleGeneration else { return }
+                self.introFinished()
+            }
+        }
+    }
+
+    /// The welcome page's intro has dissolved (or was skipped / the welcome was left).
+    func introFinished() {
+        guard !introIdle else { return }
+        introIdle = true
+        idleGeneration += 1
+        let waiters = idleWaiters
+        idleWaiters = []
+        waiters.forEach { $0() }
     }
 
     /// 「进去看看」/「回去看看」. Coming from the welcome area always opens the 进度 tab, selected
@@ -37,11 +86,15 @@ final class LayerModel: ObservableObject {
             instant.disablesAnimations = true
             withTransaction(instant) { AppModel.shared.selectedTab = .progress }
         }
-        withAnimation(Motion.layerSpring) { state = next }
+        if fromWelcome { enteredFromWelcomeAt = CACurrentMediaTime() }
+        // Short ease-out: the welcome (clock, greeting) is mostly gone before the page's cards
+        // come in, so nothing ghosts over 进度 (build 11's 0.55 s spring left the clock visible).
+        withAnimation(Motion.toWorkspace) { state = next }
+        introFinished()
     }
 
     func showWelcome() {
-        withAnimation(Motion.layerSpring) { state.showWelcome() }
+        withAnimation(Motion.toWelcome) { state.showWelcome() }
         refreshGreeting()
     }
 
@@ -50,7 +103,9 @@ final class LayerModel: ObservableObject {
     }
 
     func didBecomeActive(running: Bool) {
+        let before = state.introEntries
         state.didBecomeActive(at: Date(), running: running)
+        if state.introEntries > before { introBegan() }
         refreshGreeting()
     }
 

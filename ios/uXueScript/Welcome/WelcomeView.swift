@@ -184,6 +184,8 @@ struct WelcomeView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
             guard generation == introGeneration else { return }
             introRunning = false
+            // Launch work that waited for the intro (web preload, page pre-warm) may start now.
+            LayerModel.shared.introFinished()
         }
     }
 

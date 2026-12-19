@@ -105,20 +105,24 @@ enum IntroTiming {
     }
 }
 
-/// Entrance of the workspace pages (unit-tested): each section's glass card floats in, then its
-/// rows follow one by one inside it. Cards cascade by section; rows start a little after their card,
-/// 40 ms apart; no element waits longer than `maxDelay`, so the whole entrance stays ≈ 0.7 s
-/// (`maxDelay` + the spring's response).
+/// Entrance of the workspace pages (unit-tested), build 12: short and deterministic so fast tab
+/// switches stay snappy. Each section's glass card (with its header / footer text) fades and rises
+/// in; the rows inside only rise (no opacity, no blur — the card's fade carries them), cascading a
+/// little. Starts in the same frame as the switch; leaving snaps back at once. The whole entrance
+/// ends within `total` (≤ 0.5 s).
 enum PageRevealTiming {
-    static let cardStep: TimeInterval = 0.08
-    static let rowLead: TimeInterval = 0.06
-    static let rowStep: TimeInterval = 0.04
-    static let maxDelay: TimeInterval = 0.4
-    /// Spring response of each element.
-    static let response: TimeInterval = 0.32
-    static let cardOffset: CGFloat = 12
-    static let rowOffset: CGFloat = 8
-    static let rowBlur: CGFloat = 3
+    static let cardStep: TimeInterval = 0.05
+    static let rowLead: TimeInterval = 0.03
+    static let rowStep: TimeInterval = 0.025
+    static let maxDelay: TimeInterval = 0.2
+    /// Duration of each element's animation (`.smooth`, no bounce).
+    static let duration: TimeInterval = 0.3
+    /// Extra start delay when the page is entered from the welcome area, so its cards come in
+    /// once the welcome has mostly faded (`LayerTiming.toWorkspace`).
+    static let afterWelcome: TimeInterval = 0.08
+    static let cardOffset: CGFloat = 14
+    static let cardScale: CGFloat = 0.985
+    static let rowOffset: CGFloat = 6
 
     static func cardDelay(section: Int) -> TimeInterval {
         min(Double(max(0, section)) * cardStep, maxDelay)
@@ -128,8 +132,28 @@ enum PageRevealTiming {
         min(Double(max(0, section)) * cardStep + rowLead + Double(max(0, row)) * rowStep, maxDelay)
     }
 
-    /// Upper bound of the whole entrance (last element starts at `maxDelay`).
-    static var total: TimeInterval { maxDelay + response }
+    /// Upper bound of the whole entrance from a tab switch (last element starts at `maxDelay`).
+    static var total: TimeInterval { maxDelay + duration }
+}
+
+/// Layer cross-fade durations (unit-tested).
+enum LayerTiming {
+    /// Welcome → workspace: fast ease-out fade of the welcome.
+    static let toWorkspace: TimeInterval = 0.26
+    /// Workspace → welcome.
+    static let toWelcome: TimeInterval = 0.32
+    /// A page left for the welcome area is reset once the welcome covers it.
+    static let hideUnderWelcome: TimeInterval = toWelcome + 0.05
+}
+
+/// Launch pre-warm of the non-web pages (unit-tested): only after the 「欢迎回来」 intro and the
+/// welcome's own entrance have finished, one tab per step, so nothing competes with an animation.
+enum PrewarmTiming {
+    /// After the intro has finished: the welcome's items float in and the 「今天」 numbers roll
+    /// (≈ 0.9 s), then the pre-warm starts.
+    static let afterIntro: TimeInterval = 1.1
+    /// Between two tab selections (each builds / lays out one page on the main thread).
+    static let step: TimeInterval = 0.15
 }
 
 /// Vertical placement of the 「欢迎回来」 intro text (unit-tested): its rest position sits in the

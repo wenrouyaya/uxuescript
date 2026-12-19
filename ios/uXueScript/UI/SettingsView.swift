@@ -280,6 +280,7 @@ struct SettingsView: View {
     private var aboutSection: some View {
         GlassSection("关于", footer: "uXueScript iOS 移植版，基于 unraous/uxuescript，以 GPL-3.0 协议发布。本工具仅供自动化测试与学习交流使用，请遵守相关法律法规及平台规定。", order: 5) {
             LabeledContent("版本", value: AppInfo.version)
+            LabeledContent("作者", value: "柔温温 · Hark")
             Link("项目主页（GPL-3.0）", destination: URL(string: AppInfo.homepage)!)
                 .cellButton()
         }
@@ -301,10 +302,14 @@ struct SettingsView: View {
         app.setWelcome(welcome)
     }
 
+    /// Assigns only what changed, so entering the page does not re-render it in its first frame.
     private func reloadDrafts() {
-        nicknameDraft = app.config.welcome.nickname
-        speedDraft = app.config.options.lockSpeed.map { Self.format($0) } ?? ""
-        cdDraft = app.config.options.switchingCd.map { Self.format($0) } ?? ""
+        let nickname = app.config.welcome.nickname
+        let speed = app.config.options.lockSpeed.map { Self.format($0) } ?? ""
+        let cd = app.config.options.switchingCd.map { Self.format($0) } ?? ""
+        if nicknameDraft != nickname { nicknameDraft = nickname }
+        if speedDraft != speed { speedDraft = speed }
+        if cdDraft != cd { cdDraft = cd }
     }
 
     private static func format(_ value: Double) -> String {

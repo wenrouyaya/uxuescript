@@ -65,7 +65,7 @@ private struct CourseToolbar: View {
                 .disabled(!session.history.canBack)
             Button { session.goForward() } label: { Image(systemName: "chevron.forward") }
                 .disabled(!session.history.canForward)
-            Button { session.goHome(app.homeURL) } label: { Image(systemName: "house") }
+            Button { app.courseGoHome(session) } label: { Image(systemName: "house") }
                 .accessibilityLabel("回主页")
             Button { session.webView.stopLoading() } label: { Image(systemName: "xmark") }
                 .disabled(!session.isLoading)
