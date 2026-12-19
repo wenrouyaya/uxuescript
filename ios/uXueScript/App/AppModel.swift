@@ -45,11 +45,18 @@ final class AppModel: ObservableObject {
         let initial = config.tabs.items.map { $0.id }
         WebStage.shared.whenInWindow { [weak self] size in
             guard let self else { return }
+            // Preload: every account loads its 学习通 home now (what 回主页 does), behind the
+            // welcome area, so 课程 already shows it when entered.
+            WebStage.shared.relayout()
             for id in initial {
                 guard let session = self.sessions[id] else { continue }
-                AppLog.shared.log(.info, "[\(session.accountName)] 首次加载主页（网页视图已在窗口中，\(Int(size.width))×\(Int(size.height))）", target: "webview")
-                session.onNextFinish = { [weak self] in self?.earlyAutoHome(id) }
-                session.load(self.homeURL)
+                AppLog.shared.log(.info, "[\(session.accountName)] 启动预加载主页（\(WebStage.describe(session.webView))）", target: "webview")
+                let started = Date()
+                session.onNextFinish = { [weak self, weak session] in
+                    guard let self, let session else { return }
+                    self.preloadFinished(session, seconds: Date().timeIntervalSince(started))
+                }
+                session.goHome(self.homeURL)
             }
         }
         Task { await cleanupDataStores() }
@@ -122,8 +129,6 @@ final class AppModel: ObservableObject {
         }
         WebStage.shared.sync(order: config.tabs.items.map { $0.id }, active: id, sessions: sessions)
         session.load(homeURL)
-        // Opened while the stage is in the window: no first-appearance 回主页 needed.
-        autoHomeDone.insert(id)
         logInfo("已新建账号 [\(id)]，当前共 \(config.tabs.items.count) 个账号")
     }
 
@@ -167,39 +172,126 @@ final class AppModel: ObservableObject {
 
     var keepAliveEnabled: Bool { config.device.pageKeepAlive || config.device.backgroundAudio }
 
-    // MARK: First appearance of the web tab → 回主页 once per account per launch
+    // MARK: 课程 page: preload at launch, blank check when shown (build 10)
 
-    private var autoHomeDone = Set<UUID>()
+    /// Accounts whose blank check waits for the current load to end.
+    private var pendingBlankCheck: [UUID: Bool] = [:]
+    /// Automatic 回主页 repairs per account this launch (capped, so a page that is blank for a
+    /// real reason — offline — never loops).
+    private var blankRepairs: [UUID: Int] = [:]
+    private static let blankRepairLimit = 3
+    /// Bumped on every show of the 课程 tab: a check scheduled for an earlier show is dropped.
+    private var showGeneration = 0
 
-    /// Called whenever the 课程 tab may have become visible (layer, tab or account changed). The
-    /// first time each account's web view is shown this launch, do exactly what 「回主页」 does —
-    /// unless that account is 运行中 (a run is never interrupted).
-    func webTabMaybeShown(layer: AppLayer) {
-        guard layer == .workspace, selectedTab == .course, let session = activeSession else { return }
-        let id = session.id
-        guard autoHomeDone.insert(id).inserted else { return }
-        if session.liveSnapshot.running || session.prompt?.isOpen == true {
-            AppLog.shared.log(.info, "[\(session.accountName)] 首次显示课程页：账号运行中，跳过自动回主页", target: "webview")
-            return
-        }
-        let size = session.webView.bounds.size
-        AppLog.shared.log(.info, "[\(session.accountName)] 首次显示课程页，自动回主页一次（本次启动不再重复；网页视图 \(Int(size.width))×\(Int(size.height))\(session.webView.window == nil ? "，不在窗口中" : "")）", target: "webview")
-        session.goHome(homeURL)
+    /// The 课程 tab of `session` is what the user sees right now.
+    private func courseVisible(_ session: AccountSession) -> Bool {
+        LayerModel.shared.layer == .workspace && selectedTab == .course && activeSession === session
+            && UIApplication.shared.applicationState != .background
     }
 
-    /// Build 9: the one-time 回主页 runs as soon as the launch load has finished while the welcome
-    /// area still covers the workspace, so its blank (white) reload is never seen when the user
-    /// first opens 课程 (build 8 ran it on that first view, which showed as a white flash). The web
-    /// view is already in the window at full size here. If the user is already in the workspace,
-    /// the first-view rule above does it instead. Still exactly once per account per launch.
-    private func earlyAutoHome(_ id: UUID) {
-        guard LayerModel.shared.layer == .welcome, !autoHomeDone.contains(id),
-              let session = sessions[id] else { return }
-        if session.liveSnapshot.running || session.prompt?.isOpen == true { return }
-        autoHomeDone.insert(id)
-        let size = session.webView.bounds.size
-        AppLog.shared.log(.info, "[\(session.accountName)] 首次加载完成，欢迎区在前时自动回主页一次（本次启动不再重复；网页视图 \(Int(size.width))×\(Int(size.height))\(session.webView.window == nil ? "，不在窗口中" : "")）", target: "webview")
+    /// Called whenever the 课程 tab may have become visible (layer, tab, account changed, back in the
+    /// foreground). Lays the web view out again and checks that the page is not blank; a blank page
+    /// gets 回主页 once (never while that account is 运行中). It no longer reloads a good page.
+    func webTabMaybeShown(layer: AppLayer) {
+        guard layer == .workspace, selectedTab == .course, let session = activeSession else { return }
+        showGeneration += 1
+        let webView = session.webView
+        WebStage.shared.relayout()
+        AppLog.shared.log(.info, "[\(session.accountName)] 显示课程页（\(WebStage.describe(webView))；\(session.isLoading ? "仍在加载" : "已加载")：\(Self.shortURL(webView.url))）", target: "webview")
+        if session.isLoading {
+            pendingBlankCheck[session.id] = true
+        } else {
+            scheduleBlankCheck(session, after: 0.35, mayRepair: true)
+        }
+    }
+
+    /// A load of `session` ended (finished or failed).
+    func pageLoadEnded(_ session: AccountSession) {
+        guard let mayRepair = pendingBlankCheck.removeValue(forKey: session.id) else { return }
+        scheduleBlankCheck(session, after: 0.35, mayRepair: mayRepair)
+    }
+
+    private func scheduleBlankCheck(_ session: AccountSession, after delay: TimeInterval, mayRepair: Bool, repainted: Bool = false) {
+        let generation = showGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak session] in
+            MainActor.assumeIsolated {
+                guard let self, let session, generation == self.showGeneration, self.courseVisible(session) else { return }
+                self.runBlankCheck(session, mayRepair: mayRepair, repainted: repainted)
+            }
+        }
+    }
+
+    private func runBlankCheck(_ session: AccountSession, mayRepair: Bool, repainted: Bool) {
+        if session.isLoading {
+            pendingBlankCheck[session.id] = mayRepair
+            return
+        }
+        let generation = showGeneration
+        session.measurePage { [weak self, weak session] metrics in
+            guard let self, let session, generation == self.showGeneration, self.courseVisible(session) else { return }
+            let name = session.accountName
+            let summary = Self.describe(metrics)
+            switch metrics.verdict {
+            case .ok:
+                AppLog.shared.log(.info, "[\(name)] 课程页检查：正常（\(summary)）", target: "webview")
+            case .notPainted where !repainted:
+                AppLog.shared.log(.warn, "[\(name)] 课程页检查：页面有内容但屏幕上是一片空白（\(summary)），重新布局网页视图后再查", target: "webview")
+                WebStage.shared.repaint(session.webView)
+                self.scheduleBlankCheck(session, after: 0.6, mayRepair: mayRepair, repainted: true)
+            case .emptyDocument, .notPainted:
+                self.repairBlank(session, summary: summary, mayRepair: mayRepair)
+            }
+        }
+    }
+
+    private func repairBlank(_ session: AccountSession, summary: String, mayRepair: Bool) {
+        let name = session.accountName
+        if session.liveSnapshot.running || session.prompt?.isOpen == true {
+            AppLog.shared.log(.info, "[\(name)] 课程页检查：空白（\(summary)），但账号运行中，不自动回主页", target: "webview")
+            return
+        }
+        let used = blankRepairs[session.id, default: 0]
+        guard mayRepair, used < Self.blankRepairLimit else {
+            AppLog.shared.log(.warn, "[\(name)] 课程页检查：仍为空白（\(summary)），本次不再自动回主页（已自动 \(used) 次）；可点「回主页」或「刷新」", target: "webview")
+            return
+        }
+        blankRepairs[session.id] = used + 1
+        AppLog.shared.log(.warn, "[\(name)] 课程页检查：空白（\(summary)），自动回主页（本次启动第 \(used + 1) 次）", target: "webview")
         session.goHome(homeURL)
+        // Check once more when that load ends, without another repair.
+        pendingBlankCheck[session.id] = false
+    }
+
+    /// The launch preload finished. Build 9 followed it with a second, automatic 回主页 while the
+    /// welcome was in front; that reload doubled the time until the page was ready, so whoever
+    /// entered 课程 within a few seconds landed on a reloading (white) document. Build 10 loads
+    /// once and only records the result; the blank check repairs a page that really is blank.
+    private func preloadFinished(_ session: AccountSession, seconds: TimeInterval) {
+        session.measurePage { metrics in
+            AppLog.shared.log(.info, "[\(session.accountName)] 启动预加载完成（\(String(format: "%.1f", seconds)) 秒；\(Self.describe(metrics))）", target: "webview")
+        }
+    }
+
+    static func shortURL(_ url: URL?) -> String {
+        guard let url else { return "无地址" }
+        if url.absoluteString == "about:blank" { return "about:blank" }
+        return (url.host ?? "") + url.path
+    }
+
+    static func describe(_ metrics: PageMetrics) -> String {
+        var parts = ["地址 \(shortURL(metrics.url.flatMap(URL.init(string:))))"]
+        if metrics.scriptFailed {
+            parts.append("页面脚本无响应")
+        } else {
+            parts.append("文字 \(metrics.text)、图片 \(metrics.images)、框架 \(metrics.frames)、媒体 \(metrics.media)、\(metrics.readyState)")
+        }
+        if metrics.lastLoadFailed { parts.append("上次加载失败") }
+        if let share = metrics.uniformShare {
+            parts.append("屏幕单色占比 \(String(format: "%.1f", share * 100))%")
+        } else {
+            parts.append("屏幕未采样")
+        }
+        return parts.joined(separator: "，")
     }
 
     /// Closing the active account selects its right neighbour, else the left one.
@@ -298,7 +390,6 @@ final class AppModel: ObservableObject {
         sessions[id] = session
         WebStage.shared.sync(order: [id], active: id, sessions: sessions)
         session.load(homeURL)
-        autoHomeDone.insert(id)
         // Defer removal until the old web views are released.
         try? await Task.sleep(nanoseconds: 500_000_000)
         for oldID in old.keys {

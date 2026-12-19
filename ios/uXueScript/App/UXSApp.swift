@@ -30,6 +30,8 @@ struct UXSApp: App {
                 RunActivityController.shared.applicationDidBecomeActive()
                 // Idle and away for a while → welcome area; never while an account is 运行中.
                 LayerModel.shared.didBecomeActive(running: app.anyRunning)
+                // Back on a visible 课程 page (its web content may have been dropped meanwhile).
+                app.webTabMaybeShown(layer: LayerModel.shared.layer)
             default:
                 break
             }

@@ -102,198 +102,214 @@ struct AISettingsView: View {
 
     private var providerSection: some View {
         Section {
-            Group {
-                Picker("服务商", selection: Binding(get: { providerID }, set: { id in
-                    run { try app.switchProvider(id) }
-                })) {
-                    ForEach(app.sortedProviders) { item in
-                        Text(item.provider.isCustom ? "\(item.provider.name)（自定义）" : item.provider.name).tag(item.id)
-                    }
-                }
-                if let provider, provider.isCustom {
-                    Picker("协议", selection: Binding(get: { provider.proto }, set: { value in
-                        let id = providerID
-                        run { try app.updateCustomProvider(id) { $0.proto = value } }
-                    })) {
-                        ForEach(LLMProtocol.allCases) { item in Text(item.title).tag(item) }
-                    }
-                    Button("重命名服务商") {
-                        renameDraft = provider.name
-                        showingRename = true
-                    }
-                    Button("删除服务商", role: .destructive) {
-                        // Remove by id (the dictionary key the API key is stored under), not by name.
-                        let id = providerID
-                        run {
-                            if let first = app.sortedProviders.first(where: { $0.id != id }) {
-                                try app.switchProvider(first.id)
-                            }
-                            try app.removeProvider(id)
-                        }
-                    }
-                }
-                Button {
-                    newProviderName = ""
-                    showingNewProvider = true
-                } label: {
-                    Label("新建自定义服务商", systemImage: "plus")
+            Picker("服务商", selection: Binding(get: { providerID }, set: { id in
+                run { try app.switchProvider(id) }
+            })) {
+                ForEach(app.sortedProviders) { item in
+                    Text(item.provider.isCustom ? "\(item.provider.name)（自定义）" : item.provider.name).tag(item.id)
                 }
             }
-            .revealRow()
+            .revealCell(.first)
+            if let provider, provider.isCustom {
+                Picker("协议", selection: Binding(get: { provider.proto }, set: { value in
+                    let id = providerID
+                    run { try app.updateCustomProvider(id) { $0.proto = value } }
+                })) {
+                    ForEach(LLMProtocol.allCases) { item in Text(item.title).tag(item) }
+                }
+                .revealCell(.middle)
+                Button("重命名服务商") {
+                    renameDraft = provider.name
+                    showingRename = true
+                }
+                .cellButton()
+                .revealCell(.middle)
+                Button("删除服务商", role: .destructive) {
+                    // Remove by id (the dictionary key the API key is stored under), not by name.
+                    let id = providerID
+                    run {
+                        if let first = app.sortedProviders.first(where: { $0.id != id }) {
+                            try app.switchProvider(first.id)
+                        }
+                        try app.removeProvider(id)
+                    }
+                }
+                .cellButton()
+                .revealCell(.middle)
+            }
+            Button {
+                newProviderName = ""
+                showingNewProvider = true
+            } label: {
+                Label("新建自定义服务商", systemImage: "plus")
+            }
+            .cellButton()
+            .revealCell(.last)
         } header: {
-            Text("服务商")
+            Text("服务商").revealHeader()
         } footer: {
-            Text("从列表选择用于 AI 答题的服务商。含图片的题目需要所选模型支持视觉输入。")
+            Text("从列表选择用于 AI 答题的服务商。含图片的题目需要所选模型支持视觉输入。").revealHeader()
         }
     }
 
     private var modelSection: some View {
         Section {
-            Group {
-                if let provider {
-                    if provider.models.isEmpty {
-                        Text("暂无模型").foregroundStyle(.secondary)
-                    }
-                    ForEach(Array(provider.models.enumerated()), id: \.offset) { index, model in
-                        Button {
-                            app.switchModel(index)
-                        } label: {
-                            HStack {
-                                Text(model).foregroundStyle(.primary)
-                                Spacer()
-                                if provider.chosenModel == index {
-                                    Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
-                                }
-                            }
-                        }
-                        .swipeActions(edge: .trailing) {
-                            if provider.isCustom {
-                                Button("删除", role: .destructive) { deleteModel(index) }
-                                Button("重命名") {
-                                    modelDraft = model
-                                    editingModel = index
-                                }
+            if let provider {
+                let rows = ModelRows(models: provider.models.count, custom: provider.isCustom, ollama: providerID == "ollama")
+                if provider.models.isEmpty {
+                    Text("暂无模型").foregroundStyle(.secondary)
+                        .revealCell(rows.position(rows.emptyRow))
+                }
+                ForEach(Array(provider.models.enumerated()), id: \.offset) { index, model in
+                    Button {
+                        app.switchModel(index)
+                    } label: {
+                        HStack {
+                            Text(model).foregroundStyle(.primary)
+                            Spacer()
+                            if provider.chosenModel == index {
+                                Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
                             }
                         }
                     }
-                    if provider.isCustom {
-                        Button {
-                            newModelName = ""
-                            showingNewModel = true
-                        } label: {
-                            Label("添加模型", systemImage: "plus")
-                        }
-                    }
-                    if providerID == "ollama" {
-                        Button {
-                            fetching = true
-                            Task {
-                                do {
-                                    try await app.fetchOllamaModels()
-                                } catch {
-                                    message = ("获取模型失败", Solver.describe(error))
-                                }
-                                fetching = false
+                    .cellButton()
+                    .swipeActions(edge: .trailing) {
+                        if provider.isCustom {
+                            Button("删除", role: .destructive) { deleteModel(index) }
+                            Button("重命名") {
+                                modelDraft = model
+                                editingModel = index
                             }
-                        } label: {
-                            Label(fetching ? "正在获取…" : "从 Ollama 获取模型列表", systemImage: "arrow.down.circle")
                         }
-                        .disabled(fetching)
                     }
+                    .revealCell(rows.position(rows.modelRow(index)))
+                }
+                if provider.isCustom {
+                    Button {
+                        newModelName = ""
+                        showingNewModel = true
+                    } label: {
+                        Label("添加模型", systemImage: "plus")
+                    }
+                    .cellButton()
+                    .revealCell(rows.position(rows.addRow))
+                }
+                if providerID == "ollama" {
+                    Button {
+                        fetching = true
+                        Task {
+                            do {
+                                try await app.fetchOllamaModels()
+                            } catch {
+                                message = ("获取模型失败", Solver.describe(error))
+                            }
+                            fetching = false
+                        }
+                    } label: {
+                        Label(fetching ? "正在获取…" : "从 Ollama 获取模型列表", systemImage: "arrow.down.circle")
+                    }
+                    .disabled(fetching)
+                    .cellButton()
+                    .revealCell(rows.position(rows.ollamaRow))
                 }
             }
-            .revealRow()
         } header: {
-            Text("模型")
+            Text("模型").revealHeader()
         } footer: {
-            Text(provider?.isCustom == true ? "左滑模型可重命名或删除。" : "内置服务商的模型列表随版本更新。")
+            Text(provider?.isCustom == true ? "左滑模型可重命名或删除。" : "内置服务商的模型列表随版本更新。").revealHeader()
         }
     }
 
     private var connectionSection: some View {
         Section {
-            Group {
-                if let provider {
-                    let editable = provider.isCustom || providerID == "ollama"
-                    TextField("https://api.example.com/v1/chat/completions", text: $endpointDraft)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .submitLabel(.done)
-                        .focused($fieldFocus, equals: .endpoint)
-                        .disabled(!editable)
-                        .foregroundStyle(editable ? Color.primary : Color.secondary)
-                        .onSubmit(saveEndpoint)
-                    if editable {
-                        Button("保存接口地址", action: saveEndpoint)
-                    }
-                    SecureField("API Key", text: $keyDraft)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($keyFocused)
-                        .onSubmit(saveKey)
-                    HStack {
-                        Button("保存 API Key", action: saveKey)
-                        Spacer()
-                        keyStatus
-                    }
-                    Button {
-                        // Typing a key and tapping 测试连接 directly must test with that key.
-                        guard saveKeyDraft(explicit: false, showAlert: true) else { return }
-                        testing = true
-                        Task {
-                            do {
-                                try await app.testConnection()
-                                message = ("连接成功", "模型已返回有效答案。")
-                            } catch {
-                                message = ("连接失败", Solver.describe(error))
-                            }
-                            testing = false
-                        }
-                    } label: {
-                        HStack {
-                            Text(testing ? "测试中…" : "测试连接")
-                            if testing { Spacer(); ProgressView() }
-                        }
-                    }
-                    .disabled(testing)
+            if let provider {
+                let editable = provider.isCustom || providerID == "ollama"
+                TextField("https://api.example.com/v1/chat/completions", text: $endpointDraft)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .submitLabel(.done)
+                    .focused($fieldFocus, equals: .endpoint)
+                    .disabled(!editable)
+                    .foregroundStyle(editable ? Color.primary : Color.secondary)
+                    .onSubmit(saveEndpoint)
+                    .revealCell(.first)
+                if editable {
+                    Button("保存接口地址", action: saveEndpoint)
+                        .cellButton()
+                        .revealCell(.middle)
                 }
+                SecureField("API Key", text: $keyDraft)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($keyFocused)
+                    .onSubmit(saveKey)
+                    .revealCell(.middle)
+                HStack {
+                    Button("保存 API Key", action: saveKey)
+                        .cellButton()
+                    Spacer()
+                    keyStatus
+                }
+                .revealCell(.middle)
+                Button {
+                    // Typing a key and tapping 测试连接 directly must test with that key.
+                    guard saveKeyDraft(explicit: false, showAlert: true) else { return }
+                    testing = true
+                    Task {
+                        do {
+                            try await app.testConnection()
+                            message = ("连接成功", "模型已返回有效答案。")
+                        } catch {
+                            message = ("连接失败", Solver.describe(error))
+                        }
+                        testing = false
+                    }
+                } label: {
+                    HStack {
+                        Text(testing ? "测试中…" : "测试连接")
+                        if testing { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(testing)
+                .cellButton()
+                .revealCell(.last)
             }
-            .revealRow()
         } header: {
-            Text("接口")
+            Text("接口").revealHeader()
         } footer: {
-            Text("Endpoint 填写完整的请求地址。API Key 需至少 12 个 ASCII 字符，输入后点「测试连接」、离开输入框或切换服务商时自动保存；保存在 iOS 钥匙串（签名不支持钥匙串时改存应用内受保护文件）。清空输入框后点「保存 API Key」即清除。")
+            Text("Endpoint 填写完整的请求地址。API Key 需至少 12 个 ASCII 字符，输入后点「测试连接」、离开输入框或切换服务商时自动保存；保存在 iOS 钥匙串（签名不支持钥匙串时改存应用内受保护文件）。清空输入框后点「保存 API Key」即清除。").revealHeader()
         }
     }
 
     private var globalSection: some View {
         Section {
-            Group {
-                LabeledContent("请求并发数") {
-                    TextField("10", text: $concurrencyDraft)
-                        .keyboardType(.numberPad)
-                        .focused($fieldFocus, equals: .concurrency)
-                        .multilineTextAlignment(.trailing)
-                        .onSubmit(saveGeneral)
-                }
-                LabeledContent("每批题数") {
-                    TextField("5", text: $batchDraft)
-                        .keyboardType(.numberPad)
-                        .focused($fieldFocus, equals: .batch)
-                        .multilineTextAlignment(.trailing)
-                        .onSubmit(saveGeneral)
-                }
-                Button("保存") {
-                    fieldFocus = nil
-                    saveGeneral()
-                }
+            LabeledContent("请求并发数") {
+                TextField("10", text: $concurrencyDraft)
+                    .keyboardType(.numberPad)
+                    .focused($fieldFocus, equals: .concurrency)
+                    .multilineTextAlignment(.trailing)
+                    .onSubmit(saveGeneral)
             }
-            .revealRow()
+            .revealCell(.first)
+            LabeledContent("每批题数") {
+                TextField("5", text: $batchDraft)
+                    .keyboardType(.numberPad)
+                    .focused($fieldFocus, equals: .batch)
+                    .multilineTextAlignment(.trailing)
+                    .onSubmit(saveGeneral)
+            }
+            .revealCell(.middle)
+            Button("保存") {
+                fieldFocus = nil
+                saveGeneral()
+            }
+            .cellButton()
+            .revealCell(.last)
         } header: {
-            Text("全局")
+            Text("全局").revealHeader()
         } footer: {
-            Text("并发：同时发送的答题请求上限，默认 10；遇到限流后本次求解降为串行重试。每批题数默认 5，题目较长或含图片时可减小。修改从下一次求解生效。")
+            Text("并发：同时发送的答题请求上限，默认 10；遇到限流后本次求解降为串行重试。每批题数默认 5，题目较长或含图片时可减小。修改从下一次求解生效。").revealHeader()
         }
     }
 
@@ -486,4 +502,20 @@ struct AISettingsView: View {
             }
         }
     }
+}
+
+/// Rows of the 模型 section, in order: 「暂无模型」 (no models), the models, 「添加模型」 (custom),
+/// 「从 Ollama 获取」 (ollama). Gives each row its place for its own cell background.
+private struct ModelRows {
+    let models: Int
+    let custom: Bool
+    let ollama: Bool
+
+    var emptyRow: Int { 0 }
+    func modelRow(_ index: Int) -> Int { (models == 0 ? 1 : 0) + index }
+    var addRow: Int { (models == 0 ? 1 : models) }
+    var ollamaRow: Int { addRow + (custom ? 1 : 0) }
+    var count: Int { ollamaRow + (ollama ? 1 : 0) }
+
+    func position(_ row: Int) -> CellPosition { CellPosition.of(index: row, count: count) }
 }

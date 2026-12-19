@@ -98,3 +98,85 @@ enum IntroTiming {
         return name.isEmpty ? "欢迎回来" : "欢迎回来，\(name)"
     }
 }
+
+/// Where a row sits in its inset-grouped section: decides which corners of the row's own
+/// background are rounded and whether it draws a separator below itself (unit-tested).
+enum CellPosition: Equatable {
+    case single, first, middle, last
+    /// Plain list (日志): no rounded background, a separator under every row.
+    case plain
+
+    static func of(index: Int, count: Int) -> CellPosition {
+        guard count > 1 else { return .single }
+        if index <= 0 { return .first }
+        if index >= count - 1 { return .last }
+        return .middle
+    }
+
+    var roundsTop: Bool { self == .single || self == .first }
+    var roundsBottom: Bool { self == .single || self == .last }
+    /// A hairline under the row (the next row of the same section follows).
+    var hasSeparator: Bool { self == .first || self == .middle || self == .plain }
+    var drawsBackground: Bool { self != .plain }
+}
+
+/// Vertical placement of the 「欢迎回来」 intro text (unit-tested): its rest position sits in the
+/// upper-middle of the safe area (optical centre 33–38 % from its top), as close as that allows to
+/// the big clock it dissolves into; while dissolving it drifts to the clock itself.
+enum IntroPlacement {
+    /// The allowed band (≈ 30–38 %); its upper third is the usual answer because the clock sits
+    /// higher than the band on phones (≈ 16–20 %), so the rest position is the band's top.
+    static let lowerBound = 0.33
+    static let upperBound = 0.38
+    /// Before the clock has been measured: the same spot it usually gets, so nothing jumps.
+    static let fallback = 0.33
+
+    /// Rest centre Y (same coordinate space as the inputs).
+    static func restY(clockMidY: Double?, safeTop: Double, safeHeight: Double) -> Double {
+        let low = safeTop + safeHeight * lowerBound
+        let high = safeTop + safeHeight * upperBound
+        guard let clock = clockMidY, clock.isFinite else { return safeTop + safeHeight * fallback }
+        return min(max(clock, low), high)
+    }
+
+    /// Centre Y while dissolving: the clock (if measured), else the rest position.
+    static func dissolveY(clockMidY: Double?, restY: Double, reduceMotion: Bool) -> Double {
+        guard !reduceMotion, let clock = clockMidY, clock.isFinite else { return restY }
+        return clock
+    }
+}
+
+/// Is a course page blank (unit-tested)? Inputs come from the web view and a small script run in
+/// the page (text length, images, frames, canvases/videos) plus an optional screen sample (share
+/// of pixels with the single most common colour, 0…1).
+struct PageMetrics: Equatable {
+    var url: String?
+    var text = 0
+    var images = 0
+    var frames = 0
+    var media = 0
+    var readyState = ""
+    var scriptFailed = false
+    /// The last navigation of the main frame failed (and nothing committed since).
+    var lastLoadFailed = false
+    var uniformShare: Double?
+
+    enum Verdict: Equatable {
+        case ok
+        /// No document / nothing in the DOM: 回主页.
+        case emptyDocument
+        /// The DOM has content but the screen is one flat colour: repaint first, then 回主页.
+        case notPainted
+    }
+
+    static let uniformThreshold = 0.998
+
+    var verdict: Verdict {
+        let address = (url ?? "").trimmingCharacters(in: .whitespaces)
+        if address.isEmpty || address == "about:blank" { return .emptyDocument }
+        if scriptFailed || lastLoadFailed { return .emptyDocument }
+        if text == 0 && images == 0 && frames == 0 && media == 0 { return .emptyDocument }
+        if let share = uniformShare, share >= Self.uniformThreshold { return .notPainted }
+        return .ok
+    }
+}

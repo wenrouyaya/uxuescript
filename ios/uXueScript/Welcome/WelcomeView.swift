@@ -24,6 +24,10 @@ struct WelcomeView: View {
     @State private var introRunning = false
     @State private var introStage: IntroStage = .start
     @State private var introGeneration = 0
+    /// Centre of the big clock (global), so the intro sits near it and dissolves into it. A plain
+    /// reference: scrolling updates it without re-rendering the page; the intro reads it when its
+    /// stage changes.
+    @State private var clockSpot = ClockSpot()
     /// 「今天」 numbers start from 0 and roll up to today's values on each reveal.
     @State private var countFromZero = true
 
@@ -110,7 +114,31 @@ struct WelcomeView: View {
 
     // MARK: Intro (欢迎回来)
 
+    /// Horizontally centred, vertically in the upper-middle of the safe area (33–38 % from its top,
+    /// as close to the big clock as that allows, `IntroPlacement`); while dissolving it drifts up
+    /// into the clock, which reveals in the same spot. Reduce Motion: it stays put and fades.
     private var intro: some View {
+        GeometryReader { geo in
+            let frame = geo.frame(in: .global)
+            let safeTop = Double(frame.minY + geo.safeAreaInsets.top)
+            let safeHeight = Double(geo.size.height - geo.safeAreaInsets.top - geo.safeAreaInsets.bottom)
+            let clock = clockSpot.midY.map { Double($0) }
+            let rest = IntroPlacement.restY(clockMidY: clock, safeTop: safeTop, safeHeight: safeHeight)
+            let y = introStage == .gone
+                ? IntroPlacement.dissolveY(clockMidY: clock, restY: rest, reduceMotion: reduceMotion)
+                : rest
+            introText
+                .frame(width: geo.size.width)
+                .position(x: geo.size.width / 2, y: CGFloat(y) - frame.minY)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: skipIntro)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("轻点跳过")
+    }
+
+    private var introText: some View {
         let still = reduceMotion
         return Text(IntroTiming.text(nickname: app.config.welcome.nickname))
             .font(.system(.largeTitle, design: .rounded).weight(.semibold))
@@ -122,11 +150,6 @@ struct WelcomeView: View {
             .scaleEffect(still ? 1 : (introStage == .start ? 0.92 : introStage == .gone ? 1.06 : 1))
             // Animated blur on this small text only (never on a page).
             .blur(radius: still ? 0 : (introStage == .start ? 14 : introStage == .gone ? 10 : 0))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: skipIntro)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint("轻点跳过")
     }
 
     private func playIntro() {
@@ -199,6 +222,11 @@ struct WelcomeView: View {
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
                     .contentTransition(.numericText())
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.frame(in: .global).midY
+                    } action: { value in
+                        clockSpot.midY = value
+                    }
                     .revealRow(order: 1)
                 Text(GreetingPicker.compose(layer.greetingLine, nickname: app.config.welcome.nickname))
                     .font(.title3.weight(.medium))
@@ -512,4 +540,9 @@ private struct ProgressBar: View {
         .frame(height: 6)
         .animation(.snappy, value: value)
     }
+}
+
+/// Where the big clock currently is (see `WelcomeView.intro`).
+final class ClockSpot {
+    var midY: CGFloat?
 }

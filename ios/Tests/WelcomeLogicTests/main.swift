@@ -237,6 +237,49 @@ do {
     expect(IntroTiming.text(nickname: "  小明 ") == "欢迎回来，小明", "intro with name")
 }
 
+// MARK: Build 10 — cell positions, intro placement, blank-page verdict
+
+do {
+    expect(CellPosition.of(index: 0, count: 1) == .single, "one row → single")
+    expect(CellPosition.of(index: 0, count: 0) == .single, "no rows → single (degenerate)")
+    expect(CellPosition.of(index: 0, count: 2) == .first, "first of two")
+    expect(CellPosition.of(index: 1, count: 2) == .last, "last of two")
+    expect(CellPosition.of(index: 2, count: 5) == .middle, "middle")
+    expect(CellPosition.of(index: 4, count: 5) == .last, "last of five")
+    expect(CellPosition.single.roundsTop && CellPosition.single.roundsBottom && !CellPosition.single.hasSeparator, "single: all corners, no separator")
+    expect(CellPosition.first.roundsTop && !CellPosition.first.roundsBottom && CellPosition.first.hasSeparator, "first: top corners + separator")
+    expect(!CellPosition.middle.roundsTop && !CellPosition.middle.roundsBottom && CellPosition.middle.hasSeparator, "middle: square + separator")
+    expect(!CellPosition.last.roundsTop && CellPosition.last.roundsBottom && !CellPosition.last.hasSeparator, "last: bottom corners, no separator")
+    expect(!CellPosition.plain.drawsBackground && CellPosition.plain.hasSeparator, "plain: separator only")
+
+    // Safe area 59…(59+760): band 33–38 %.
+    let top = 59.0, height = 760.0
+    let low = top + height * 0.33, high = top + height * 0.38
+    let fallback = IntroPlacement.restY(clockMidY: nil, safeTop: top, safeHeight: height)
+    expect(abs(fallback - (top + height * IntroPlacement.fallback)) < 1e-9, "unmeasured clock → fallback")
+    expect(fallback >= top + height * 0.30 && fallback <= high, "fallback in the 30–38 % band")
+    expect(abs(IntroPlacement.restY(clockMidY: 190, safeTop: top, safeHeight: height) - low) < 1e-9, "clock above band → band top")
+    expect(IntroPlacement.restY(clockMidY: 330, safeTop: top, safeHeight: height) == 330, "clock inside band → clock")
+    expect(abs(IntroPlacement.restY(clockMidY: 600, safeTop: top, safeHeight: height) - high) < 1e-9, "clock below band → band bottom")
+    expect(IntroPlacement.dissolveY(clockMidY: 190, restY: low, reduceMotion: false) == 190, "dissolves into the clock")
+    expect(IntroPlacement.dissolveY(clockMidY: 190, restY: low, reduceMotion: true) == low, "Reduce Motion: fades in place")
+    expect(IntroPlacement.dissolveY(clockMidY: nil, restY: low, reduceMotion: false) == low, "no clock: stays")
+
+    var m = PageMetrics(url: "https://i.chaoxing.com/base", text: 120, images: 4, frames: 1, media: 0, readyState: "complete")
+    expect(m.verdict == .ok, "normal page")
+    m.uniformShare = 0.6
+    expect(m.verdict == .ok, "varied screen")
+    m.uniformShare = 1.0
+    expect(m.verdict == .notPainted, "content but flat screen → not painted")
+    expect(PageMetrics(url: nil).verdict == .emptyDocument, "no url → empty")
+    expect(PageMetrics(url: "about:blank", text: 50).verdict == .emptyDocument, "about:blank → empty")
+    expect(PageMetrics(url: "https://i.chaoxing.com/").verdict == .emptyDocument, "empty DOM → empty")
+    expect(PageMetrics(url: "https://i.chaoxing.com/", frames: 1).verdict == .ok, "frames only (frameset) → ok")
+    expect(PageMetrics(url: "https://i.chaoxing.com/", text: 10, scriptFailed: true).verdict == .emptyDocument, "script failed → empty")
+    expect(PageMetrics(url: "https://i.chaoxing.com/", text: 10, lastLoadFailed: true).verdict == .emptyDocument, "failed load → empty")
+    expect(PageMetrics(url: "https://passport2.chaoxing.com/login", text: 80, images: 2, uniformShare: 0.99).verdict == .ok, "login page with a little content → ok")
+}
+
 if failures == 0 {
     print("Welcome logic tests: \(checks)/\(checks) passed")
 } else {

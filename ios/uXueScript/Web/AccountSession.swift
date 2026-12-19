@@ -162,6 +162,8 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     @Published var pageTitle = ""
     /// Runs once after the next finished navigation (the launch load → early auto 回主页).
     var onNextFinish: (() -> Void)?
+    /// The last main-frame navigation failed and nothing has committed since (blank check).
+    private(set) var lastLoadFailed = false
 
     var task = TaskSession()
     var metadata: [String: CourseMetadata] = [:]
@@ -267,6 +269,62 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         task.clear()
         guard let url = history.forward() else { return }
         load(url)
+    }
+
+    // MARK: Blank-page check (课程 tab shown)
+
+    private var pageMeasureToken = 0
+    private var pageMeasureWaiters: [Int: (PageMetrics) -> Void] = [:]
+
+    /// What the page holds (DOM counts in an isolated script world, so page globals cannot
+    /// interfere) plus how flat the web view looks on screen.
+    func measurePage(_ completion: @escaping (PageMetrics) -> Void) {
+        var metrics = PageMetrics()
+        metrics.url = webView.url?.absoluteString
+        metrics.lastLoadFailed = lastLoadFailed
+        metrics.uniformShare = WebStage.uniformShare(of: webView)
+        guard webView.url != nil else {
+            completion(metrics)
+            return
+        }
+        let base = metrics
+        let script = """
+        (function () {
+          var b = document.body;
+          return JSON.stringify({
+            t: b ? (b.innerText || '').trim().length : 0,
+            i: document.images.length,
+            f: document.querySelectorAll('iframe, frame').length,
+            m: document.querySelectorAll('canvas, video, svg').length,
+            r: document.readyState
+          });
+        })()
+        """
+        pageMeasureToken += 1
+        let token = pageMeasureToken
+        pageMeasureWaiters[token] = completion
+        webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
+            MainActor.assumeIsolated {
+                guard let self, let completion = self.pageMeasureWaiters.removeValue(forKey: token) else { return }
+                var metrics = base
+                switch result {
+                case .success(let value):
+                    if let text = value as? String, let data = text.data(using: .utf8),
+                       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                        metrics.text = object["t"] as? Int ?? 0
+                        metrics.images = object["i"] as? Int ?? 0
+                        metrics.frames = object["f"] as? Int ?? 0
+                        metrics.media = object["m"] as? Int ?? 0
+                        metrics.readyState = object["r"] as? String ?? ""
+                    } else {
+                        metrics.scriptFailed = true
+                    }
+                case .failure:
+                    metrics.scriptFailed = true
+                }
+                completion(metrics)
+            }
+        }
     }
 
     // MARK: Prompts
@@ -778,6 +836,7 @@ extension AccountSession: WKNavigationDelegate {
     /// page ends its confirmation. A provisional load that fails or turns into a download leaves
     /// the old page (and its pending prompt) in place.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        lastLoadFailed = false
         pageRun = nil
         cancelPrompt()
         RunActivityController.shared.refresh()
@@ -793,12 +852,15 @@ extension AccountSession: WKNavigationDelegate {
             onNextFinish = nil
             action()
         }
+        app?.pageLoadEnded(self)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         isLoading = false
         onNextFinish = nil
+        lastLoadFailed = true
         logWarn("账号 [\(id)] 页面加载失败：\(error.localizedDescription)")
+        app?.pageLoadEnded(self)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -806,7 +868,10 @@ extension AccountSession: WKNavigationDelegate {
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
         onNextFinish = nil
+        // A failed provisional load keeps the old document; it only counts when there is none.
+        lastLoadFailed = webView.url == nil || webView.url?.absoluteString == "about:blank"
         logWarn("账号 [\(id)] 页面加载失败：\(error.localizedDescription)")
+        app?.pageLoadEnded(self)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
