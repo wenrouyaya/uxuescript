@@ -31,6 +31,16 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Guard — no app gesture recognizers near the course web view
+        run: |
+          # Build 11 crashed on any tap in 课程 (UIKit -[UIGestureRecognizer _delayTouchesForEvent:inPhase:]
+          # inserting nil) after adding a bridged UIKit pan recognizer. Keep UIKit recognizers out:
+          if grep -rn "UIGestureRecognizerRepresentable" ios/uXueScript; then exit 1; fi
+          test "$(grep -rln "addGestureRecognizer" ios/uXueScript)" = "ios/uXueScript/Welcome/Keyboard.swift"
+          grep -q "delaysTouchesBegan = false" ios/uXueScript/Welcome/Keyboard.swift
+          grep -q "delaysTouchesEnded = false" ios/uXueScript/Welcome/Keyboard.swift
+          grep -q "cancelsTouchesInView = false" ios/uXueScript/Welcome/Keyboard.swift
+
       - name: Unit tests (ChapterTracker, plain swiftc executable)
         timeout-minutes: 10
         run: |
@@ -107,7 +117,7 @@ jobs:
           grep -qi 'dark' build/assets-info.json
           grep -qi 'tinted' build/assets-info.json
           # No URL schemes / deep links (Live Activity taps must not navigate).
-          ! plutil -extract CFBundleURLTypes raw "$APP/Info.plist" >/dev/null 2>&1
+          if plutil -extract CFBundleURLTypes raw "$APP/Info.plist" >/dev/null 2>&1; then echo "URL schemes present"; exit 1; fi
           rm -rf build/ipa && mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/
           (cd build/ipa && zip -qry "../uXueScript-iOS-$VERSION-b$BUILD.ipa" Payload)

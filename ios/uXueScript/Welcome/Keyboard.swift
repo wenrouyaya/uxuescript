@@ -8,6 +8,8 @@ import WebKit
 final class KeyboardDismissTap: NSObject, UIGestureRecognizerDelegate {
     static let shared = KeyboardDismissTap()
     private weak var window: UIWindow?
+    private weak var recognizer: UITapGestureRecognizer?
+    private var wantsEnabled = false
 
     func install() {
         guard let window = WebStage.keyWindow() else {
@@ -16,10 +18,24 @@ final class KeyboardDismissTap: NSObject, UIGestureRecognizerDelegate {
         }
         guard window !== self.window else { return }
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        // Build 12: never delays or cancels touches (the build-11 crash on 课程 was UIKit's
+        // touch-delaying path, -[UIGestureRecognizer _delayTouchesForEvent:inPhase:]).
         tap.cancelsTouchesInView = false
+        tap.delaysTouchesBegan = false
+        tap.delaysTouchesEnded = false
         tap.delegate = self
+        tap.isEnabled = wantsEnabled
         window.addGestureRecognizer(tap)
         self.window = window
+        recognizer = tap
+    }
+
+    /// Only on the native pages (进度 / AI 设置 / 设置 / 日志 in front). Disabled on the 课程 tab
+    /// and the welcome area, so no app recognizer is in the window's gesture environment while
+    /// the course web view gets touches.
+    func setEnabled(_ enabled: Bool) {
+        wantsEnabled = enabled
+        if recognizer?.isEnabled != enabled { recognizer?.isEnabled = enabled }
     }
 
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {

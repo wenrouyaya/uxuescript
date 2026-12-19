@@ -69,15 +69,29 @@ struct RootView: View {
         .onAppear {
             LayerModel.shared.launch(running: app.anyRunning)
             KeyboardDismissTap.shared.install()
+            updateKeyboardTap()
             app.webTabMaybeShown(layer: layer.layer)
             // Build 12: no launch pre-warm (build 11 selected every tab at launch, which mounted all
             // pages — with their keyboard toolbars and gesture recognizers — beside the 课程 web view
             // for the whole session; prime suspect in the build-11 tap crash on 课程). Pages are
             // built on first visit as in build 10; the new entrance does not need a pre-built page.
         }
-        .onChange(of: layer.layer) { _, value in app.webTabMaybeShown(layer: value) }
-        .onChange(of: app.selectedTab) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
+        .onChange(of: layer.layer) { _, value in
+            app.webTabMaybeShown(layer: value)
+            updateKeyboardTap()
+        }
+        .onChange(of: app.selectedTab) { _, _ in
+            app.webTabMaybeShown(layer: layer.layer)
+            updateKeyboardTap()
+        }
         .onChange(of: app.config.tabs.active) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
+    }
+}
+
+extension RootView {
+    /// The window's tap-to-dismiss-keyboard recognizer is enabled only on the native pages.
+    fileprivate func updateKeyboardTap() {
+        KeyboardDismissTap.shared.setEnabled(layer.layer == .workspace && app.selectedTab != .course)
     }
 }
 

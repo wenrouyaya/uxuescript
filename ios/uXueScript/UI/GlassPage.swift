@@ -455,7 +455,7 @@ private struct SwipeGestureModifier: ViewModifier {
     func body(content: Content) -> some View {
         if enabled {
             content.simultaneousGesture(
-                DragGesture(minimumDistance: 14, coordinateSpace: .local)
+                DragGesture(minimumDistance: 20, coordinateSpace: .local)
                     .onChanged { value in
                         if horizontal == nil {
                             horizontal = abs(value.translation.width) > abs(value.translation.height) * 1.3
