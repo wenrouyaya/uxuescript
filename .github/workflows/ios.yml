@@ -31,6 +31,14 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Unit tests (ChapterTracker, plain swiftc executable)
+        run: |
+          set -o pipefail
+          xcrun --sdk macosx swiftc -swift-version 5 \
+            ios/uXueScript/App/ChapterTracker.swift ios/Tests/ChapterTrackerTests/main.swift \
+            -o "$RUNNER_TEMP/chapter-tracker-tests"
+          "$RUNNER_TEMP/chapter-tracker-tests"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

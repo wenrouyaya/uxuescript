@@ -73,7 +73,8 @@ private struct AccountProgressView: View {
             }
 
             if progress.state != .loading {
-                let chapter = progress.chapter
+                // Same source as the Live Activity (kept across page loads of the run).
+                let chapter = session.chapterTracker.chapter
                 if chapter.total > 0 {
                     ProgressView(value: Double(chapter.completed), total: Double(max(chapter.total, 1))) {
                         Text("章节 \(chapter.completed)/\(chapter.total) 已完成")
@@ -81,7 +82,7 @@ private struct AccountProgressView: View {
                     }
                 }
                 if !chapter.title.isEmpty {
-                    LabeledContent("当前章节", value: "\(chapter.index + 1). \(chapter.title)")
+                    LabeledContent("当前章节", value: chapter.title)
                 }
                 if progress.tab.total > 0 {
                     LabeledContent("页签", value: "\(progress.tab.index + 1)/\(progress.tab.total)")

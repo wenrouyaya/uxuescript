@@ -196,6 +196,8 @@ extension AccountSession {
         if let video = dict["video"] as? [String: Any] { parts.append(Self.videoText(video)) }
         let state = ctx == "running" || ctx == "off" ? LogLevel.info : LogLevel.warn
         kaLog(state, parts.joined(separator: " · "))
+        // Heartbeats keep coming while the page runs (also in the background): re-read the chapter.
+        probeCatalog(force: true)
     }
 
     /// Native watchdog (AppModel, every 10 s): the page stopped beating while the app process runs.

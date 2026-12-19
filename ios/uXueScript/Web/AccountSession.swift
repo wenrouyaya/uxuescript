@@ -16,13 +16,6 @@ enum CoursePhase: String {
     case loading, executing, finished
 }
 
-struct ChapterProgress: Equatable {
-    var title = ""
-    var index = 0
-    var completed = 0
-    var total = 0
-}
-
 struct TabProgress: Equatable {
     var total = 0
     var index = 0
@@ -152,6 +145,13 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     weak var app: AppModel?
 
     @Published var progress = CourseProgress()
+    /// Current chapter of the course run: survives the page loads of one run (`progress` does not)
+    /// and is fed by the page's chapter events, catalog reads and chapter-quiz context
+    /// (ChapterTracker.swift). The 进度 tab and the Live Activity both show this one.
+    @Published private(set) var chapterTracker = ChapterTracker()
+    /// `course_automation` answered "resume" for the page that is starting now.
+    private var courseResuming = false
+    private var lastCatalogProbe = Date.distantPast
     @Published private(set) var history = URLStack()
     @Published var prompt: PromptRequest?
     @Published var currentURL: URL?
@@ -339,7 +339,8 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         switch snapshot.kind {
         case .course:
             snapshot.course = progress.metadata?.title
-            snapshot.chapter = progress.chapter
+            snapshot.chapter = chapterTracker.chapter
+            snapshot.chapterSource = chapterTracker.source?.rawValue
             if !progress.task.category.isEmpty {
                 snapshot.step = "第 \(progress.task.index + 1) 个 · \(TaskCategory.name(progress.task.category))"
             }
@@ -360,6 +361,36 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         return snapshot
     }
 
+    // MARK: Chapter (ChapterTracker.swift)
+
+    /// Stores a new tracker state; a visible change is logged (保活 log) and pushed to the Live
+    /// Activity.
+    private func setChapter(_ tracker: ChapterTracker, changed: Bool) {
+        chapterTracker = tracker
+        progress.chapter = tracker.chapter
+        guard changed else { return }
+        AppLog.shared.log(.info, "[\(accountName)] 章节 → \(tracker.logText)（来源：\(tracker.source?.rawValue ?? "?")，应用\(AppStateText.current)）", target: "keepalive")
+        RunActivityController.shared.refresh()
+    }
+
+    /// Re-reads the course catalog of the running course page (after tab / task point events and on
+    /// every heartbeat), so the chapter follows the page even between two `chapter` events.
+    func probeCatalog(force: Bool = false) {
+        guard progress.state == .executing, URLClassifier.classify(webView.url) == .course else { return }
+        let now = Date()
+        guard force || now.timeIntervalSince(lastCatalogProbe) >= 2 else { return }
+        lastCatalogProbe = now
+        webView.evaluateJavaScript(ChapterTracker.catalogProbeScript) { [weak self] result, _ in
+            MainActor.assumeIsolated {
+                guard let self, self.progress.state == .executing,
+                      let catalog = ChapterCatalog.parse(result) else { return }
+                var tracker = self.chapterTracker
+                let changed = tracker.applyCatalog(catalog)
+                self.setChapter(tracker, changed: changed)
+            }
+        }
+    }
+
     // MARK: Status (CourseRuntime::apply_status)
 
     func applyStatus(_ status: JSON) throws {
@@ -368,6 +399,7 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         switch kind {
         case "waiting":
             progress = CourseProgress()
+            chapterTracker.reset()
         case "start":
             logInfo("账号 [\(id)] 课程任务开始")
             task.startCourse()
@@ -377,23 +409,32 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
                 meta = metadata[courseId]
             }
             progress = CourseProgress(state: .executing, metadata: meta)
+            // A resumed run (back from a task page) keeps its chapter; a new run starts empty.
+            if !courseResuming { chapterTracker.reset() }
+            courseResuming = false
+            progress.chapter = chapterTracker.chapter
         case "chapter":
-            progress.chapter = ChapterProgress(
+            var tracker = chapterTracker
+            let changed = tracker.applyEvent(
                 title: payload?["title"]?.stringValue ?? "",
                 index: payload?["index"]?.intValue ?? 0,
                 completed: payload?["completed"]?.intValue ?? 0,
                 total: payload?["total"]?.intValue ?? 0)
+            setChapter(tracker, changed: changed)
             logDebug("账号 [\(id)] 章节索引 \(progress.chapter.index)，已完成 \(progress.chapter.completed)/\(progress.chapter.total)")
         case "tab":
             progress.tab = TabProgress(total: payload?["total"]?.intValue ?? 0, index: payload?["index"]?.intValue ?? 0)
             logTrace("账号 [\(id)] 章节页索引 \(progress.tab.index)，共 \(progress.tab.total) 页")
+            probeCatalog()
         case "task":
             progress.task = TaskProgress(index: payload?["index"]?.intValue ?? 0, category: payload?["category"]?.stringValue ?? "")
             logTrace("账号 [\(id)] 任务点索引 \(progress.task.index)")
+            probeCatalog()
         case "cancel":
             logInfo("账号 [\(id)] 课程任务取消")
             task.clear()
             progress = CourseProgress()
+            chapterTracker.reset()
             RunActivityController.shared.accountEnded(id, outcome: .stopped("已取消"))
             stopPageKeepAlive(reason: "课程任务取消")
         case "finish":
@@ -544,6 +585,7 @@ extension AccountSession: WKScriptMessageHandler {
 
         case "course_automation":
             let resume = task.resumeCourse()
+            courseResuming = resume
             if resume { logDebug("[\(label)] 已恢复上次课程任务") }
             done(.success(.bool(resume)))
 
@@ -622,6 +664,11 @@ extension AccountSession: WKScriptMessageHandler {
             } catch {
                 done(.failure(error))
                 return
+            }
+            if URLClassifier.classify(webView.url) == .course && liveSnapshot.running {
+                var tracker = chapterTracker
+                let changed = tracker.applyQuizContext(folio.context.chapter)
+                setChapter(tracker, changed: changed)
             }
             let snapshot = app.providerSnapshot()
             let activeID = app.config.activeProvider

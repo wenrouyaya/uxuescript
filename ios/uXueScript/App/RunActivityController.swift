@@ -17,6 +17,8 @@ struct LiveRunSnapshot: Equatable {
     var kind: LiveRunKind = .course
     var course: String?
     var chapter = ChapterProgress()
+    /// What last changed `chapter` (log only, not shown).
+    var chapterSource: String?
     var step: String?
     var waitingConfirm = false
 }
@@ -276,11 +278,8 @@ final class RunActivityController {
         run.snapshot.waitingConfirm = false
         if case .completed = outcome, run.snapshot.kind == .course {
             // The last `chapter` event is sent before its chapter is handled, so its count does
-            // not include the chapter that was processed last.
-            let chapter = run.snapshot.chapter
-            if chapter.total > 0 && chapter.completed < chapter.total {
-                run.snapshot.chapter.completed = chapter.completed + 1
-            }
+            // not include the chapter that was processed last (unless a catalog read already did).
+            run.snapshot.chapter = ChapterTracker.finalChapter(run.snapshot.chapter)
         }
         run.outcome = outcome
         runs[id] = run
@@ -297,8 +296,16 @@ final class RunActivityController {
         var merged = new
         guard old.kind == new.kind else { return merged }
         // A page load in the middle of a run resets the page's progress until it reports again.
+        // The chapter itself now survives page loads (AccountSession.chapterTracker); only an
+        // entirely empty one falls back, and a new title is never replaced by the old one.
         if merged.course == nil { merged.course = old.course }
-        if merged.chapter.total == 0 { merged.chapter = old.chapter }
+        if merged.chapter.title.isEmpty && merged.chapter.total == 0 {
+            merged.chapter = old.chapter
+            merged.chapterSource = old.chapterSource
+        } else if merged.chapter.total == 0 {
+            merged.chapter.total = old.chapter.total
+            merged.chapter.completed = old.chapter.completed
+        }
         if merged.step == nil { merged.step = old.step }
         return merged
     }
@@ -513,6 +520,7 @@ final class RunActivityController {
     private func sendUpdate(force: Bool) {
         guard runActive, runRequested, let state = makeState() else { return }
         if !force, state == lastSent { return }
+        logChapterChange(state)
         lastSent = state
         lastPush = Date()
         scheduleHeartbeat()
@@ -522,6 +530,25 @@ final class RunActivityController {
                   current.activity.activityState == .active else { return }
             await current.activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(Self.staleAfter)))
         }
+    }
+
+    /// 保活 log line when the chapter the Live Activity shows changes, so the user can compare it
+    /// with the page.
+    private func logChapterChange(_ state: State) {
+        guard state.isCourse, state.chapterTotal > 0 || state.chapterTitle != nil else { return }
+        if let old = lastSent, old.chapterTitle == state.chapterTitle, old.chapterDone == state.chapterDone,
+           old.chapterTotal == state.chapterTotal { return }
+        let source = primarySnapshot?.chapterSource.map { "，来源：\($0)" } ?? ""
+        let count = state.chapterTotal > 0 ? "\(state.chapterDone)/\(state.chapterTotal)" : "-/-"
+        AppLog.shared.log(.info, "[\(state.title)] 灵动岛章节已更新 → \(count) · \(state.chapterTitle ?? "（无标题）")（\(state.phaseTitle)\(source)，应用\(AppStateText.current)）", target: "keepalive")
+    }
+
+    /// The account the activity shows (same choice as `makeState`).
+    private var primarySnapshot: LiveRunSnapshot? {
+        let order = app?.accounts.map { $0.id } ?? []
+        let live = runs.values.filter { $0.isLive }.sorted { (order.firstIndex(of: $0.accountID) ?? Int.max) < (order.firstIndex(of: $1.accountID) ?? Int.max) }
+        let selected = app?.config.tabs.active
+        return (live.first(where: { $0.accountID == selected }) ?? live.first)?.snapshot
     }
 
     /// Re-sends the state now and then, so a long task point without progress events (a 40-min
