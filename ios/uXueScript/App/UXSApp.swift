@@ -140,7 +140,6 @@ struct WorkspaceView: View {
                 .tabItem { Label("日志", systemImage: "doc.text") }
                 .tag(AppTab.logs)
         }
-        .minimizingTabBar()
         .overlay {
             if let session = app.activeSession {
                 PromptLayer(session: session)

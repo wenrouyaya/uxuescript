@@ -329,12 +329,9 @@ extension View {
     func revealRow(order: Int? = nil) -> some View { modifier(RevealRow(order: order)) }
 }
 
-extension View {
-    /// The tab bar shrinks while scrolling down.
-    func minimizingTabBar() -> some View {
-        tabBarMinimizeBehavior(.onScrollDown)
-    }
-}
+// Build 14: the tab bar no longer minimises on scroll (`tabBarMinimizeBehavior(.onScrollDown)`, builds
+// 8–13). It made UIKit track the scroll view of the selected tab — on 课程 that is the WKWebView's
+// own scroll view — and build 7 (working 课程 taps) had the default behaviour.
 
 /// Small house button back to the welcome area (workspace toolbars).
 struct WelcomeButton: View {

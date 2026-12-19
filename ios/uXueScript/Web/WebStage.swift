@@ -25,38 +25,14 @@ extension UIColor {
 final class WebStage {
     static let shared = WebStage()
 
-    /// Provisional size until the stage is laid out in the window (never zero: a page that starts
-    /// loading in a zero-sized web view computes its layout for that size).
-    nonisolated static let provisionalSize = CGSize(width: 390, height: 844)
-
     let container: UIView = {
-        let view = UIView(frame: CGRect(origin: .zero, size: WebStage.provisionalSize))
+        let view = UIView()
         view.backgroundColor = .webStageBackground
         view.clipsToBounds = true
         return view
     }()
 
     private weak var host: UIView?
-    private var windowWaiters: [(CGSize) -> Void] = []
-
-    /// Runs `action` once the stage is in a window and has a real size (now, if it already is).
-    func whenInWindow(_ action: @escaping (CGSize) -> Void) {
-        windowWaiters.append(action)
-        flushWindowWaiters()
-    }
-
-    private func flushWindowWaiters() {
-        guard !windowWaiters.isEmpty else { return }
-        // Next run-loop turn: the host has been laid out by then.
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.container.window != nil, !self.container.bounds.isEmpty else { return }
-                let waiters = self.windowWaiters
-                self.windowWaiters = []
-                for waiter in waiters { waiter(self.container.bounds.size) }
-            }
-        }
-    }
 
     func sync(order: [UUID], active: UUID, sessions: [UUID: AccountSession]) {
         for view in container.subviews where view is WKWebView {
@@ -67,7 +43,7 @@ final class WebStage {
         for id in order {
             guard let webView = sessions[id]?.webView else { continue }
             if webView.superview !== container {
-                webView.frame = container.bounds.isEmpty ? CGRect(origin: .zero, size: Self.provisionalSize) : container.bounds
+                webView.frame = container.bounds
                 webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 container.addSubview(webView)
             }
@@ -82,18 +58,9 @@ final class WebStage {
     func attach(to host: UIView) {
         self.host = host
         container.removeFromSuperview()
-        // The host is often still zero-sized when it enters the window; keep the current size
-        // until its first layout (`layoutHost`) instead of shrinking the pages to nothing.
-        if !host.bounds.isEmpty { container.frame = host.bounds }
-        container.autoresizingMask = []
+        container.frame = host.bounds
+        container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         host.addSubview(container)
-        flushWindowWaiters()
-    }
-
-    func layoutHost(_ host: UIView) {
-        guard self.host === host, container.superview === host, !host.bounds.isEmpty else { return }
-        if container.frame != host.bounds { container.frame = host.bounds }
-        flushWindowWaiters()
     }
 
     func detach(from host: UIView) {
@@ -114,87 +81,9 @@ final class WebStage {
         if container.superview === window { return }
         let size = container.bounds.size
         container.removeFromSuperview()
-        container.frame = CGRect(origin: .zero, size: size.width < 1 || size.height < 1 ? window.bounds.size : size)
+        container.frame = CGRect(origin: .zero, size: size == .zero ? window.bounds.size : size)
         container.autoresizingMask = []
         window.insertSubview(container, at: 0)
-        flushWindowWaiters()
-    }
-
-    /// Lay the stage and its web views out again (the 课程 tab was shown, or the launch preload
-    /// starts): WebKit recomputes its visible rect / tiles from the current frame and window.
-    func relayout() {
-        if let host, container.superview === host, !host.bounds.isEmpty, container.frame != host.bounds {
-            container.frame = host.bounds
-        }
-        container.setNeedsLayout()
-        container.layoutIfNeeded()
-        for case let webView as WKWebView in container.subviews {
-            if webView.frame != container.bounds, !container.bounds.isEmpty { webView.frame = container.bounds }
-            webView.setNeedsLayout()
-            webView.layoutIfNeeded()
-        }
-    }
-
-    /// Forces WebKit to repaint a web view whose page has content but shows nothing: a 1 pt resize
-    /// and back (new visible rect → new tiles), then a layout pass.
-    func repaint(_ webView: WKWebView) {
-        let frame = webView.frame
-        guard frame.height > 2 else { return }
-        webView.frame = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height - 1)
-        webView.layoutIfNeeded()
-        webView.frame = frame
-        webView.setNeedsLayout()
-        webView.layoutIfNeeded()
-        webView.scrollView.setNeedsLayout()
-    }
-
-    /// Diagnostics for 日志 → 网页: size, whether it is in a window, in front, and the first
-    /// ancestor that hides it (hidden / alpha 0) if any.
-    static func describe(_ view: UIView) -> String {
-        var parts = ["网页视图 \(Int(view.bounds.width))×\(Int(view.bounds.height))"]
-        if view.window == nil {
-            parts.append("不在窗口中")
-        } else {
-            parts.append(shared.container.superview is UIWindow ? "停放在窗口底层" : "在课程页中")
-        }
-        if let superview = view.superview, superview.subviews.last !== view { parts.append("不在最前") }
-        var node: UIView? = view
-        while let current = node {
-            if current.isHidden || current.alpha < 0.01 || current.layer.opacity < 0.01 {
-                parts.append("被隐藏：\(type(of: current))\(current.isHidden ? " isHidden" : " alpha \(current.alpha)")")
-                break
-            }
-            node = current.superview
-        }
-        parts.append("应用\(AppStateText.current)")
-        return parts.joined(separator: "，")
-    }
-
-    /// Share (0…1) of the most common colour in a small render of what `view` shows on screen; nil
-    /// when it cannot be sampled. ≈1 means one flat colour (nothing painted).
-    static func uniformShare(of view: UIView) -> Double? {
-        guard view.window != nil, view.bounds.width >= 2, view.bounds.height >= 2 else { return nil }
-        let width = 48
-        let height = max(2, min(160, Int((view.bounds.height / view.bounds.width * CGFloat(width)).rounded())))
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                      space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.translateBy(x: 0, y: CGFloat(height))
-        context.scaleBy(x: 1, y: -1)
-        UIGraphicsPushContext(context)
-        let drawn = view.drawHierarchy(in: CGRect(x: 0, y: 0, width: width, height: height), afterScreenUpdates: false)
-        UIGraphicsPopContext()
-        guard drawn, let data = context.data else { return nil }
-        let bytes = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
-        var counts: [UInt32: Int] = [:]
-        for index in 0..<(width * height) {
-            let offset = index * 4
-            // 16 levels per channel: anti-aliased text and small images still count as "not flat".
-            let key = UInt32(bytes[offset] >> 4) << 8 | UInt32(bytes[offset + 1] >> 4) << 4 | UInt32(bytes[offset + 2] >> 4)
-            counts[key, default: 0] += 1
-        }
-        let top = counts.values.max() ?? 0
-        return Double(top) / Double(width * height)
     }
 
     static func keyWindow() -> UIWindow? {
@@ -204,11 +93,6 @@ final class WebStage {
 }
 
 final class WebStageHostView: UIView {
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        MainActor.assumeIsolated { WebStage.shared.layoutHost(self) }
-    }
-
     override func didMoveToWindow() {
         super.didMoveToWindow()
         MainActor.assumeIsolated {

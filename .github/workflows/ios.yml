@@ -57,6 +57,11 @@ jobs:
           test -n "$MINIT"
           if printf '%s\n' "$MINIT" | grep -v '^ *//' | grep -nE "WebStage|keyWindow|connectedScenes|whenInWindow|addSubview|insertSubview"; then exit 1; fi
           grep -q "AppModel.shared.attachWebStage()" ios/uXueScript/App/UXSApp.swift
+          # Build 14: the 课程 tab / web stage are build 7's (47577bc) — no later layout tricks around
+          # the web views, no tab-bar minimising (tracks the web view's scroll view).
+          if grep -nE "layoutHost|relayout|repaint|provisionalSize|whenInWindow|uniformShare" ios/uXueScript/Web/WebStage.swift; then exit 1; fi
+          if grep -rn "tabBarMinimizeBehavior" ios/uXueScript | grep -vE "^[^:]+:[0-9]+: *//"; then exit 1; fi
+          grep -q "WKWebView(frame: .zero, configuration: configuration)" ios/uXueScript/Web/AccountSession.swift
           echo "guards ok"
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)
