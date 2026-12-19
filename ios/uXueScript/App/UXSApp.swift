@@ -91,7 +91,9 @@ struct RootView: View {
             // mounted and untouched, so web views, sessions and the selected tab are unaffected.
             if welcome {
                 WelcomeView(active: true)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 1.04)))
+                    // Build 15: same fade + slight scale, and the welcome's own items (clock first)
+                    // blur out / in with it (`WelcomeLayerTransition`; welcome content only).
+                    .transition(WelcomeLayerTransition(motion: !reduceMotion))
                     .zIndex(1)
             }
         }

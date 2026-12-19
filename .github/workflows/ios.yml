@@ -62,6 +62,8 @@ jobs:
           if grep -nE "layoutHost|relayout|repaint|provisionalSize|whenInWindow|uniformShare" ios/uXueScript/Web/WebStage.swift; then exit 1; fi
           if grep -rn "tabBarMinimizeBehavior" ios/uXueScript | grep -vE "^[^:]+:[0-9]+: *//"; then exit 1; fi
           grep -q "WKWebView(frame: .zero, configuration: configuration)" ios/uXueScript/Web/AccountSession.swift
+          # Build 15: the welcome page enters the workspace only through its button (no swipe-up).
+          if grep -nE "DragGesture|上滑进入" ios/uXueScript/Welcome/WelcomeView.swift; then exit 1; fi
           echo "guards ok"
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)

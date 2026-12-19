@@ -35,6 +35,8 @@ struct WelcomeView: View {
     @State private var clockSpot = ClockSpot()
     /// 「今天」 numbers start from 0 and roll up to today's values on each reveal.
     @State private var countFromZero = true
+    /// Build 15: the page's items have floated in (from a blur, one after another).
+    @State private var entered = false
 
     /// 0 = big clock, 1 = collapsed into the small header.
     private var collapse: CGFloat { min(1, max(0, (offset - 30) / 90)) }
@@ -44,6 +46,13 @@ struct WelcomeView: View {
     private var holding: Bool { introPending || (introRunning && introStage != .gone) }
     private var animations: Bool { app.config.welcome.pageAnimations && !reduceMotion }
     private var revealLive: Bool { active && !holding }
+    private var speed: AnimationSpeed { app.config.welcome.animationSpeed }
+
+    /// One item's float-in (see `WelcomeFloat`).
+    private func float(_ order: Int, clock: Bool = false) -> WelcomeFloat {
+        WelcomeFloat(shown: entered, order: order, animated: app.config.welcome.pageAnimations, reduceMotion: reduceMotion,
+                     speed: speed, blur: clock ? WelcomeEntrance.clockBlur : WelcomeEntrance.itemBlur)
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -61,27 +70,28 @@ struct WelcomeView: View {
 
                     header
                         .opacity(1 - collapse)
-                        .scaleEffect(1 - 0.12 * collapse, anchor: .top)
+                        .scaleEffect(1 - 0.12 * collapse, anchor: .topLeading)
                         .blur(radius: reduceMotion ? 0 : 6 * collapse)
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, 24)
 
+                    // Build 15 (plan C): account chip, then the 「今天」 card right under it.
                     accountRow
-                        .padding(.horizontal, 20)
-                        .padding(.top, 32)
-                        .revealRow(order: 3)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 26)
+                        .modifier(float(3))
 
                     cards
-                        .padding(.top, 16)
-                        .revealRow(order: 4)
+                        .padding(.top, 12)
+                        .modifier(float(4))
 
                     dots
                         .frame(maxWidth: .infinity)
                         .padding(.top, 12)
-                        .revealRow(order: 5)
+                        .modifier(float(5))
 
                     Spacer(minLength: 160)
                 }
-                .padding(.top, 40)
+                .padding(.top, 56)
             }
             .coordinateSpace(name: "welcomeScroll")
             .scrollIndicators(.hidden)
@@ -98,16 +108,20 @@ struct WelcomeView: View {
                 intro
             }
         }
-        .modifier(RevealHost(active: revealLive, enabled: animations, tracksAppearance: false,
-                             speed: app.config.welcome.animationSpeed))
         .onAppear {
             page = app.config.tabs.active
             playIntro()
-            if revealLive { startCountUp() }
+            if revealLive {
+                startCountUp()
+                enter()
+            }
         }
         .onChange(of: layer.introEntries) { _, _ in playIntro() }
         .onChange(of: revealLive) { _, live in
-            if live { startCountUp() }
+            if live {
+                startCountUp()
+                enter()
+            }
         }
         .onChange(of: app.config.tabs.active) { _, id in
             if page != id { withAnimation(.snappy) { page = id } }
@@ -201,6 +215,17 @@ struct WelcomeView: View {
         dissolveIntro(duration: IntroTiming.skip)
     }
 
+    /// Items float in (each with its own delayed animation, `WelcomeFloat`). One run-loop turn
+    /// later so the start state (blurred, transparent) is rendered first. The welcome view is
+    /// mounted fresh on every entry, so this runs once per entry.
+    private func enter() {
+        guard !entered else { return }
+        DispatchQueue.main.async {
+            guard revealLive, !entered else { return }
+            entered = true
+        }
+    }
+
     private func startCountUp() {
         guard animations else {
             countFromZero = false
@@ -217,34 +242,56 @@ struct WelcomeView: View {
 
     // MARK: Header
 
+    /// Build 15 plan C 「更粗」: big heavy rounded clock top-left, 「周X · M月D日」 in bold, the
+    /// greeting on two light lines. Each item floats in from a blur (clock first) and blurs out
+    /// with the layer. The block drifts a few points per minute (burn-in).
     private var header: some View {
         TimelineView(.everyMinute) { context in
-            VStack(spacing: 0) {
-                Text(Self.dateText(context.date))
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .revealRow(order: 0)
-                Text(Self.clockText(context.date))
-                    .font(.system(size: 92, weight: .semibold, design: .rounded))
+            let drift = WelcomeClock.drift(context.date)
+            let greeting = GreetingPicker.twoLines(layer.greetingLine, nickname: app.config.welcome.nickname)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(WelcomeClock.clockText(context.date))
+                    .font(.system(size: 112, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.5)
                     .lineLimit(1)
                     .contentTransition(.numericText())
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: WelcomeClock.clockText(context.date))
+                    .accessibilityLabel(Self.spokenTime(context.date))
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.frame(in: .global).midY
                     } action: { value in
                         clockSpot.midY = value
                     }
-                    .revealRow(order: 1)
-                Text(GreetingPicker.compose(layer.greetingLine, nickname: app.config.welcome.nickname))
-                    .font(.title3.weight(.medium))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 8)
-                    .revealRow(order: 2)
+                    .modifier(float(0, clock: true))
+                Text(WelcomeClock.dateLine(context.date))
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(Color.primary.opacity(0.78))
+                    .padding(.top, 2)
+                    .modifier(float(1))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(greeting.first)
+                    if let second = greeting.second {
+                        Text(second)
+                    }
+                }
+                .font(.system(size: 30, weight: .light))
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 14)
+                .accessibilityElement(children: .combine)
+                .modifier(float(2))
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .offset(x: drift.x, y: drift.y)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1.2), value: drift.x + drift.y * 10)
         }
+    }
+
+    private static func spokenTime(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return "\(c.hour ?? 0)点\(c.minute ?? 0)分"
     }
 
     /// The big clock, collapsed: a small centred rounded time over a progressive blur at the top edge.
@@ -262,23 +309,13 @@ struct WelcomeView: View {
         .allowsHitTesting(false)
     }
 
-    static func dateText(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M月d日 EEEE"
-        return formatter.string(from: date)
-    }
-
-    static func clockText(_ date: Date) -> String {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
-    }
+    static func clockText(_ date: Date) -> String { WelcomeClock.clockText(date) }
 
     // MARK: Accounts
 
     private var shownID: UUID? { page ?? app.config.tabs.active }
 
-    /// The account capsule, centred. With several accounts it is a menu (切换账号).
+    /// The account capsule, left-aligned under the greeting. With several accounts it is a menu (切换账号).
     @ViewBuilder
     private var accountRow: some View {
         if let id = shownID, let session = app.sessions[id] {
@@ -307,7 +344,7 @@ struct WelcomeView: View {
                                 label: app.displayLabel(for: id), menu: false)
                 }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -375,7 +412,7 @@ struct WelcomeView: View {
         .padding(.top, 32)
         .padding(.bottom, 8)
         .background { EdgeBlur(edge: .bottom).ignoresSafeArea(edges: .bottom) }
-        .revealRow(order: 6)
+        .modifier(float(6))
     }
 
     /// 「进去看看 →」 / 「回去看看 →」: enters the workspace on its 进度 tab (that is all it does).
@@ -433,4 +470,66 @@ private struct AccountChip: View {
 /// Where the big clock currently is (see `WelcomeView.intro`).
 final class ClockSpot {
     var midY: CGFloat?
+}
+
+// MARK: Build 15 — float in from a blur / blur out with the layer
+
+/// Set by `WelcomeLayerTransition` while the welcome layer is being inserted or removed, so the
+/// welcome's own items (clock, date, greeting, chip, card, button) blur in / out with the
+/// cross-fade. Only welcome content reads it; nothing outside the welcome is blurred.
+private struct WelcomeLeavingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var welcomeLeaving: Bool {
+        get { self[WelcomeLeavingKey.self] }
+        set { self[WelcomeLeavingKey.self] = newValue }
+    }
+}
+
+/// The welcome layer's insertion / removal (RootView): opacity + a slight scale, and the
+/// `welcomeLeaving` flag for the items' blur. Reduce Motion → opacity only, no blur.
+struct WelcomeLayerTransition: Transition {
+    var motion: Bool
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .environment(\.welcomeLeaving, motion && !phase.isIdentity)
+            .opacity(phase.isIdentity ? 1 : 0)
+            .scaleEffect(phase.isIdentity || !motion ? 1 : 1.04)
+    }
+}
+
+/// One welcome item: before `shown` it is transparent, blurred, slightly smaller and lower; then it
+/// floats in on its own delayed animation (order × step, 「动画速度」). Reduce Motion → fade only;
+/// 「页面入场动画」 off → shown at once. While the layer leaves / enters, it also blurs with the
+/// cross-fade (`welcomeLeaving`, animated by the layer's transaction).
+struct WelcomeFloat: ViewModifier {
+    var shown: Bool
+    var order: Int
+    var animated: Bool
+    var reduceMotion: Bool
+    var speed: AnimationSpeed
+    var blur: Double
+
+    @Environment(\.welcomeLeaving) private var leaving
+
+    func body(content: Content) -> some View {
+        let visible = shown || !animated
+        let motion = animated && !reduceMotion
+        let animation: Animation? = !animated ? nil
+            : reduceMotion
+                ? .easeOut(duration: WelcomeEntrance.fade).delay(WelcomeEntrance.delay(order: order, speed: speed))
+                : .smooth(duration: WelcomeEntrance.duration(speed: speed))
+                    .delay(WelcomeEntrance.delay(order: order, speed: speed))
+        content
+            .scaleEffect(visible || !motion ? 1 : WelcomeEntrance.scale, anchor: .leading)
+            .offset(y: visible || !motion ? 0 : WelcomeEntrance.rise)
+            .blur(radius: visible || !motion ? 0 : blur)
+            .opacity(visible ? 1 : 0)
+            .animation(animation, value: visible)
+            // Layer cross-fade: blur out / in (no own animation: the layer transaction animates it).
+            .blur(radius: leaving && !reduceMotion ? WelcomeEntrance.layerBlur : 0)
+    }
 }

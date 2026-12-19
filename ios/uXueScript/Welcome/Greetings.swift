@@ -154,4 +154,18 @@ struct GreetingPicker {
         let name = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? line : "\(name)，\(line)"
     }
+
+    /// Build 15: the greeting on two lines. With a 称呼: 「称呼，」 then the line; without: the line
+    /// broken after its first 「，」 (「晚上好，」/「刷完早点睡哦 🌙」); a line without a comma stays
+    /// on one line (second = nil). Text is never changed, only where it breaks.
+    static func twoLines(_ line: String, nickname: String) -> (first: String, second: String?) {
+        let name = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return ("\(name)，", line) }
+        if let comma = line.firstIndex(of: "，") {
+            let head = String(line[...comma])
+            let tail = String(line[line.index(after: comma)...]).trimmingCharacters(in: .whitespaces)
+            if !tail.isEmpty { return (head, tail) }
+        }
+        return (line, nil)
+    }
 }

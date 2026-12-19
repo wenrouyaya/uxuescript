@@ -346,3 +346,57 @@ struct LaunchGate: Equatable {
         return true
     }
 }
+
+/// Build 15 welcome text (pure, unit-tested): the big clock, the 「周六 · 12月19日」 line and the
+/// burn-in drift of the clock block.
+enum WelcomeClock {
+    private static let weekdays = ["日", "一", "二", "三", "四", "五", "六"]
+
+    /// 「周X · M月D日」 (short weekday, no leading zeros).
+    static func dateLine(_ date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.weekday, .month, .day], from: date)
+        let w = weekdays[((c.weekday ?? 1) - 1 + 7) % 7]
+        return "周\(w) · \(c.month ?? 1)月\(c.day ?? 1)日"
+    }
+
+    /// 「HH:mm」, 24 h.
+    static func clockText(_ date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+    }
+
+    /// Burn-in drift: the clock block moves a few points each minute along a small loop
+    /// (max ±3 pt), back to the start every 8 minutes.
+    static func drift(_ date: Date, calendar: Calendar = .current) -> (x: Double, y: Double) {
+        let c = calendar.dateComponents([.hour, .minute], from: date)
+        let step = ((c.hour ?? 0) * 60 + (c.minute ?? 0)) % 8
+        let path: [(Double, Double)] = [(0, 0), (2, 1), (3, 3), (1, 3), (-1, 2), (-3, 1), (-2, -1), (-1, -1)]
+        return path[step]
+    }
+
+    static let maxDrift: Double = 3
+}
+
+/// Build 15 welcome entrance: every item (clock first, then the date, greeting, account chip,
+/// 「今天」 card, dots, the button) floats in from a blur — blur → 0, opacity, slight scale and rise —
+/// one after another. Scaled by 「动画速度」; Reduce Motion → fade only; 「页面入场动画」 off → instant.
+enum WelcomeEntrance {
+    /// Start blur of the big clock / of the smaller items (pt).
+    static let clockBlur: Double = 14
+    static let itemBlur: Double = 10
+    static let scale: Double = 0.96
+    static let rise: Double = 12
+    /// Delay between two items, and one item's duration (标准).
+    static let step: TimeInterval = 0.08
+    static let duration: TimeInterval = 0.55
+    /// Reduce Motion fade.
+    static let fade: TimeInterval = 0.25
+    /// Start blur when the layer itself is left / entered (clock blurs out with the cross-fade).
+    static let layerBlur: Double = 12
+
+    static func delay(order: Int, speed: AnimationSpeed) -> TimeInterval {
+        Double(max(0, order)) * step * speed.scale
+    }
+
+    static func duration(speed: AnimationSpeed) -> TimeInterval { duration * speed.scale }
+}

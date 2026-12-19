@@ -365,6 +365,62 @@ do {
     expect(g.bootstrapped && g.stageAttached, "final state")
 }
 
+// MARK: Build 15 — welcome clock / date line / greeting lines / entrance
+
+do {
+    expect(WelcomeClock.dateLine(date(2026, 12, 19, 21, 16), calendar: calendar) == "周六 · 12月19日",
+           "date line 周六 · 12月19日, got \(WelcomeClock.dateLine(date(2026, 12, 19, 21, 16), calendar: calendar))")
+    expect(WelcomeClock.dateLine(date(2027, 1, 3, 8), calendar: calendar) == "周日 · 1月3日", "周日 · 1月3日 (no leading zeros)")
+    expect(WelcomeClock.dateLine(date(2026, 3, 2, 0, 0), calendar: calendar) == "周一 · 3月2日", "周一 · 3月2日 at midnight")
+    expect(WelcomeClock.dateLine(date(2026, 12, 19, 23, 59, 59), calendar: calendar) == "周六 · 12月19日", "still Saturday at 23:59:59")
+    expect(WelcomeClock.clockText(date(2026, 12, 19, 21, 6), calendar: calendar) == "21:06", "clock 21:06")
+    expect(WelcomeClock.clockText(date(2026, 12, 20, 0, 0), calendar: calendar) == "00:00", "clock 00:00")
+    expect(WelcomeClock.clockText(date(2026, 12, 19, 9, 5), calendar: calendar) == "09:05", "clock 09:05 (leading zero)")
+
+    var positions = Set<String>()
+    for minute in 0..<(24 * 60) {
+        let d = WelcomeClock.drift(date(2026, 12, 19, minute / 60, minute % 60), calendar: calendar)
+        expect(abs(d.x) <= WelcomeClock.maxDrift && abs(d.y) <= WelcomeClock.maxDrift, "drift within ±3 pt at minute \(minute)")
+        positions.insert("\(d.x),\(d.y)")
+    }
+    expect(positions.count > 4, "drift actually moves (\(positions.count) positions)")
+    let a = WelcomeClock.drift(date(2026, 12, 19, 21, 16), calendar: calendar)
+    let b = WelcomeClock.drift(date(2026, 12, 19, 21, 17), calendar: calendar)
+    expect(a.x != b.x || a.y != b.y, "drift changes every minute")
+    expect(abs(a.x - b.x) <= 3 && abs(a.y - b.y) <= 3, "drift steps are small")
+
+    // Greeting on two lines: text unchanged, broken after the first 「，」; 称呼 on its own line.
+    let g1 = GreetingPicker.twoLines("晚上好，刷完早点睡哦 🌙", nickname: "")
+    expect(g1.first == "晚上好，" && g1.second == "刷完早点睡哦 🌙", "split after the first comma")
+    let g2 = GreetingPicker.twoLines("夜猫子你好 🌙", nickname: "")
+    expect(g2.first == "夜猫子你好 🌙" && g2.second == nil, "no comma → one line")
+    let g3 = GreetingPicker.twoLines("早上好，记得吃早餐", nickname: "  小明 ")
+    expect(g3.first == "小明，" && g3.second == "早上好，记得吃早餐", "称呼 → 「小明，」 then the whole line")
+    let g4 = GreetingPicker.twoLines("晚上好，", nickname: "")
+    expect(g4.first == "晚上好，" && g4.second == nil, "trailing comma → one line")
+    for slot in GreetingSlot.allCases {
+        for line in slot.lines {
+            let t = GreetingPicker.twoLines(line, nickname: "")
+            expect(t.first + (t.second ?? "") == line, "two lines keep the text verbatim: \(line)")
+            let n = GreetingPicker.twoLines(line, nickname: "阿柔")
+            expect(n.first + (n.second ?? "") == GreetingPicker.compose(line, nickname: "阿柔"), "with 称呼 = compose: \(line)")
+            expect(GreetingPicker.twoLines(line, nickname: "  ").first == t.first, "blank 称呼 → no name")
+        }
+    }
+
+    // Entrance: clock first, then date, greeting, chip, card; scaled by 动画速度.
+    expect(WelcomeEntrance.delay(order: 0, speed: .standard) == 0, "clock floats in first")
+    for order in 0..<6 {
+        expect(WelcomeEntrance.delay(order: order + 1, speed: .standard) > WelcomeEntrance.delay(order: order, speed: .standard),
+               "item \(order + 1) after item \(order)")
+    }
+    expect(WelcomeEntrance.delay(order: 3, speed: .fast) < WelcomeEntrance.delay(order: 3, speed: .standard)
+           && WelcomeEntrance.delay(order: 3, speed: .gentle) > WelcomeEntrance.delay(order: 3, speed: .standard), "speed scales delays")
+    expect(WelcomeEntrance.duration(speed: .gentle) > WelcomeEntrance.duration(speed: .fast), "speed scales durations")
+    expect(WelcomeEntrance.clockBlur >= 12 && WelcomeEntrance.layerBlur >= 10, "clock blurs in noticeably (≈12 pt)")
+    expect(WelcomeEntrance.delay(order: 6, speed: .gentle) + WelcomeEntrance.duration(speed: .gentle) < 1.6, "whole entrance < 1.6 s even 柔和")
+}
+
 if failures == 0 {
     print("Welcome logic tests: \(checks)/\(checks) passed")
 } else {
