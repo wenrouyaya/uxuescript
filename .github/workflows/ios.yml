@@ -40,6 +40,13 @@ jobs:
           grep -q "delaysTouchesBegan = false" ios/uXueScript/Welcome/Keyboard.swift
           grep -q "delaysTouchesEnded = false" ios/uXueScript/Welcome/Keyboard.swift
           grep -q "cancelsTouchesInView = false" ios/uXueScript/Welcome/Keyboard.swift
+          # Build 13 (real cause): no UIKit view / web view may be created before UIApplicationMain.
+          # UXSApp.init and the App's stored properties run in App.main() before it, so they must
+          # not touch AppModel / WebStage / AccountSession / WKWebView.
+          INIT="$(awk '/^    init\(\) \{/{f=1} f{print} f&&/^    \}/{exit}' ios/uXueScript/App/UXSApp.swift)"
+          test -n "$INIT"
+          if printf '%s\n' "$INIT" | grep -v '^ *//' | grep -nE "AppModel|WebStage|AccountSession|WKWebView|KeyboardDismissTap"; then exit 1; fi
+          if grep -nE "@(StateObject|ObservedObject).*AppModel" ios/uXueScript/App/UXSApp.swift; then exit 1; fi
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)
         timeout-minutes: 10

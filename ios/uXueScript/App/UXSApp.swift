@@ -2,13 +2,28 @@ import SwiftUI
 
 @main
 struct UXSApp: App {
-    @StateObject private var app = AppModel.shared
+    /// Not a stored property (build 13): the model — and with it every account's WKWebView — is
+    /// first created when the scene builds its window content, which UIKit does after
+    /// UIApplicationMain has set up the gesture environment. AppModel.shared lives for the whole
+    /// process, so nothing here needs SwiftUI to own or observe it.
+    private var app: AppModel { AppModel.shared }
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         // Decide the first layer before the first frame, so the welcome page starts in its
         // 「欢迎回来」 intro phase instead of flashing its content first.
-        LayerModel.shared.launch(running: AppModel.shared.anyRunning)
+        //
+        // Build 13: must NOT touch AppModel (or anything that creates a UIView) here. App.init runs
+        // inside `App.main()` BEFORE UIApplicationMain, i.e. before UIKit's gesture environment
+        // exists. Builds 9–12 created every account's WKWebView here (via AppModel.shared), so the
+        // web views' built-in gesture recognizers (WKScrollView's) were registered with a nil
+        // gesture environment / delayed-touch dispatcher; with the iOS 26 deployment target
+        // (build 11+) the first touch UIKit delays on the loaded, scrollable page then inserted
+        // nil → NSInvalidArgumentException in -[UIGestureRecognizer _delayTouchesForEvent:inPhase:].
+        // Runs are never restored across launches, so `running` is always false at this point
+        // (AppModel.anyRunning starts false); RootView.onAppear calls launch again (no-op).
+        // AppModel.shared is first created inside the WindowGroup content, once UIKit is up.
+        LayerModel.shared.launch(running: false)
     }
 
     var body: some Scene {

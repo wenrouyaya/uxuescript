@@ -35,6 +35,13 @@ final class AppModel: ObservableObject {
         AppLog.shared.setMinimumLevel(config.logLevel)
         if let warning { logWarn(warning) }
         logInfo("uXueScript iOS \(AppInfo.version) 启动，恢复 \(config.tabs.items.count) 个账号")
+        // Build 13 (课程 tap crash): the web views below must be created after UIApplicationMain
+        // (see UXSApp.init). Diagnostic only, logged in 日志 → 网页.
+        if !Self.uiApplicationExists() {
+            AppLog.shared.log(.warn, "网页视图在 UIApplication 启动前创建（手势环境未就绪，点击可能崩溃）", target: "webview")
+        } else {
+            AppLog.shared.log(.info, "网页视图创建于 UIApplication 启动之后（手势环境就绪）", target: "webview")
+        }
         for tab in config.tabs.items {
             sessions[tab.id] = AccountSession(id: tab.id, app: self)
         }
@@ -55,6 +62,16 @@ final class AppModel: ObservableObject {
         // Live Activity: remembers the model; activities left over from an earlier launch
         // (crash / force quit) are ended now.
         RunActivityController.shared.attach(self)
+    }
+
+    /// Whether UIApplicationMain has created the UIApplication yet (`+[UIApplication
+    /// sharedApplication]` is nil before it; `UIApplication.shared` would trap in Swift).
+    private static func uiApplicationExists() -> Bool {
+        let selector = NSSelectorFromString("sharedApplication")
+        guard let method = class_getClassMethod(UIApplication.self, selector) else { return true }
+        typealias Getter = @convention(c) (AnyClass, Selector) -> Unmanaged<AnyObject>?
+        let getter = unsafeBitCast(method_getImplementation(method), to: Getter.self)
+        return getter(UIApplication.self, selector) != nil
     }
 
     /// Launch preload: every account loads its 学习通 home (what 回主页 does), behind the welcome area.
