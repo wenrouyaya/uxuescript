@@ -96,6 +96,9 @@ jobs:
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$APPEX/Info.plist")" = "com.apple.widgetkit-extension"
           test "$(plutil -extract CFBundleIdentifier raw "$APPEX/Info.plist")" = "top.wenrouyaya.uxs.LiveActivity"
           test "$(plutil -extract CFBundleVersion raw "$APPEX/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")"
+          # iOS 26 only (Liquid Glass APIs are used without availability checks).
+          test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = "26.0"
+          test "$(plutil -extract MinimumOSVersion raw "$APPEX/Info.plist")" = "26.0"
           file "$APPEX/LiveActivity"
           # No URL schemes / deep links (Live Activity taps must not navigate).
           ! plutil -extract CFBundleURLTypes raw "$APP/Info.plist" >/dev/null 2>&1

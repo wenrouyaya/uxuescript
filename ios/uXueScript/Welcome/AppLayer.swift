@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// The two layers of the app: the full-screen welcome area and the workspace (the tabs).
 enum AppLayer: String {
@@ -31,8 +32,13 @@ struct LayerState: Equatable {
         }
     }
 
-    mutating func enterWorkspace() {
+    /// Returns true when the workspace is entered from the welcome area (「进去看看」/「回去看看」):
+    /// that entry always opens the 进度 tab. Anything else keeps the current tab.
+    @discardableResult
+    mutating func enterWorkspace() -> Bool {
+        let fromWelcome = layer == .welcome
         layer = .workspace
+        return fromWelcome
     }
 
     mutating func showWelcome() {
@@ -99,25 +105,31 @@ enum IntroTiming {
     }
 }
 
-/// Where a row sits in its inset-grouped section: decides which corners of the row's own
-/// background are rounded and whether it draws a separator below itself (unit-tested).
-enum CellPosition: Equatable {
-    case single, first, middle, last
-    /// Plain list (日志): no rounded background, a separator under every row.
-    case plain
+/// Entrance of the workspace pages (unit-tested): each section's glass card floats in, then its
+/// rows follow one by one inside it. Cards cascade by section; rows start a little after their card,
+/// 40 ms apart; no element waits longer than `maxDelay`, so the whole entrance stays ≈ 0.7 s
+/// (`maxDelay` + the spring's response).
+enum PageRevealTiming {
+    static let cardStep: TimeInterval = 0.08
+    static let rowLead: TimeInterval = 0.06
+    static let rowStep: TimeInterval = 0.04
+    static let maxDelay: TimeInterval = 0.4
+    /// Spring response of each element.
+    static let response: TimeInterval = 0.32
+    static let cardOffset: CGFloat = 12
+    static let rowOffset: CGFloat = 8
+    static let rowBlur: CGFloat = 3
 
-    static func of(index: Int, count: Int) -> CellPosition {
-        guard count > 1 else { return .single }
-        if index <= 0 { return .first }
-        if index >= count - 1 { return .last }
-        return .middle
+    static func cardDelay(section: Int) -> TimeInterval {
+        min(Double(max(0, section)) * cardStep, maxDelay)
     }
 
-    var roundsTop: Bool { self == .single || self == .first }
-    var roundsBottom: Bool { self == .single || self == .last }
-    /// A hairline under the row (the next row of the same section follows).
-    var hasSeparator: Bool { self == .first || self == .middle || self == .plain }
-    var drawsBackground: Bool { self != .plain }
+    static func rowDelay(section: Int, row: Int) -> TimeInterval {
+        min(Double(max(0, section)) * cardStep + rowLead + Double(max(0, row)) * rowStep, maxDelay)
+    }
+
+    /// Upper bound of the whole entrance (last element starts at `maxDelay`).
+    static var total: TimeInterval { maxDelay + response }
 }
 
 /// Vertical placement of the 「欢迎回来」 intro text (unit-tested): its rest position sits in the

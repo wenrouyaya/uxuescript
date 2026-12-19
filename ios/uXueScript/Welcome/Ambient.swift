@@ -37,9 +37,9 @@ struct TimeTint: Equatable {
     }
 }
 
-/// Slow-drifting blurred colour blobs (MeshGradient on iOS 18+, blurred circles before).
-/// Opaque, so it fully covers what is behind it. Static when `animated` is false, Reduce Motion is
-/// on or the scene is not active; a solid system background with Reduce Transparency.
+/// Slow-drifting blurred colour blobs (MeshGradient). Opaque, so it fully covers what is behind
+/// it. Static when `animated` is false (the workspace pages), Reduce Motion is on or the scene is not
+/// active — then it only follows the hour's tint; a solid system background with Reduce Transparency.
 struct AmbientBackground: View {
     var animated: Bool = false
     @Environment(\.colorScheme) private var scheme
@@ -53,12 +53,14 @@ struct AmbientBackground: View {
         Group {
             if reduceTransparency {
                 Color(.systemGroupedBackground)
+            } else if drifting {
+                TimelineView(.animation(minimumInterval: 1.0 / 15)) { context in
+                    BlobField(time: context.date.timeIntervalSinceReferenceDate, tint: tint(at: context.date))
+                }
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !drifting)) { context in
-                    let date = context.date
-                    let hour = Calendar.current.component(.hour, from: date)
-                    BlobField(time: drifting ? date.timeIntervalSinceReferenceDate : 0,
-                              tint: TimeTint.palette(hour: hour, dark: scheme == .dark))
+                // Static: re-rendered once a minute at most (the tint changes with the hour).
+                TimelineView(.everyMinute) { context in
+                    BlobField(time: 0, tint: tint(at: context.date))
                 }
             }
         }
@@ -66,26 +68,21 @@ struct AmbientBackground: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+
+    private func tint(at date: Date) -> TimeTint {
+        TimeTint.palette(hour: Calendar.current.component(.hour, from: date), dark: scheme == .dark)
+    }
 }
 
 private struct BlobField: View {
     let time: TimeInterval
     let tint: TimeTint
 
-    var body: some View {
-        if #available(iOS 18.0, *) {
-            mesh
-        } else {
-            circles
-        }
-    }
-
     private func wave(_ speed: Double, _ phase: Double) -> Float {
         Float(sin(time * speed + phase))
     }
 
-    @available(iOS 18.0, *)
-    private var mesh: some View {
+    var body: some View {
         let b = tint.blobs
         let topX: Float = 0.5 + 0.12 * wave(0.11, 0)
         let leftY: Float = 0.5 + 0.1 * wave(0.09, 1)
@@ -102,26 +99,9 @@ private struct BlobField: View {
         return MeshGradient(width: 3, height: 3, points: points, colors: colors, smoothsColors: true)
             .overlay(Rectangle().fill(tint.base.opacity(0.25)))
     }
-
-    private var circles: some View {
-        GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            ZStack {
-                tint.base
-                Circle().fill(tint.blobs[0])
-                    .frame(width: w * 0.95).position(x: w * (0.2 + 0.08 * CGFloat(wave(0.08, 0))), y: h * 0.15)
-                Circle().fill(tint.blobs[1])
-                    .frame(width: w * 0.9).position(x: w * (0.85 + 0.06 * CGFloat(wave(0.07, 1))), y: h * (0.45 + 0.05 * CGFloat(wave(0.06, 2))))
-                Circle().fill(tint.blobs[2])
-                    .frame(width: w * 1.0).position(x: w * (0.3 + 0.07 * CGFloat(wave(0.09, 3))), y: h * 0.85)
-            }
-            .blur(radius: 70)
-        }
-    }
 }
 
-/// Frosted glass card: Liquid Glass on iOS 26, else ultra-thin material with a thin highlight
-/// stroke; solid with Reduce Transparency.
+/// Liquid Glass card; solid with Reduce Transparency.
 struct GlassCardStyle: ViewModifier {
     var cornerRadius: CGFloat = 24
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -130,19 +110,13 @@ struct GlassCardStyle: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         if reduceTransparency {
             content.background(shape.fill(Color(.secondarySystemGroupedBackground)))
-        } else if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: shape)
         } else {
-            content
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08)],
-                                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                                            lineWidth: 0.6))
+            content.glassEffect(.regular, in: shape)
         }
     }
 }
 
-/// Glass capsule (account chip, buttons), optionally tinted.
+/// Liquid Glass capsule (account chip, buttons), optionally tinted.
 struct GlassCapsuleStyle: ViewModifier {
     var tint: Color? = nil
     var interactive = false
@@ -151,17 +125,11 @@ struct GlassCapsuleStyle: ViewModifier {
     func body(content: Content) -> some View {
         if reduceTransparency {
             content.background(Capsule().fill(tint?.opacity(0.22) ?? Color(.secondarySystemGroupedBackground)))
-        } else if #available(iOS 26.0, *) {
-            content.glassEffect(glass, in: Capsule())
         } else {
-            content
-                .background(.ultraThinMaterial, in: Capsule())
-                .background(Capsule().fill(tint?.opacity(0.18) ?? .clear))
-                .overlay(Capsule().strokeBorder(.white.opacity(0.3), lineWidth: 0.6))
+            content.glassEffect(glass, in: Capsule())
         }
     }
 
-    @available(iOS 26.0, *)
     private var glass: Glass {
         var glass = Glass.regular
         if let tint { glass = glass.tint(tint.opacity(0.35)) }
@@ -362,33 +330,10 @@ extension View {
     func revealRow(order: Int? = nil) -> some View { modifier(RevealRow(order: order)) }
 }
 
-/// Non-web workspace page (进度 / AI 设置 / 设置 / 日志): native grouped list, keyboard dismissed by
-/// scrolling, rows reveal one by one each time the page is entered (tab switch or back from the
-/// welcome area) unless 「页面入场动画」 is off or Reduce Motion is on.
-private struct WorkspacePage: ViewModifier {
-    @EnvironmentObject private var app: AppModel
-    @ObservedObject private var layer = LayerModel.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .scrollDismissesKeyboard(.interactively)
-            .modifier(RevealHost(active: layer.layer == .workspace,
-                                 enabled: app.config.welcome.pageAnimations && !reduceMotion))
-    }
-}
-
 extension View {
-    func workspacePage() -> some View { modifier(WorkspacePage()) }
-
-    /// iOS 26: the tab bar shrinks while scrolling down; iOS 17–25 unchanged.
-    @ViewBuilder
+    /// The tab bar shrinks while scrolling down.
     func minimizingTabBar() -> some View {
-        if #available(iOS 26.0, *) {
-            self.tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            self
-        }
+        tabBarMinimizeBehavior(.onScrollDown)
     }
 }
 

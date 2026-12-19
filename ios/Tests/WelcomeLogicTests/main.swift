@@ -237,21 +237,9 @@ do {
     expect(IntroTiming.text(nickname: "  小明 ") == "欢迎回来，小明", "intro with name")
 }
 
-// MARK: Build 10 — cell positions, intro placement, blank-page verdict
+// MARK: Build 10 — intro placement, blank-page verdict
 
 do {
-    expect(CellPosition.of(index: 0, count: 1) == .single, "one row → single")
-    expect(CellPosition.of(index: 0, count: 0) == .single, "no rows → single (degenerate)")
-    expect(CellPosition.of(index: 0, count: 2) == .first, "first of two")
-    expect(CellPosition.of(index: 1, count: 2) == .last, "last of two")
-    expect(CellPosition.of(index: 2, count: 5) == .middle, "middle")
-    expect(CellPosition.of(index: 4, count: 5) == .last, "last of five")
-    expect(CellPosition.single.roundsTop && CellPosition.single.roundsBottom && !CellPosition.single.hasSeparator, "single: all corners, no separator")
-    expect(CellPosition.first.roundsTop && !CellPosition.first.roundsBottom && CellPosition.first.hasSeparator, "first: top corners + separator")
-    expect(!CellPosition.middle.roundsTop && !CellPosition.middle.roundsBottom && CellPosition.middle.hasSeparator, "middle: square + separator")
-    expect(!CellPosition.last.roundsTop && CellPosition.last.roundsBottom && !CellPosition.last.hasSeparator, "last: bottom corners, no separator")
-    expect(!CellPosition.plain.drawsBackground && CellPosition.plain.hasSeparator, "plain: separator only")
-
     // Safe area 59…(59+760): band 33–38 %.
     let top = 59.0, height = 760.0
     let low = top + height * 0.33, high = top + height * 0.38
@@ -278,6 +266,39 @@ do {
     expect(PageMetrics(url: "https://i.chaoxing.com/", text: 10, scriptFailed: true).verdict == .emptyDocument, "script failed → empty")
     expect(PageMetrics(url: "https://i.chaoxing.com/", text: 10, lastLoadFailed: true).verdict == .emptyDocument, "failed load → empty")
     expect(PageMetrics(url: "https://passport2.chaoxing.com/login", text: 80, images: 2, uniformShare: 0.99).verdict == .ok, "login page with a little content → ok")
+}
+
+// MARK: Build 11 — workspace entrance timing, 进去看看 opens 进度
+
+do {
+    expect(PageRevealTiming.cardDelay(section: 0) == 0, "first card starts at once")
+    expect(abs(PageRevealTiming.cardDelay(section: 2) - 0.16) < 1e-9, "cards cascade 80 ms apart")
+    expect(PageRevealTiming.rowDelay(section: 0, row: 0) > PageRevealTiming.cardDelay(section: 0), "rows follow their card")
+    expect(abs(PageRevealTiming.rowDelay(section: 0, row: 3) - (0.06 + 0.12)) < 1e-9, "rows 40 ms apart")
+    expect(PageRevealTiming.rowDelay(section: 1, row: 0) > PageRevealTiming.cardDelay(section: 1), "second card's rows follow it")
+    expect(PageRevealTiming.rowDelay(section: 9, row: 99) == PageRevealTiming.maxDelay, "row delay capped")
+    expect(PageRevealTiming.cardDelay(section: 99) == PageRevealTiming.maxDelay, "card delay capped")
+    expect(PageRevealTiming.rowDelay(section: -1, row: -5) == PageRevealTiming.rowLead, "negative indices clamp")
+    expect(PageRevealTiming.total <= 0.75, "whole entrance ≈ 0.7 s")
+    var ordered = true
+    for row in 0..<12 where PageRevealTiming.rowDelay(section: 0, row: row + 1) < PageRevealTiming.rowDelay(section: 0, row: row) {
+        ordered = false
+    }
+    expect(ordered, "rows never start before the row above")
+
+    var l = LayerState()
+    l.launch(running: false)
+    expect(l.enterWorkspace(), "进去看看 from the welcome area → opens 进度")
+    expect(!l.enterWorkspace(), "already in the workspace → keeps the tab")
+    l.showWelcome()
+    expect(l.enterWorkspace(), "house → welcome → 回去看看 → opens 进度 again")
+    let t0 = Date(timeIntervalSince1970: 2_000_000)
+    l.didEnterBackground(at: t0)
+    l.didBecomeActive(at: t0.addingTimeInterval(10), running: false)
+    expect(l.layer == .workspace, "short background: still in the workspace (tab kept)")
+    var r = LayerState()
+    r.launch(running: true)
+    expect(r.layer == .workspace && !r.enterWorkspace(), "launch straight into the workspace (运行中) is not an entry from the welcome area")
 }
 
 if failures == 0 {

@@ -5,7 +5,8 @@ inside `WKWebView`; the Rust backend (quiz font decoding, batching, prompts, mod
 rate-limit pool, task/exam state, course status) is reimplemented in Swift.
 
 - Tabs: 课程 (学习通 web view, account switcher, back/forward/home/reload/zoom), 进度, AI 设置, 设置, 日志.
-- Minimum iOS 17. Built with Xcode 26 / iOS 26 SDK (Liquid Glass tab bar).
+- Minimum iOS 26.0 (app and Live Activity extension). Built with Xcode 26 / iOS 26 SDK; the native
+  UI uses Liquid Glass directly (glass cards, glass buttons, tab bar minimise, scroll edge effects).
 - API keys are stored in the iOS Keychain (file fallback). Each account has its own persistent website data store.
 - Live Activity / Dynamic Island (widget extension `LiveActivity.appex`, bundle id
   `top.wenrouyaya.uxs.LiveActivity`): shows AI answering progress (account, 章节测验/作业/考试,

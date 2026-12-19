@@ -1,18 +1,25 @@
 import SwiftUI
 import UIKit
 
-/// Replaces TheCourseDashboard / TheTaskProgress: per-account progress pushed by send_status.
+/// Replaces TheCourseDashboard / TheTaskProgress: 「今日学习」 (the welcome area's 「今天」 data for
+/// the selected account) on top, then per-account progress pushed by send_status, each in one glass
+/// card on the shared static background.
 struct ProgressTabView: View {
     @EnvironmentObject private var app: AppModel
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(app.accounts) { account in
+            GlassPageStack {
+                if let session = app.activeSession {
+                    GlassSection(nil, order: 0) {
+                        TodayStudyRow(session: session,
+                                      label: app.accounts.count > 1 ? app.displayLabel(for: session.id) : nil)
+                    }
+                }
+                ForEach(Array(app.accounts.enumerated()), id: \.element.id) { index, account in
                     if let session = app.sessions[account.id] {
-                        Section {
+                        GlassSection(order: index + 1) {
                             AccountProgressView(session: session)
-                                .revealCell(.single)
                         } header: {
                             HStack {
                                 Text(account.name)
@@ -22,23 +29,43 @@ struct ProgressTabView: View {
                                         .foregroundStyle(.tint)
                                 }
                             }
-                            .revealHeader()
+                        } footer: {
+                            EmptyView()
                         }
                     }
                 }
-                Section {
+                GlassSection(nil, order: app.accounts.count + 1) {
                     Text("在“课程”页打开学习通课程章节页（studentstudy）后脚本会请求确认开始；作业（dowork）与考试页面会分别弹出答题确认。运行时请保持应用在前台，或在设置中开启后台保活。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .revealCell(.single)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .workspacePage()
+            .workspacePage(.progress)
             .navigationTitle("进度")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
             }
         }
+    }
+}
+
+/// 「今日学习」: the same numbers as the welcome area's 「今天」 card; they roll up from 0 each time
+/// the page's entrance runs (the change happens inside the card's reveal animation).
+private struct TodayStudyRow: View {
+    @ObservedObject var session: AccountSession
+    let label: String?
+    @Environment(\.pageReveal) private var reveal
+
+    var body: some View {
+        // One stack, so the glass section sees a single row.
+        VStack(spacing: 0) {
+            TimelineView(.everyMinute) { context in
+                TodaySummary(session: session, now: context.date, zero: reveal.enabled && !reveal.shown,
+                             title: "今日学习", label: label)
+            }
+        }
+        .padding(.vertical, 12)
     }
 }
 

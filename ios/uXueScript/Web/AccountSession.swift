@@ -208,9 +208,7 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         webView.allowsBackForwardNavigationGestures = false
         webView.backgroundColor = .webStageBackground
         webView.isOpaque = true
-        if #available(iOS 16.4, *) {
-            webView.isInspectable = true
-        }
+        webView.isInspectable = true
     }
 
     /// Order matters: bridge, console forwarding (main frame), then the desktop frame.js in every

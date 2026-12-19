@@ -32,13 +32,13 @@ struct AISettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            GlassPageStack {
                 providerSection
                 modelSection
                 connectionSection
                 globalSection
             }
-            .workspacePage()
+            .workspacePage(.ai)
             .navigationTitle("AI 设置")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
@@ -101,29 +101,26 @@ struct AISettingsView: View {
     // MARK: Sections
 
     private var providerSection: some View {
-        Section {
-            Picker("服务商", selection: Binding(get: { providerID }, set: { id in
+        GlassSection("服务商", footer: "从列表选择用于 AI 答题的服务商。含图片的题目需要所选模型支持视觉输入。", order: 0) {
+            MenuPickerRow("服务商", selection: Binding(get: { providerID }, set: { id in
                 run { try app.switchProvider(id) }
             })) {
                 ForEach(app.sortedProviders) { item in
                     Text(item.provider.isCustom ? "\(item.provider.name)（自定义）" : item.provider.name).tag(item.id)
                 }
             }
-            .revealCell(.first)
             if let provider, provider.isCustom {
-                Picker("协议", selection: Binding(get: { provider.proto }, set: { value in
+                MenuPickerRow("协议", selection: Binding(get: { provider.proto }, set: { value in
                     let id = providerID
                     run { try app.updateCustomProvider(id) { $0.proto = value } }
                 })) {
                     ForEach(LLMProtocol.allCases) { item in Text(item.title).tag(item) }
                 }
-                .revealCell(.middle)
                 Button("重命名服务商") {
                     renameDraft = provider.name
                     showingRename = true
                 }
                 .cellButton()
-                .revealCell(.middle)
                 Button("删除服务商", role: .destructive) {
                     // Remove by id (the dictionary key the API key is stored under), not by name.
                     let id = providerID
@@ -135,7 +132,6 @@ struct AISettingsView: View {
                     }
                 }
                 .cellButton()
-                .revealCell(.middle)
             }
             Button {
                 newProviderName = ""
@@ -144,21 +140,14 @@ struct AISettingsView: View {
                 Label("新建自定义服务商", systemImage: "plus")
             }
             .cellButton()
-            .revealCell(.last)
-        } header: {
-            Text("服务商").revealHeader()
-        } footer: {
-            Text("从列表选择用于 AI 答题的服务商。含图片的题目需要所选模型支持视觉输入。").revealHeader()
         }
     }
 
     private var modelSection: some View {
-        Section {
+        GlassSection("模型", footer: provider?.isCustom == true ? "左滑（或长按）模型可重命名或删除。" : "内置服务商的模型列表随版本更新。", order: 1) {
             if let provider {
-                let rows = ModelRows(models: provider.models.count, custom: provider.isCustom, ollama: providerID == "ollama")
                 if provider.models.isEmpty {
                     Text("暂无模型").foregroundStyle(.secondary)
-                        .revealCell(rows.position(rows.emptyRow))
                 }
                 ForEach(Array(provider.models.enumerated()), id: \.offset) { index, model in
                     Button {
@@ -173,16 +162,7 @@ struct AISettingsView: View {
                         }
                     }
                     .cellButton()
-                    .swipeActions(edge: .trailing) {
-                        if provider.isCustom {
-                            Button("删除", role: .destructive) { deleteModel(index) }
-                            Button("重命名") {
-                                modelDraft = model
-                                editingModel = index
-                            }
-                        }
-                    }
-                    .revealCell(rows.position(rows.modelRow(index)))
+                    .rowSwipeActions(provider.isCustom ? modelActions(index: index, model: model) : [])
                 }
                 if provider.isCustom {
                     Button {
@@ -192,7 +172,6 @@ struct AISettingsView: View {
                         Label("添加模型", systemImage: "plus")
                     }
                     .cellButton()
-                    .revealCell(rows.position(rows.addRow))
                 }
                 if providerID == "ollama" {
                     Button {
@@ -210,18 +189,24 @@ struct AISettingsView: View {
                     }
                     .disabled(fetching)
                     .cellButton()
-                    .revealCell(rows.position(rows.ollamaRow))
                 }
             }
-        } header: {
-            Text("模型").revealHeader()
-        } footer: {
-            Text(provider?.isCustom == true ? "左滑模型可重命名或删除。" : "内置服务商的模型列表随版本更新。").revealHeader()
         }
     }
 
+    /// Swipe actions of a custom model row: 删除 at the trailing edge, then 重命名.
+    private func modelActions(index: Int, model: String) -> [RowSwipeAction] {
+        [
+            RowSwipeAction("删除", role: .destructive) { deleteModel(index) },
+            RowSwipeAction("重命名") {
+                modelDraft = model
+                editingModel = index
+            },
+        ]
+    }
+
     private var connectionSection: some View {
-        Section {
+        GlassSection("接口", footer: "Endpoint 填写完整的请求地址。API Key 需至少 12 个 ASCII 字符，输入后点「测试连接」、离开输入框或切换服务商时自动保存；保存在 iOS 钥匙串（签名不支持钥匙串时改存应用内受保护文件）。清空输入框后点「保存 API Key」即清除。", order: 2) {
             if let provider {
                 let editable = provider.isCustom || providerID == "ollama"
                 TextField("https://api.example.com/v1/chat/completions", text: $endpointDraft)
@@ -233,25 +218,21 @@ struct AISettingsView: View {
                     .disabled(!editable)
                     .foregroundStyle(editable ? Color.primary : Color.secondary)
                     .onSubmit(saveEndpoint)
-                    .revealCell(.first)
                 if editable {
                     Button("保存接口地址", action: saveEndpoint)
                         .cellButton()
-                        .revealCell(.middle)
                 }
                 SecureField("API Key", text: $keyDraft)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .focused($keyFocused)
                     .onSubmit(saveKey)
-                    .revealCell(.middle)
                 HStack {
                     Button("保存 API Key", action: saveKey)
                         .cellButton()
                     Spacer()
                     keyStatus
                 }
-                .revealCell(.middle)
                 Button {
                     // Typing a key and tapping 测试连接 directly must test with that key.
                     guard saveKeyDraft(explicit: false, showAlert: true) else { return }
@@ -273,17 +254,12 @@ struct AISettingsView: View {
                 }
                 .disabled(testing)
                 .cellButton()
-                .revealCell(.last)
             }
-        } header: {
-            Text("接口").revealHeader()
-        } footer: {
-            Text("Endpoint 填写完整的请求地址。API Key 需至少 12 个 ASCII 字符，输入后点「测试连接」、离开输入框或切换服务商时自动保存；保存在 iOS 钥匙串（签名不支持钥匙串时改存应用内受保护文件）。清空输入框后点「保存 API Key」即清除。").revealHeader()
         }
     }
 
     private var globalSection: some View {
-        Section {
+        GlassSection("全局", footer: "并发：同时发送的答题请求上限，默认 10；遇到限流后本次求解降为串行重试。每批题数默认 5，题目较长或含图片时可减小。修改从下一次求解生效。", order: 3) {
             LabeledContent("请求并发数") {
                 TextField("10", text: $concurrencyDraft)
                     .keyboardType(.numberPad)
@@ -291,7 +267,6 @@ struct AISettingsView: View {
                     .multilineTextAlignment(.trailing)
                     .onSubmit(saveGeneral)
             }
-            .revealCell(.first)
             LabeledContent("每批题数") {
                 TextField("5", text: $batchDraft)
                     .keyboardType(.numberPad)
@@ -299,17 +274,11 @@ struct AISettingsView: View {
                     .multilineTextAlignment(.trailing)
                     .onSubmit(saveGeneral)
             }
-            .revealCell(.middle)
             Button("保存") {
                 fieldFocus = nil
                 saveGeneral()
             }
             .cellButton()
-            .revealCell(.last)
-        } header: {
-            Text("全局").revealHeader()
-        } footer: {
-            Text("并发：同时发送的答题请求上限，默认 10；遇到限流后本次求解降为串行重试。每批题数默认 5，题目较长或含图片时可减小。修改从下一次求解生效。").revealHeader()
         }
     }
 
@@ -502,20 +471,4 @@ struct AISettingsView: View {
             }
         }
     }
-}
-
-/// Rows of the 模型 section, in order: 「暂无模型」 (no models), the models, 「添加模型」 (custom),
-/// 「从 Ollama 获取」 (ollama). Gives each row its place for its own cell background.
-private struct ModelRows {
-    let models: Int
-    let custom: Bool
-    let ollama: Bool
-
-    var emptyRow: Int { 0 }
-    func modelRow(_ index: Int) -> Int { (models == 0 ? 1 : 0) + index }
-    var addRow: Int { (models == 0 ? 1 : models) }
-    var ollamaRow: Int { addRow + (custom ? 1 : 0) }
-    var count: Int { ollamaRow + (ollama ? 1 : 0) }
-
-    func position(_ row: Int) -> CellPosition { CellPosition.of(index: row, count: count) }
 }

@@ -12,12 +12,6 @@ struct LogView: View {
         var id: String { rawValue }
     }
 
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
-
     private var visible: [LogEntry] {
         log.entries.reversed().filter { entry in
             (source == .all || entry.target == source.target)
@@ -25,39 +19,49 @@ struct LogView: View {
         }
     }
 
+    /// The page draws at most this many of the newest matching lines (one glass card around a lazy
+    /// stack); 分享 still exports everything the filter matches.
+    private static let pageLimit = 1000
+
     var body: some View {
+        let lines = visible
+        let shownLines = Array(lines.prefix(Self.pageLimit))
         NavigationStack {
-            List(visible) { entry in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(Self.timeFormatter.string(from: entry.date))
-                        Text(entry.level.name).foregroundStyle(color(entry.level))
-                        Text(entry.target)
-                    }
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
-                    Text(entry.message)
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                }
-                .revealCell(.plain)
-            }
-            .listStyle(.plain)
-            .workspacePage()
-            .searchable(text: $filter, prompt: "筛选日志")
-            .navigationTitle("日志")
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    WelcomeButton()
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 16) {
                     Picker("来源", selection: $source) {
                         ForEach(Source.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .fixedSize()
+                    .labelsHidden()
+                    .padding(.horizontal, RowMetrics.sideMargin)
+                    .revealItem(.row, delay: 0)
+
+                    LogCard(entries: shownLines, color: color)
+                        .padding(.horizontal, RowMetrics.sideMargin)
+                        .revealItem(.card, delay: PageRevealTiming.cardStep)
+
+                    if lines.count > shownLines.count {
+                        Text("仅显示最新 \(Self.pageLimit) 条（共 \(lines.count) 条），分享可导出全部。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, RowMetrics.sideMargin + RowMetrics.horizontalPadding)
+                    }
                 }
+                .padding(.top, 8)
+                .padding(.bottom, 32)
+            }
+            .workspacePage(.logs)
+            .searchable(text: $filter, prompt: "筛选日志")
+            .navigationTitle("日志")
+            .toolbar {
+                // Plain toolbar items only: the system draws one glass background per group.
+                ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     ShareLink(item: exportText) { Image(systemName: "square.and.arrow.up") }
+                        .accessibilityLabel("分享日志")
                     Button { log.clear() } label: { Image(systemName: "trash") }
+                        .accessibilityLabel("清空日志")
                 }
             }
         }
@@ -74,6 +78,66 @@ struct LogView: View {
         case .warn: return .orange
         case .info: return .blue
         default: return .secondary
+        }
+    }
+}
+
+/// One Liquid Glass card around a lazy stack of log lines with hairline separators; the first
+/// lines of an entrance follow the card in, lines scrolled in later appear at once.
+private struct LogCard: View {
+    let entries: [LogEntry]
+    let color: (LogLevel) -> Color
+    @Environment(\.displayScale) private var displayScale
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter
+    }()
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: RowMetrics.cornerRadius, style: .continuous)
+        LazyVStack(alignment: .leading, spacing: 0) {
+            if entries.isEmpty {
+                Text("暂无日志")
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, RowMetrics.horizontalPadding)
+                    .frame(maxWidth: .infinity, minHeight: RowMetrics.minHeight, alignment: .leading)
+            }
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                line(entry, last: index == entries.count - 1)
+                    .revealItem(.row, delay: PageRevealTiming.rowDelay(section: 1, row: min(index, 12)))
+            }
+        }
+        .padding(.vertical, 4)
+        .glassEffect(.regular, in: shape)
+    }
+
+    private func line(_ entry: LogEntry, last: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(Self.timeFormatter.string(from: entry.date))
+                Text(entry.level.name).foregroundStyle(color(entry.level))
+                Text(entry.target)
+            }
+            .font(.caption2.monospaced())
+            .foregroundStyle(.secondary)
+            Text(entry.message)
+                .font(.caption.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, RowMetrics.horizontalPadding)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            if !last {
+                Rectangle()
+                    .fill(Color(.separator))
+                    .frame(height: 1 / max(displayScale, 1))
+                    .padding(.leading, RowMetrics.horizontalPadding)
+                    .accessibilityHidden(true)
+            }
         }
     }
 }

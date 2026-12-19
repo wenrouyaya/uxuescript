@@ -70,10 +70,35 @@ struct RootView: View {
             LayerModel.shared.launch(running: app.anyRunning)
             KeyboardDismissTap.shared.install()
             app.webTabMaybeShown(layer: layer.layer)
+            prewarmPages()
         }
         .onChange(of: layer.layer) { _, value in app.webTabMaybeShown(layer: value) }
         .onChange(of: app.selectedTab) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
         .onChange(of: app.config.tabs.active) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
+    }
+}
+
+extension RootView {
+    /// While the welcome area (its 「欢迎回来」 intro) covers the workspace, select each non-web tab
+    /// once without animation so its page is built and laid out before the user first enters it
+    /// (a page built during its own entrance animation glitched the first time in build 10). Ends
+    /// back on the tab that was selected, so the 课程 launch preload and its blank check behave as
+    /// in build 10 (the web views stay parked in the window meanwhile). Stops as soon as the
+    /// welcome area is left; does nothing when the app launched straight into the workspace.
+    fileprivate func prewarmPages() {
+        guard LayerModel.shared.layer == .welcome else { return }
+        let model = app
+        let original = model.selectedTab
+        let tabs: [AppTab] = [.progress, .ai, .settings, .logs].filter { $0 != original } + [original]
+        let start = 0.25, step = 0.08
+        for (index, tab) in tabs.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + start + Double(index) * step) {
+                guard LayerModel.shared.layer == .welcome, model.selectedTab != tab else { return }
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) { model.selectedTab = tab }
+            }
+        }
     }
 }
 

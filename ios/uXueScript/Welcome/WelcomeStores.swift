@@ -27,8 +27,17 @@ final class LayerModel: ObservableObject {
         refreshGreeting()
     }
 
+    /// 「进去看看」/「回去看看」. Coming from the welcome area always opens the 进度 tab, selected
+    /// without animation before the layer cross-fade starts (the page underneath is already there).
     func enterWorkspace() {
-        withAnimation(Motion.layerSpring) { state.enterWorkspace() }
+        var next = state
+        let fromWelcome = next.enterWorkspace()
+        if fromWelcome, AppModel.shared.selectedTab != .progress {
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { AppModel.shared.selectedTab = .progress }
+        }
+        withAnimation(Motion.layerSpring) { state = next }
     }
 
     func showWelcome() {
