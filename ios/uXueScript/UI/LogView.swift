@@ -40,7 +40,7 @@ struct LogView: View {
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
                 }
-                .listRowBackground(GlassRowBackground())
+                .revealRow()
             }
             .listStyle(.plain)
             .workspacePage()

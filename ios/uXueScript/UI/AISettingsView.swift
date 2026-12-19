@@ -33,13 +33,10 @@ struct AISettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Group {
-                    providerSection
-                    modelSection
-                    connectionSection
-                    globalSection
-                }
-                .listRowBackground(GlassRowBackground())
+                providerSection
+                modelSection
+                connectionSection
+                globalSection
             }
             .workspacePage()
             .navigationTitle("AI 设置")
@@ -105,41 +102,44 @@ struct AISettingsView: View {
 
     private var providerSection: some View {
         Section {
-            Picker("服务商", selection: Binding(get: { providerID }, set: { id in
-                run { try app.switchProvider(id) }
-            })) {
-                ForEach(app.sortedProviders) { item in
-                    Text(item.provider.isCustom ? "\(item.provider.name)（自定义）" : item.provider.name).tag(item.id)
-                }
-            }
-            if let provider, provider.isCustom {
-                Picker("协议", selection: Binding(get: { provider.proto }, set: { value in
-                    let id = providerID
-                    run { try app.updateCustomProvider(id) { $0.proto = value } }
+            Group {
+                Picker("服务商", selection: Binding(get: { providerID }, set: { id in
+                    run { try app.switchProvider(id) }
                 })) {
-                    ForEach(LLMProtocol.allCases) { item in Text(item.title).tag(item) }
-                }
-                Button("重命名服务商") {
-                    renameDraft = provider.name
-                    showingRename = true
-                }
-                Button("删除服务商", role: .destructive) {
-                    // Remove by id (the dictionary key the API key is stored under), not by name.
-                    let id = providerID
-                    run {
-                        if let first = app.sortedProviders.first(where: { $0.id != id }) {
-                            try app.switchProvider(first.id)
-                        }
-                        try app.removeProvider(id)
+                    ForEach(app.sortedProviders) { item in
+                        Text(item.provider.isCustom ? "\(item.provider.name)（自定义）" : item.provider.name).tag(item.id)
                     }
                 }
+                if let provider, provider.isCustom {
+                    Picker("协议", selection: Binding(get: { provider.proto }, set: { value in
+                        let id = providerID
+                        run { try app.updateCustomProvider(id) { $0.proto = value } }
+                    })) {
+                        ForEach(LLMProtocol.allCases) { item in Text(item.title).tag(item) }
+                    }
+                    Button("重命名服务商") {
+                        renameDraft = provider.name
+                        showingRename = true
+                    }
+                    Button("删除服务商", role: .destructive) {
+                        // Remove by id (the dictionary key the API key is stored under), not by name.
+                        let id = providerID
+                        run {
+                            if let first = app.sortedProviders.first(where: { $0.id != id }) {
+                                try app.switchProvider(first.id)
+                            }
+                            try app.removeProvider(id)
+                        }
+                    }
+                }
+                Button {
+                    newProviderName = ""
+                    showingNewProvider = true
+                } label: {
+                    Label("新建自定义服务商", systemImage: "plus")
+                }
             }
-            Button {
-                newProviderName = ""
-                showingNewProvider = true
-            } label: {
-                Label("新建自定义服务商", systemImage: "plus")
-            }
+            .revealRow()
         } header: {
             Text("服务商")
         } footer: {
@@ -149,57 +149,60 @@ struct AISettingsView: View {
 
     private var modelSection: some View {
         Section {
-            if let provider {
-                if provider.models.isEmpty {
-                    Text("暂无模型").foregroundStyle(.secondary)
-                }
-                ForEach(Array(provider.models.enumerated()), id: \.offset) { index, model in
-                    Button {
-                        app.switchModel(index)
-                    } label: {
-                        HStack {
-                            Text(model).foregroundStyle(.primary)
-                            Spacer()
-                            if provider.chosenModel == index {
-                                Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+            Group {
+                if let provider {
+                    if provider.models.isEmpty {
+                        Text("暂无模型").foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(provider.models.enumerated()), id: \.offset) { index, model in
+                        Button {
+                            app.switchModel(index)
+                        } label: {
+                            HStack {
+                                Text(model).foregroundStyle(.primary)
+                                Spacer()
+                                if provider.chosenModel == index {
+                                    Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                                }
+                            }
+                        }
+                        .swipeActions(edge: .trailing) {
+                            if provider.isCustom {
+                                Button("删除", role: .destructive) { deleteModel(index) }
+                                Button("重命名") {
+                                    modelDraft = model
+                                    editingModel = index
+                                }
                             }
                         }
                     }
-                    .swipeActions(edge: .trailing) {
-                        if provider.isCustom {
-                            Button("删除", role: .destructive) { deleteModel(index) }
-                            Button("重命名") {
-                                modelDraft = model
-                                editingModel = index
-                            }
+                    if provider.isCustom {
+                        Button {
+                            newModelName = ""
+                            showingNewModel = true
+                        } label: {
+                            Label("添加模型", systemImage: "plus")
                         }
                     }
-                }
-                if provider.isCustom {
-                    Button {
-                        newModelName = ""
-                        showingNewModel = true
-                    } label: {
-                        Label("添加模型", systemImage: "plus")
-                    }
-                }
-                if providerID == "ollama" {
-                    Button {
-                        fetching = true
-                        Task {
-                            do {
-                                try await app.fetchOllamaModels()
-                            } catch {
-                                message = ("获取模型失败", Solver.describe(error))
+                    if providerID == "ollama" {
+                        Button {
+                            fetching = true
+                            Task {
+                                do {
+                                    try await app.fetchOllamaModels()
+                                } catch {
+                                    message = ("获取模型失败", Solver.describe(error))
+                                }
+                                fetching = false
                             }
-                            fetching = false
+                        } label: {
+                            Label(fetching ? "正在获取…" : "从 Ollama 获取模型列表", systemImage: "arrow.down.circle")
                         }
-                    } label: {
-                        Label(fetching ? "正在获取…" : "从 Ollama 获取模型列表", systemImage: "arrow.down.circle")
+                        .disabled(fetching)
                     }
-                    .disabled(fetching)
                 }
             }
+            .revealRow()
         } header: {
             Text("模型")
         } footer: {
@@ -209,51 +212,54 @@ struct AISettingsView: View {
 
     private var connectionSection: some View {
         Section {
-            if let provider {
-                let editable = provider.isCustom || providerID == "ollama"
-                TextField("https://api.example.com/v1/chat/completions", text: $endpointDraft)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .submitLabel(.done)
-                    .focused($fieldFocus, equals: .endpoint)
-                    .disabled(!editable)
-                    .foregroundStyle(editable ? Color.primary : Color.secondary)
-                    .onSubmit(saveEndpoint)
-                if editable {
-                    Button("保存接口地址", action: saveEndpoint)
-                }
-                SecureField("API Key", text: $keyDraft)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($keyFocused)
-                    .onSubmit(saveKey)
-                HStack {
-                    Button("保存 API Key", action: saveKey)
-                    Spacer()
-                    keyStatus
-                }
-                Button {
-                    // Typing a key and tapping 测试连接 directly must test with that key.
-                    guard saveKeyDraft(explicit: false, showAlert: true) else { return }
-                    testing = true
-                    Task {
-                        do {
-                            try await app.testConnection()
-                            message = ("连接成功", "模型已返回有效答案。")
-                        } catch {
-                            message = ("连接失败", Solver.describe(error))
-                        }
-                        testing = false
+            Group {
+                if let provider {
+                    let editable = provider.isCustom || providerID == "ollama"
+                    TextField("https://api.example.com/v1/chat/completions", text: $endpointDraft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .submitLabel(.done)
+                        .focused($fieldFocus, equals: .endpoint)
+                        .disabled(!editable)
+                        .foregroundStyle(editable ? Color.primary : Color.secondary)
+                        .onSubmit(saveEndpoint)
+                    if editable {
+                        Button("保存接口地址", action: saveEndpoint)
                     }
-                } label: {
+                    SecureField("API Key", text: $keyDraft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($keyFocused)
+                        .onSubmit(saveKey)
                     HStack {
-                        Text(testing ? "测试中…" : "测试连接")
-                        if testing { Spacer(); ProgressView() }
+                        Button("保存 API Key", action: saveKey)
+                        Spacer()
+                        keyStatus
                     }
+                    Button {
+                        // Typing a key and tapping 测试连接 directly must test with that key.
+                        guard saveKeyDraft(explicit: false, showAlert: true) else { return }
+                        testing = true
+                        Task {
+                            do {
+                                try await app.testConnection()
+                                message = ("连接成功", "模型已返回有效答案。")
+                            } catch {
+                                message = ("连接失败", Solver.describe(error))
+                            }
+                            testing = false
+                        }
+                    } label: {
+                        HStack {
+                            Text(testing ? "测试中…" : "测试连接")
+                            if testing { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(testing)
                 }
-                .disabled(testing)
             }
+            .revealRow()
         } header: {
             Text("接口")
         } footer: {
@@ -263,24 +269,27 @@ struct AISettingsView: View {
 
     private var globalSection: some View {
         Section {
-            LabeledContent("请求并发数") {
-                TextField("10", text: $concurrencyDraft)
-                    .keyboardType(.numberPad)
-                    .focused($fieldFocus, equals: .concurrency)
-                    .multilineTextAlignment(.trailing)
-                    .onSubmit(saveGeneral)
+            Group {
+                LabeledContent("请求并发数") {
+                    TextField("10", text: $concurrencyDraft)
+                        .keyboardType(.numberPad)
+                        .focused($fieldFocus, equals: .concurrency)
+                        .multilineTextAlignment(.trailing)
+                        .onSubmit(saveGeneral)
+                }
+                LabeledContent("每批题数") {
+                    TextField("5", text: $batchDraft)
+                        .keyboardType(.numberPad)
+                        .focused($fieldFocus, equals: .batch)
+                        .multilineTextAlignment(.trailing)
+                        .onSubmit(saveGeneral)
+                }
+                Button("保存") {
+                    fieldFocus = nil
+                    saveGeneral()
+                }
             }
-            LabeledContent("每批题数") {
-                TextField("5", text: $batchDraft)
-                    .keyboardType(.numberPad)
-                    .focused($fieldFocus, equals: .batch)
-                    .multilineTextAlignment(.trailing)
-                    .onSubmit(saveGeneral)
-            }
-            Button("保存") {
-                fieldFocus = nil
-                saveGeneral()
-            }
+            .revealRow()
         } header: {
             Text("全局")
         } footer: {

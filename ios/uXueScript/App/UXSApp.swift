@@ -5,6 +5,12 @@ struct UXSApp: App {
     @StateObject private var app = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        // Decide the first layer before the first frame, so the welcome page starts in its
+        // 「欢迎回来」 intro phase instead of flashing its content first.
+        LayerModel.shared.launch(running: AppModel.shared.anyRunning)
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -39,25 +45,22 @@ struct RootView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var layer = LayerModel.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Blur of the workspace while it comes in (only during the transition; no filter is left on
-    /// the workspace afterwards or while it sits behind the welcome area).
-    @State private var workspaceBlur: CGFloat = 0
 
     var body: some View {
         let welcome = layer.layer == .welcome
-        // The 课程 (web) tab gets no effects at all, not even during the transition.
+        // The 课程 (web) tab gets no effects at all, not even during the transition. Only cheap
+        // opacity / scale here: no blur on whole pages (build 8's animated page blur made every
+        // switch render the full page offscreen).
         let effects = !reduceMotion && app.selectedTab != .course
         ZStack {
             WorkspaceView()
                 .scaleEffect(welcome && effects ? 0.96 : 1)
-                .blur(radius: effects ? workspaceBlur : 0)
                 .allowsHitTesting(!welcome)
                 .accessibilityHidden(welcome)
 
             WelcomeView(active: welcome)
                 .opacity(welcome ? 1 : 0)
-                .scaleEffect(welcome || reduceMotion ? 1 : 1.06)
-                .blur(radius: welcome || reduceMotion ? 0 : 20)
+                .scaleEffect(welcome || reduceMotion ? 1 : 1.04)
                 .allowsHitTesting(welcome)
                 .accessibilityHidden(!welcome)
         }
@@ -66,17 +69,7 @@ struct RootView: View {
             KeyboardDismissTap.shared.install()
             app.webTabMaybeShown(layer: layer.layer)
         }
-        .onChange(of: layer.layer) { _, value in
-            if value == .workspace && !reduceMotion && app.selectedTab != .course {
-                var instant = Transaction()
-                instant.disablesAnimations = true
-                withTransaction(instant) { workspaceBlur = 14 }
-                DispatchQueue.main.async {
-                    withAnimation(.easeOut(duration: 0.45)) { workspaceBlur = 0 }
-                }
-            }
-            app.webTabMaybeShown(layer: value)
-        }
+        .onChange(of: layer.layer) { _, value in app.webTabMaybeShown(layer: value) }
         .onChange(of: app.selectedTab) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
         .onChange(of: app.config.tabs.active) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
     }

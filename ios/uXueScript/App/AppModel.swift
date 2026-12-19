@@ -48,6 +48,7 @@ final class AppModel: ObservableObject {
             for id in initial {
                 guard let session = self.sessions[id] else { continue }
                 AppLog.shared.log(.info, "[\(session.accountName)] 首次加载主页（网页视图已在窗口中，\(Int(size.width))×\(Int(size.height))）", target: "webview")
+                session.onNextFinish = { [weak self] in self?.earlyAutoHome(id) }
                 session.load(self.homeURL)
             }
         }
@@ -183,6 +184,21 @@ final class AppModel: ObservableObject {
         }
         let size = session.webView.bounds.size
         AppLog.shared.log(.info, "[\(session.accountName)] 首次显示课程页，自动回主页一次（本次启动不再重复；网页视图 \(Int(size.width))×\(Int(size.height))\(session.webView.window == nil ? "，不在窗口中" : "")）", target: "webview")
+        session.goHome(homeURL)
+    }
+
+    /// Build 9: the one-time 回主页 runs as soon as the launch load has finished while the welcome
+    /// area still covers the workspace, so its blank (white) reload is never seen when the user
+    /// first opens 课程 (build 8 ran it on that first view, which showed as a white flash). The web
+    /// view is already in the window at full size here. If the user is already in the workspace,
+    /// the first-view rule above does it instead. Still exactly once per account per launch.
+    private func earlyAutoHome(_ id: UUID) {
+        guard LayerModel.shared.layer == .welcome, !autoHomeDone.contains(id),
+              let session = sessions[id] else { return }
+        if session.liveSnapshot.running || session.prompt?.isOpen == true { return }
+        autoHomeDone.insert(id)
+        let size = session.webView.bounds.size
+        AppLog.shared.log(.info, "[\(session.accountName)] 首次加载完成，欢迎区在前时自动回主页一次（本次启动不再重复；网页视图 \(Int(size.width))×\(Int(size.height))\(session.webView.window == nil ? "，不在窗口中" : "")）", target: "webview")
         session.goHome(homeURL)
     }
 

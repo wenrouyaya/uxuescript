@@ -4,7 +4,6 @@ import UIKit
 /// Shared motion values (Reduce Motion is checked at each use).
 enum Motion {
     static let layerSpring = Animation.spring(response: 0.55, dampingFraction: 0.86)
-    static let entranceSpring = Animation.spring(response: 0.6, dampingFraction: 0.8)
 }
 
 /// Low-saturation colours of the ambient background by time of day: morning warm, afternoon light
@@ -204,50 +203,183 @@ struct EdgeBlur: View {
     }
 }
 
-/// Lively entrance: content springs and blurs in each time the page appears (fade only with
-/// Reduce Motion).
-struct EntranceEffect: ViewModifier {
-    @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+// MARK: Staggered row reveal
 
-    func body(content: Content) -> some View {
-        let still = shown || reduceMotion
-        content
-            .opacity(shown ? 1 : 0)
-            .blur(radius: still ? 0 : 10)
-            .offset(y: still ? 0 : 18)
-            .scaleEffect(still ? 1 : 0.985)
-            .onAppear {
-                withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Motion.entranceSpring) { shown = true }
-            }
-            .onDisappear { shown = false }
+/// One page's reveal run: when it started and how many rows already took their turn.
+/// A plain reference (not observable): rows read it when they appear, it never re-renders.
+final class RevealPage {
+    private(set) var startedAt: Date?
+    private var next = 0
+
+    func begin() {
+        startedAt = Date()
+        next = 0
+    }
+
+    /// Rows laid out right after the page was entered stagger; rows scrolled in later show at once.
+    var staggering: Bool {
+        guard let startedAt else { return true }
+        return RevealTiming.staggers(elapsed: Date().timeIntervalSince(startedAt))
+    }
+
+    func take() -> Int {
+        defer { next += 1 }
+        return next
     }
 }
 
-/// Row background of the glass workspace lists.
-struct GlassRowBackground: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+struct RevealContext {
+    var page: RevealPage?
+    /// Bumped each time the page is left, so every row reveals again on the next entry.
+    var epoch = 0
+    /// Waiting for the page to be entered: rows of this epoch render in their start state.
+    var armed = true
+    /// 「页面入场动画」 on and Reduce Motion off.
+    var enabled = false
+}
 
-    var body: some View {
-        if reduceTransparency {
-            Color(.secondarySystemGroupedBackground)
+private struct RevealContextKey: EnvironmentKey {
+    static let defaultValue = RevealContext()
+}
+
+extension EnvironmentValues {
+    var reveal: RevealContext {
+        get { self[RevealContextKey.self] }
+        set { self[RevealContextKey.self] = newValue }
+    }
+}
+
+/// Owns a page's reveal: armed while the page is away, started when it is entered (`active`
+/// becomes true while on screen). Rows below use opacity / offset / a small per-row blur only;
+/// nothing is applied to the page itself, and the view hierarchy is never rebuilt.
+struct RevealHost: ViewModifier {
+    /// Page is in front (e.g. its layer is shown and, for the welcome, its intro is done).
+    var active: Bool
+    var enabled: Bool
+    /// The page also counts its own onAppear / onDisappear (tabs); the welcome page is always mounted.
+    var tracksAppearance = true
+
+    @State private var page = RevealPage()
+    @State private var epoch = 0
+    @State private var armed = true
+    @State private var appeared = false
+    @State private var pendingStop: DispatchWorkItem?
+
+    private var live: Bool { active && (appeared || !tracksAppearance) }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.reveal, RevealContext(page: page, epoch: epoch, armed: armed, enabled: enabled))
+            .onAppear {
+                appeared = true
+                if live { start() }
+            }
+            .onDisappear {
+                appeared = false
+                stop(after: 0)
+            }
+            .onChange(of: active) { _, _ in
+                if live { start() } else { stop(after: 0.6) }
+            }
+    }
+
+    private func start() {
+        pendingStop?.cancel()
+        pendingStop = nil
+        guard armed else { return }
+        page.begin()
+        armed = false
+    }
+
+    /// Leaving: re-arm without animation. A layer change waits for its cross-fade to finish so the
+    /// rows do not vanish while the page is still fading out.
+    private func stop(after delay: TimeInterval) {
+        pendingStop?.cancel()
+        pendingStop = nil
+        let rearm = {
+            guard !armed else { return }
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) {
+                epoch += 1
+                armed = true
+            }
+        }
+        if delay <= 0 {
+            rearm()
         } else {
-            Rectangle().fill(.regularMaterial)
+            let item = DispatchWorkItem { if !live { rearm() } }
+            pendingStop = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        }
+    }
+}
+
+/// One row / card / item: floats up 10 pt, sharpens from an 8 pt blur and fades in, one after
+/// another (40 ms apart, at most 0.6 s). The blur is per row only, never on a whole page.
+struct RevealRow: ViewModifier {
+    /// Fixed position in the sequence (welcome items); nil = order of appearance (list rows).
+    var order: Int?
+    @Environment(\.reveal) private var context
+    @State private var revealedEpoch = -1
+
+    private var isHidden: Bool {
+        guard context.enabled, let page = context.page, revealedEpoch != context.epoch else { return false }
+        return context.armed || page.staggering
+    }
+
+    func body(content: Content) -> some View {
+        let hidden = isHidden
+        content
+            .opacity(hidden ? 0 : 1)
+            .offset(y: hidden ? RevealTiming.offset : 0)
+            .blur(radius: hidden ? RevealTiming.blur : 0)
+            .onAppear(perform: reveal)
+            .onChange(of: context.armed) { _, armed in
+                if !armed { reveal() }
+            }
+    }
+
+    private func reveal() {
+        guard let page = context.page, !context.armed, revealedEpoch != context.epoch else { return }
+        let epoch = context.epoch
+        guard context.enabled, page.staggering else {
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { revealedEpoch = epoch }
+            return
+        }
+        let index = order ?? page.take()
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.86).delay(RevealTiming.delay(index: index))) {
+            revealedEpoch = epoch
         }
     }
 }
 
 extension View {
-    /// Non-web workspace page (进度 / AI 设置 / 设置 / 日志): ambient background behind a list whose
-    /// own background is hidden, glass rows, keyboard dismissed by scrolling, spring entrance.
-    /// The system bars give the scroll-edge blur (soft scroll edge effect on iOS 26).
-    func workspacePage() -> some View {
-        self
-            .scrollContentBackground(.hidden)
+    /// Staggered entrance of one row (see `RevealRow`). Applied to a `Group` of rows it applies to
+    /// each row separately.
+    func revealRow(order: Int? = nil) -> some View { modifier(RevealRow(order: order)) }
+}
+
+/// Non-web workspace page (进度 / AI 设置 / 设置 / 日志): native grouped list, keyboard dismissed by
+/// scrolling, rows reveal one by one each time the page is entered (tab switch or back from the
+/// welcome area) unless 「页面入场动画」 is off or Reduce Motion is on.
+private struct WorkspacePage: ViewModifier {
+    @EnvironmentObject private var app: AppModel
+    @ObservedObject private var layer = LayerModel.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
             .scrollDismissesKeyboard(.interactively)
-            .background { AmbientBackground(animated: false) }
-            .modifier(EntranceEffect())
+            .modifier(RevealHost(active: layer.layer == .workspace,
+                                 enabled: app.config.welcome.pageAnimations && !reduceMotion))
     }
+}
+
+extension View {
+    func workspacePage() -> some View { modifier(WorkspacePage()) }
 
     /// iOS 26: the tab bar shrinks while scrolling down; iOS 17–25 unchanged.
     @ViewBuilder

@@ -14,6 +14,9 @@ final class LayerModel: ObservableObject {
     private var launched = false
 
     var layer: AppLayer { state.layer }
+    /// App entries to the welcome area (cold launch / back after the background rule); each one
+    /// plays the welcome page's 「欢迎回来」 intro phase once.
+    var introEntries: Int { state.introEntries }
 
     private init() {}
 

@@ -160,6 +160,8 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     @Published var currentURL: URL?
     @Published var isLoading = false
     @Published var pageTitle = ""
+    /// Runs once after the next finished navigation (the launch load → early auto 回主页).
+    var onNextFinish: (() -> Void)?
 
     var task = TaskSession()
     var metadata: [String: CourseMetadata] = [:]
@@ -787,10 +789,15 @@ extension AccountSession: WKNavigationDelegate {
         pageFinished(webView.url)
         // The new document normally asked for it with `hello`; send it again in case it did not.
         pushPageKeepAlive()
+        if let action = onNextFinish {
+            onNextFinish = nil
+            action()
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         isLoading = false
+        onNextFinish = nil
         logWarn("账号 [\(id)] 页面加载失败：\(error.localizedDescription)")
     }
 
@@ -798,6 +805,7 @@ extension AccountSession: WKNavigationDelegate {
         isLoading = false
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
+        onNextFinish = nil
         logWarn("账号 [\(id)] 页面加载失败：\(error.localizedDescription)")
     }
 

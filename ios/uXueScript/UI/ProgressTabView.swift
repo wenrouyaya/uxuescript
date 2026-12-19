@@ -12,13 +12,14 @@ struct ProgressTabView: View {
                     if let session = app.sessions[account.id] {
                         Section {
                             AccountProgressView(session: session)
-                                .listRowBackground(GlassRowBackground())
+                                .revealRow()
                         } header: {
                             HStack {
                                 Text(account.name)
                                 if app.isActive(account.id) {
-                                    Text("当前").font(.caption2).padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+                                    Label("当前", systemImage: "checkmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.tint)
                                 }
                             }
                         }
@@ -28,7 +29,7 @@ struct ProgressTabView: View {
                     Text("在“课程”页打开学习通课程章节页（studentstudy）后脚本会请求确认开始；作业（dowork）与考试页面会分别弹出答题确认。运行时请保持应用在前台，或在设置中开启后台保活。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .listRowBackground(GlassRowBackground())
+                        .revealRow()
                 }
             }
             .workspacePage()
@@ -65,8 +66,8 @@ private struct AccountProgressView: View {
                     }
                 }
                 .frame(width: 72, height: 54)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(.tertiarySystemFill)))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(.tertiarySystemFill)))
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(progress.metadata?.title ?? (session.pageTitle.isEmpty ? "未在课程中" : session.pageTitle))

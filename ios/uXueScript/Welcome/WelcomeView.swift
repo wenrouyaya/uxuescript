@@ -1,10 +1,15 @@
 import SwiftUI
 
-/// 欢迎区: date, live clock, greeting, account chip + switcher, a swipeable 「今天」 card per account
-/// and the button into the workspace. Shows only the app's own labels (「账号 N」 or the user's
-/// 备注), never the 学习通 name or phone number.
+/// 欢迎区, laid out like the Lock Screen: small date above a large rounded clock, the greeting
+/// beneath, then the account capsule, a 「今天」 summary card per account (swipeable) and the button
+/// into the workspace. Shows only the app's own labels (「账号 N」 or the user's 备注), never the
+/// 学习通 name or phone number.
+///
+/// App entries (cold launch, back after the background rule) open with a short 「欢迎回来」 intro
+/// phase of this same page: the text sharpens in, holds, then dissolves while the page's items float
+/// in one by one. It is not a layer or a screen of its own; the workspace underneath keeps loading.
 struct WelcomeView: View {
-    /// The welcome layer is in front (drives the background drift).
+    /// The welcome layer is in front (drives the background drift and the reveal).
     var active: Bool
 
     @EnvironmentObject private var app: AppModel
@@ -13,15 +18,30 @@ struct WelcomeView: View {
     @State private var page: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    // Intro phase (「欢迎回来」).
+    private enum IntroStage { case start, shown, gone }
+    @State private var playedIntro = 0
+    @State private var introRunning = false
+    @State private var introStage: IntroStage = .start
+    @State private var introGeneration = 0
+    /// 「今天」 numbers start from 0 and roll up to today's values on each reveal.
+    @State private var countFromZero = true
+
     /// 0 = big clock, 1 = collapsed into the small header.
     private var collapse: CGFloat { min(1, max(0, (offset - 30) / 90)) }
+
+    private var introPending: Bool { layer.introEntries > playedIntro }
+    /// The page's content waits while 「欢迎回来」 is on screen.
+    private var holding: Bool { introPending || (introRunning && introStage != .gone) }
+    private var animations: Bool { app.config.welcome.pageAnimations && !reduceMotion }
+    private var revealLive: Bool { active && !holding }
 
     var body: some View {
         ZStack(alignment: .top) {
             AmbientBackground(animated: active)
 
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(spacing: 0) {
                     GeometryReader { geo in
                         let y = geo.frame(in: .named("welcomeScroll")).minY
                         Color.clear
@@ -32,32 +52,53 @@ struct WelcomeView: View {
 
                     header
                         .opacity(1 - collapse)
-                        .scaleEffect(1 - 0.12 * collapse, anchor: .topLeading)
+                        .scaleEffect(1 - 0.12 * collapse, anchor: .top)
                         .blur(radius: reduceMotion ? 0 : 6 * collapse)
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, 20)
 
                     accountRow
-                        .padding(.horizontal, 24)
-                        .padding(.top, 28)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 32)
+                        .revealRow(order: 3)
 
                     cards
-                        .padding(.top, 14)
+                        .padding(.top, 16)
+                        .revealRow(order: 4)
 
                     dots
                         .frame(maxWidth: .infinity)
                         .padding(.top, 12)
+                        .revealRow(order: 5)
 
                     Spacer(minLength: 160)
                 }
-                .padding(.top, 36)
+                .padding(.top, 40)
             }
             .coordinateSpace(name: "welcomeScroll")
             .scrollIndicators(.hidden)
+            .opacity(holding ? 0 : 1)
 
             compactHeader
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
-        .onAppear { page = app.config.tabs.active }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            bottomBar
+                .opacity(holding ? 0 : 1)
+        }
+        .overlay {
+            if introPending || introRunning {
+                intro
+            }
+        }
+        .modifier(RevealHost(active: revealLive, enabled: animations, tracksAppearance: false))
+        .onAppear {
+            page = app.config.tabs.active
+            playIntro()
+            if revealLive { startCountUp() }
+        }
+        .onChange(of: layer.introEntries) { _, _ in playIntro() }
+        .onChange(of: revealLive) { _, live in
+            if live { startCountUp() }
+        }
         .onChange(of: app.config.tabs.active) { _, id in
             if page != id { withAnimation(.snappy) { page = id } }
         }
@@ -67,36 +108,117 @@ struct WelcomeView: View {
         }
     }
 
+    // MARK: Intro (欢迎回来)
+
+    private var intro: some View {
+        let still = reduceMotion
+        return Text(IntroTiming.text(nickname: app.config.welcome.nickname))
+            .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 32)
+            .opacity(introStage == .shown ? 1 : 0)
+            .scaleEffect(still ? 1 : (introStage == .start ? 0.92 : introStage == .gone ? 1.06 : 1))
+            // Animated blur on this small text only (never on a page).
+            .blur(radius: still ? 0 : (introStage == .start ? 14 : introStage == .gone ? 10 : 0))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: skipIntro)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("轻点跳过")
+    }
+
+    private func playIntro() {
+        guard introPending else { return }
+        introGeneration += 1
+        let generation = introGeneration
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) {
+            playedIntro = layer.introEntries
+            introRunning = true
+            introStage = .start
+        }
+        let reduced = reduceMotion
+        DispatchQueue.main.async {
+            guard generation == introGeneration else { return }
+            withAnimation(reduced ? .easeOut(duration: IntroTiming.fade) : .easeOut(duration: IntroTiming.sharpen)) {
+                introStage = .shown
+            }
+        }
+        let shownFor = reduced ? IntroTiming.fade + IntroTiming.reducedHold : IntroTiming.sharpen + IntroTiming.hold
+        DispatchQueue.main.asyncAfter(deadline: .now() + shownFor) {
+            guard generation == introGeneration else { return }
+            dissolveIntro(duration: reduced ? IntroTiming.fade : IntroTiming.dissolve)
+        }
+    }
+
+    /// The text blurs / fades out while the page's content comes in (the reveal starts now).
+    private func dissolveIntro(duration: TimeInterval) {
+        let generation = introGeneration
+        withAnimation(.easeIn(duration: duration)) { introStage = .gone }
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+            guard generation == introGeneration else { return }
+            introRunning = false
+        }
+    }
+
+    private func skipIntro() {
+        guard introRunning, introStage != .gone else { return }
+        introGeneration += 1
+        dissolveIntro(duration: IntroTiming.skip)
+    }
+
+    private func startCountUp() {
+        guard animations else {
+            countFromZero = false
+            return
+        }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { countFromZero = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            guard revealLive else { return }
+            withAnimation(.smooth(duration: 0.6)) { countFromZero = false }
+        }
+    }
+
     // MARK: Header
 
     private var header: some View {
         TimelineView(.everyMinute) { context in
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(spacing: 0) {
                 Text(Self.dateText(context.date))
-                    .font(.title3)
+                    .font(.title3.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .revealRow(order: 0)
                 Text(Self.clockText(context.date))
-                    .font(.system(size: 88, weight: .semibold))
+                    .font(.system(size: 92, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
                     .contentTransition(.numericText())
+                    .revealRow(order: 1)
                 Text(GreetingPicker.compose(layer.greetingLine, nickname: app.config.welcome.nickname))
-                    .font(.title2.weight(.medium))
+                    .font(.title3.weight(.medium))
+                    .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
+                    .padding(.top, 8)
+                    .revealRow(order: 2)
             }
+            .frame(maxWidth: .infinity)
         }
     }
 
-    /// The big clock, collapsed: a small centred time over a progressive blur at the top edge.
+    /// The big clock, collapsed: a small centred rounded time over a progressive blur at the top edge.
     private var compactHeader: some View {
         TimelineView(.everyMinute) { context in
             Text(Self.clockText(context.date))
-                .font(.headline)
+                .font(.system(.headline, design: .rounded))
                 .monospacedDigit()
-                .padding(.top, 6)
-                .padding(.bottom, 22)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
                 .frame(maxWidth: .infinity)
                 .background { EdgeBlur(edge: .top).ignoresSafeArea(edges: .top) }
         }
@@ -120,44 +242,49 @@ struct WelcomeView: View {
 
     private var shownID: UUID? { page ?? app.config.tabs.active }
 
+    /// The account capsule, centred. With several accounts it is a menu (切换账号).
+    @ViewBuilder
     private var accountRow: some View {
-        HStack {
-            if let id = shownID, let session = app.sessions[id] {
-                AccountChip(session: session, number: app.accountNumber(id), label: app.displayLabel(for: id))
-            }
-            Spacer(minLength: 8)
-            Menu {
-                ForEach(app.accounts) { account in
-                    Button {
-                        app.select(account.id)
-                    } label: {
-                        if app.isActive(account.id) {
-                            Label(app.displayLabel(for: account.id), systemImage: "checkmark")
-                        } else {
-                            Text(app.displayLabel(for: account.id))
+        if let id = shownID, let session = app.sessions[id] {
+            Group {
+                if app.accounts.count > 1 {
+                    Menu {
+                        ForEach(app.accounts) { account in
+                            Button {
+                                app.select(account.id)
+                            } label: {
+                                if app.isActive(account.id) {
+                                    Label(app.displayLabel(for: account.id), systemImage: "checkmark")
+                                } else {
+                                    Text(app.displayLabel(for: account.id))
+                                }
+                            }
                         }
+                    } label: {
+                        AccountChip(session: session, number: app.accountNumber(id),
+                                    label: app.displayLabel(for: id), menu: true)
                     }
+                    .tint(.primary)
+                    .accessibilityHint("切换账号")
+                } else {
+                    AccountChip(session: session, number: app.accountNumber(id),
+                                label: app.displayLabel(for: id), menu: false)
                 }
-            } label: {
-                HStack(spacing: 4) {
-                    Text("切换账号")
-                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
-                }
-                .font(.subheadline.weight(.medium))
             }
-            .disabled(app.accounts.count < 2)
+            .frame(maxWidth: .infinity)
         }
     }
 
     private var cards: some View {
         let blurSides = !reduceMotion
+        let zero = countFromZero && animations
         return TimelineView(.everyMinute) { context in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 12) {
                     ForEach(app.accounts) { account in
                         Group {
                             if let session = app.sessions[account.id] {
-                                TodayCard(session: session, now: context.date)
+                                TodayCard(session: session, now: context.date, zero: zero)
                             } else {
                                 Color.clear.frame(height: 1)
                             }
@@ -165,7 +292,7 @@ struct WelcomeView: View {
                         .containerRelativeFrame(.horizontal)
                         .scrollTransition(.interactive, axis: .horizontal) { content, phase in
                             content
-                                .scaleEffect(phase.isIdentity ? 1 : 0.9)
+                                .scaleEffect(phase.isIdentity ? 1 : 0.92)
                                 .blur(radius: phase.isIdentity || !blurSides ? 0 : 4)
                                 .opacity(phase.isIdentity ? 1 : 0.7)
                         }
@@ -183,12 +310,12 @@ struct WelcomeView: View {
     }
 
     private var dots: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             if app.accounts.count > 1 {
                 ForEach(app.accounts) { account in
                     Capsule()
-                        .fill(Color.primary.opacity(account.id == shownID ? 0.55 : 0.2))
-                        .frame(width: account.id == shownID ? 18 : 7, height: 7)
+                        .fill(Color.primary.opacity(account.id == shownID ? 0.5 : 0.18))
+                        .frame(width: account.id == shownID ? 16 : 8, height: 8)
                 }
             }
         }
@@ -199,36 +326,48 @@ struct WelcomeView: View {
     // MARK: Bottom
 
     private var bottomBar: some View {
-        VStack(spacing: 10) {
-            Button {
-                layer.enterWorkspace()
-            } label: {
-                Text(app.anyRunning ? "回去看看 →" : "进去看看 →")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.accentColor)
-            .glassCapsule(tint: .accentColor, interactive: true)
-
+        VStack(spacing: 8) {
+            enterButton
             Text("v\(AppInfo.version) (\(AppInfo.build)) · 后台保活 \(app.keepAliveEnabled ? "已开启" : "已关闭")")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.footnote)
+                .foregroundStyle(.tertiary)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 28)
-        .padding(.bottom, 6)
+        .padding(.horizontal, 20)
+        .padding(.top, 32)
+        .padding(.bottom, 8)
         .background { EdgeBlur(edge: .bottom).ignoresSafeArea(edges: .bottom) }
+        .revealRow(order: 6)
+    }
+
+    /// 「进去看看 →」 / 「回去看看 →」: enters the workspace (that is all it does).
+    @ViewBuilder
+    private var enterButton: some View {
+        let label = Text(app.anyRunning ? "回去看看 →" : "进去看看 →")
+            .font(.headline)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+        if #available(iOS 26.0, *) {
+            Button { layer.enterWorkspace() } label: { label }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .foregroundStyle(Color.accentColor)
+        } else {
+            Button { layer.enterWorkspace() } label: { label }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+        }
     }
 }
 
-/// 「账号 1」 + 空闲 / 运行中.
+/// Account capsule like an iOS menu capsule: number, 「账号 N」 / 备注, status symbol, ⌃⌄ when it
+/// opens the account menu.
 private struct AccountChip: View {
     @ObservedObject var session: AccountSession
     let number: Int
     let label: String
+    let menu: Bool
 
     var body: some View {
         let running = session.liveSnapshot.running
@@ -236,66 +375,89 @@ private struct AccountChip: View {
             Text("\(number)")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white)
-                .frame(width: 26, height: 26)
-                .background(Circle().fill(Color.accentColor.opacity(0.85)))
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(Color.accentColor))
             Text(label)
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
                 .lineLimit(1)
-            Text(running ? "运行中" : "空闲")
-                .font(.caption.weight(.medium))
+            Label(running ? "运行中" : "空闲", systemImage: running ? "play.circle.fill" : "pause.circle")
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(running ? Color.green : Color.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Capsule().fill((running ? Color.green : Color.secondary).opacity(0.15)))
+                .contentTransition(.symbolEffect(.replace))
+            if menu {
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
         }
-        .padding(.leading, 5)
-        .padding(.trailing, 6)
-        .padding(.vertical, 5)
+        .padding(.leading, 6)
+        .padding(.trailing, 14)
+        .padding(.vertical, 6)
         .glassCapsule()
         .animation(.snappy, value: running)
     }
 }
 
-/// 「今天」: today's study time, chapters, auto-answered questions, and where the account is / was.
+/// 「今天」: summary tiles like Fitness / Health (large rounded value, small caption), then where
+/// the account is / was. `zero` shows 0s so the values roll up on each reveal.
 private struct TodayCard: View {
     @ObservedObject var session: AccountSession
     @ObservedObject private var store = DailyStatsStore.shared
     let now: Date
+    let zero: Bool
 
     var body: some View {
         let stats = store.today(session.id, now: now)
         let running = session.liveSnapshot.running
-        VStack(alignment: .leading, spacing: 14) {
+        let minutes = zero ? 0 : max(0, Int(stats.studySeconds / 60))
+        VStack(alignment: .leading, spacing: 16) {
             Text("今天")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline) {
-                stat(AccountDailyStats.durationText(stats.studySeconds), "学习时长")
-                Spacer(minLength: 8)
-                stat("\(stats.chapters) 节", "完成章节")
-                Spacer(minLength: 8)
-                stat("\(stats.questions) 道", "自动答题")
+                .font(.headline)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                tile(durationValue(minutes), "学习时长")
+                tile(value(zero ? 0 : stats.chapters, unit: "节"), "完成章节")
+                tile(value(zero ? 0 : stats.questions, unit: "道"), "自动答题")
             }
             Divider()
             position(stats: stats, running: running)
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard()
+        .glassCard(cornerRadius: 22)
     }
 
-    private func stat(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .font(.title.weight(.medium))
-                .monospacedDigit()
+    private func tile(_ value: Text, _ caption: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            value
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .contentTransition(.numericText())
-            Text(label)
+            Text(caption)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func number(_ n: Int) -> Text {
+        Text("\(n)").font(.system(.title2, design: .rounded).weight(.semibold)).monospacedDigit()
+    }
+
+    private func unit(_ u: String) -> Text {
+        Text(u).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+    }
+
+    private func value(_ n: Int, unit u: String) -> Text {
+        number(n) + unit(" " + u)
+    }
+
+    /// Same numbers as `AccountDailyStats.durationText`, with small units.
+    private func durationValue(_ minutes: Int) -> Text {
+        if minutes >= 60 {
+            return number(minutes / 60) + unit(" 时 ") + number(minutes % 60) + unit(" 分")
+        }
+        return number(minutes) + unit(" 分")
     }
 
     @ViewBuilder
@@ -308,15 +470,16 @@ private struct TodayCard: View {
         if course.isEmpty && title.isEmpty && total == 0 {
             VStack(alignment: .leading, spacing: 4) {
                 Text(running ? "正在学习" : "还没有学习记录")
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                 Text(running ? "正在读取课程进度…" : "进去后在「课程」页打开课程章节即可开始")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         } else {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(running ? "正在学习" : "上次停在")
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Text([course, title].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.body)
                     .lineLimit(2)
@@ -328,7 +491,7 @@ private struct TodayCard: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                     ProgressBar(value: Double(done) / Double(max(total, 1)))
-                        .padding(.top, 4)
+                        .padding(.top, 8)
                 }
             }
         }
@@ -342,7 +505,7 @@ private struct ProgressBar: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.1))
-                Capsule().fill(Color.green)
+                Capsule().fill(Color.accentColor)
                     .frame(width: geo.size.width * min(1, max(0, value)))
             }
         }

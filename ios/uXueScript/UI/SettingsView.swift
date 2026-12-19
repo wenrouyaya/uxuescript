@@ -30,15 +30,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Group {
-                    courseSection
-                    accountsSection
-                    welcomeSection
-                    deviceSection
-                    generalSection
-                    aboutSection
-                }
-                .listRowBackground(GlassRowBackground())
+                courseSection
+                accountsSection
+                welcomeSection
+                deviceSection
+                generalSection
+                aboutSection
             }
             .workspacePage()
             .navigationTitle("设置")
@@ -118,34 +115,45 @@ struct SettingsView: View {
 
     private var courseSection: some View {
         Section {
-            LabeledContent("视频倍速") {
-                TextField("留空不调整", text: $speedDraft)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .focused($focus, equals: .speed)
-                    .onSubmit(saveOptions)
+            Group {
+                LabeledContent {
+                    TextField("留空不调整", text: $speedDraft)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .focused($focus, equals: .speed)
+                        .onSubmit(saveOptions)
+                } label: {
+                    SettingsIcon("视频倍速", symbol: "gauge.with.dots.needle.67percent")
+                }
+                LabeledContent {
+                    TextField("留空不等待", text: $cdDraft)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .focused($focus, equals: .cd)
+                        .onSubmit(saveOptions)
+                } label: {
+                    SettingsIcon("等待时间（秒）", symbol: "timer", color: .orange)
+                }
+                Button("保存倍速与等待时间") {
+                    focus = nil
+                    saveOptions()
+                }
+                Toggle(isOn: Binding(get: { app.config.options.muteWebview }, set: { value in
+                    var options = app.config.options
+                    options.muteWebview = value
+                    app.setOptions(options)
+                })) {
+                    SettingsIcon("自动静音", symbol: "speaker.slash.fill", color: .pink)
+                }
+                Toggle(isOn: Binding(get: { app.config.general.oldHome }, set: { value in
+                    var general = app.config.general
+                    general.oldHome = value
+                    app.setGeneral(general)
+                })) {
+                    SettingsIcon("使用旧版主页", symbol: "house.fill", color: .gray)
+                }
             }
-            LabeledContent("等待时间（秒）") {
-                TextField("留空不等待", text: $cdDraft)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .focused($focus, equals: .cd)
-                    .onSubmit(saveOptions)
-            }
-            Button("保存倍速与等待时间") {
-                focus = nil
-                saveOptions()
-            }
-            Toggle("自动静音", isOn: Binding(get: { app.config.options.muteWebview }, set: { value in
-                var options = app.config.options
-                options.muteWebview = value
-                app.setOptions(options)
-            }))
-            Toggle("使用旧版主页", isOn: Binding(get: { app.config.general.oldHome }, set: { value in
-                var general = app.config.general
-                general.oldHome = value
-                app.setGeneral(general)
-            }))
+            .revealRow()
         } header: {
             Text("课程")
         } footer: {
@@ -155,45 +163,48 @@ struct SettingsView: View {
 
     private var accountsSection: some View {
         Section {
-            ForEach(app.accounts) { account in
+            Group {
+                ForEach(app.accounts) { account in
+                    Button {
+                        app.select(account.id)
+                    } label: {
+                        HStack {
+                            Text(account.name).foregroundStyle(.primary)
+                            if let note = account.note, !note.isEmpty {
+                                Text("备注：\(note)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                            if app.isActive(account.id) {
+                                Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                            }
+                        }
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if app.accounts.count > 1 {
+                            Button("关闭", role: .destructive) {
+                                closing = account
+                            }
+                        }
+                        Button("重命名") {
+                            renameDraft = account.name
+                            renaming = account
+                        }
+                        Button("备注") {
+                            noteDraft = account.note ?? ""
+                            noting = account
+                        }
+                        .tint(.indigo)
+                    }
+                }
                 Button {
-                    app.select(account.id)
+                    newAccountName = app.nextAccountName()
+                    showingNewAccount = true
                 } label: {
-                    HStack {
-                        Text(account.name).foregroundStyle(.primary)
-                        if let note = account.note, !note.isEmpty {
-                            Text("备注：\(note)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        Spacer()
-                        if app.isActive(account.id) {
-                            Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
-                        }
-                    }
+                    Label("新建账号", systemImage: "plus")
                 }
-                .swipeActions(edge: .trailing) {
-                    if app.accounts.count > 1 {
-                        Button("关闭", role: .destructive) {
-                            closing = account
-                        }
-                    }
-                    Button("重命名") {
-                        renameDraft = account.name
-                        renaming = account
-                    }
-                    Button("备注") {
-                        noteDraft = account.note ?? ""
-                        noting = account
-                    }
-                    .tint(.indigo)
-                }
+                .disabled(app.accounts.count >= AppModel.accountLimit)
             }
-            Button {
-                newAccountName = app.nextAccountName()
-                showingNewAccount = true
-            } label: {
-                Label("新建账号", systemImage: "plus")
-            }
-            .disabled(app.accounts.count >= AppModel.accountLimit)
+            .revealRow()
         } header: {
             Text("账号")
         } footer: {
@@ -203,37 +214,58 @@ struct SettingsView: View {
 
     private var welcomeSection: some View {
         Section {
-            LabeledContent("称呼") {
-                TextField("留空不显示", text: $nicknameDraft)
-                    .multilineTextAlignment(.trailing)
-                    .submitLabel(.done)
-                    .focused($focus, equals: .nickname)
-                    .onSubmit(saveNickname)
+            Group {
+                LabeledContent {
+                    TextField("留空不显示", text: $nicknameDraft)
+                        .multilineTextAlignment(.trailing)
+                        .submitLabel(.done)
+                        .focused($focus, equals: .nickname)
+                        .onSubmit(saveNickname)
+                } label: {
+                    SettingsIcon("称呼", symbol: "person.fill", color: .blue)
+                }
+                Toggle(isOn: Binding(get: { app.config.welcome.pageAnimations }, set: { value in
+                    var welcome = app.config.welcome
+                    welcome.pageAnimations = value
+                    app.setWelcome(welcome)
+                })) {
+                    SettingsIcon("页面入场动画", symbol: "sparkles", color: .indigo)
+                }
             }
+            .revealRow()
         } header: {
-            Text("欢迎区")
+            Text("欢迎区与外观")
         } footer: {
-            Text("欢迎区的问候语会带上这个称呼，例如「小明，早上好呀」。只保存在本机。")
+            Text("欢迎区的问候语会带上这个称呼，例如「小明，早上好呀」，只保存在本机。「页面入场动画」：进入欢迎区和进度、AI 设置、设置、日志页时，内容逐行浮现；关闭后立即显示（「欢迎回来」开场保留）。系统开启「减弱动态效果」时始终不播放。")
         }
     }
 
     private var deviceSection: some View {
         Section {
-            Toggle("运行时保持屏幕常亮", isOn: Binding(get: { app.config.device.keepScreenOn }, set: { value in
-                var device = app.config.device
-                device.keepScreenOn = value
-                app.setDevice(device)
-            }))
-            Toggle("后台保活（静音音频）", isOn: Binding(get: { app.config.device.backgroundAudio }, set: { value in
-                var device = app.config.device
-                device.backgroundAudio = value
-                app.setDevice(device)
-            }))
-            Toggle("后台保活（实验）", isOn: Binding(get: { app.config.device.pageKeepAlive }, set: { value in
-                var device = app.config.device
-                device.pageKeepAlive = value
-                app.setDevice(device)
-            }))
+            Group {
+                Toggle(isOn: Binding(get: { app.config.device.keepScreenOn }, set: { value in
+                    var device = app.config.device
+                    device.keepScreenOn = value
+                    app.setDevice(device)
+                })) {
+                    SettingsIcon("运行时保持屏幕常亮", symbol: "sun.max.fill", color: .blue)
+                }
+                Toggle(isOn: Binding(get: { app.config.device.backgroundAudio }, set: { value in
+                    var device = app.config.device
+                    device.backgroundAudio = value
+                    app.setDevice(device)
+                })) {
+                    SettingsIcon("后台保活（静音音频）", symbol: "waveform", color: .green)
+                }
+                Toggle(isOn: Binding(get: { app.config.device.pageKeepAlive }, set: { value in
+                    var device = app.config.device
+                    device.pageKeepAlive = value
+                    app.setDevice(device)
+                })) {
+                    SettingsIcon("后台保活（实验）", symbol: "bolt.fill", color: .green)
+                }
+            }
+            .revealRow()
         } header: {
             Text("运行")
         } footer: {
@@ -243,16 +275,19 @@ struct SettingsView: View {
 
     private var generalSection: some View {
         Section {
-            Picker("日志级别", selection: Binding(get: { app.config.logLevel.uppercased() }, set: { app.setLogLevel($0) })) {
-                ForEach(logLevels, id: \.self) { Text($0).tag($0) }
+            Group {
+                Picker("日志级别", selection: Binding(get: { app.config.logLevel.uppercased() }, set: { app.setLogLevel($0) })) {
+                    ForEach(logLevels, id: \.self) { Text($0).tag($0) }
+                }
+                Button("清除网页数据", role: .destructive) { confirmAction = .clear }
+                    .disabled(busy)
+                Button("恢复出厂设置", role: .destructive) { confirmAction = .factory }
+                    .disabled(busy)
+                if let warning = app.loadWarning {
+                    Text(warning).font(.footnote).foregroundStyle(.red)
+                }
             }
-            Button("清除网页数据", role: .destructive) { confirmAction = .clear }
-                .disabled(busy)
-            Button("恢复出厂设置", role: .destructive) { confirmAction = .factory }
-                .disabled(busy)
-            if let warning = app.loadWarning {
-                Text(warning).font(.footnote).foregroundStyle(.red)
-            }
+            .revealRow()
         } header: {
             Text("通用")
         }
@@ -260,8 +295,11 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         Section {
-            LabeledContent("版本", value: AppInfo.version)
-            Link("项目主页（GPL-3.0）", destination: URL(string: AppInfo.homepage)!)
+            Group {
+                LabeledContent("版本", value: AppInfo.version)
+                Link("项目主页（GPL-3.0）", destination: URL(string: AppInfo.homepage)!)
+            }
+            .revealRow()
         } header: {
             Text("关于")
         } footer: {

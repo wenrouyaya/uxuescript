@@ -119,12 +119,15 @@ struct AccountTab: Codable, Equatable, Identifiable {
 struct WelcomeConfig: Codable, Equatable {
     /// 称呼 added to the greeting; blank = no name.
     var nickname: String = ""
+    /// 「页面入场动画」: rows float in one by one on the welcome area and the non-web pages.
+    var pageAnimations: Bool = true
 
     init() {}
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         nickname = (try? c.decodeIfPresent(String.self, forKey: .nickname)) ?? ""
+        pageAnimations = (try? c.decodeIfPresent(Bool.self, forKey: .pageAnimations)) ?? true
     }
 }
 

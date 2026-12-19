@@ -192,6 +192,51 @@ do {
     expect(w.layer == .welcome && w.welcomeEntries == 1, "welcome unchanged, no extra entry")
 }
 
+// MARK: Intro (欢迎回来) and staggered reveal timing
+
+do {
+    var l = LayerState()
+    l.launch(running: false)
+    expect(l.introEntries == 1, "cold launch to welcome plays the intro")
+    l.enterWorkspace()
+    l.showWelcome()
+    expect(l.introEntries == 1, "house button → welcome without intro")
+    var r = LayerState()
+    r.launch(running: true)
+    expect(r.introEntries == 0, "launch straight to workspace: no intro")
+    let t0 = Date(timeIntervalSince1970: 2_000_000)
+    var a = LayerState()
+    a.launch(running: false)
+    a.enterWorkspace()
+    a.didEnterBackground(at: t0)
+    a.didBecomeActive(at: t0.addingTimeInterval(LayerState.welcomeAfterBackground), running: false)
+    expect(a.layer == .welcome && a.introEntries == 2, "back after the background rule → intro")
+    a.enterWorkspace()
+    a.didEnterBackground(at: t0)
+    a.didBecomeActive(at: t0.addingTimeInterval(10), running: false)
+    expect(a.introEntries == 2, "short background: no intro")
+    a.didEnterBackground(at: t0)
+    a.didBecomeActive(at: t0.addingTimeInterval(9999), running: true)
+    expect(a.layer == .workspace && a.introEntries == 2, "running: never welcome, never intro")
+    var w = LayerState()
+    w.launch(running: false)
+    w.didEnterBackground(at: t0)
+    w.didBecomeActive(at: t0.addingTimeInterval(9999), running: false)
+    expect(w.introEntries == 1, "already on welcome: no second intro")
+
+    expect(RevealTiming.delay(index: 0) == 0, "first row has no delay")
+    expect(abs(RevealTiming.delay(index: 3) - 0.12) < 1e-9, "40 ms per row")
+    expect(RevealTiming.delay(index: 500) == RevealTiming.maxDelay, "delay capped")
+    expect(RevealTiming.delay(index: -1) == 0, "negative index clamps")
+    expect(RevealTiming.staggers(elapsed: 0.05), "rows of the first layout stagger")
+    expect(!RevealTiming.staggers(elapsed: 1.0), "rows scrolled in later show at once")
+    let full = IntroTiming.total(reduceMotion: false)
+    expect(full >= 1.2 && full <= 1.8, "intro total within 1.2–1.8 s (\(full))")
+    expect(IntroTiming.total(reduceMotion: true) <= 1.8, "reduced intro not longer")
+    expect(IntroTiming.text(nickname: "") == "欢迎回来", "intro without name")
+    expect(IntroTiming.text(nickname: "  小明 ") == "欢迎回来，小明", "intro with name")
+}
+
 if failures == 0 {
     print("Welcome logic tests: \(checks)/\(checks) passed")
 } else {
