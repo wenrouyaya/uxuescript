@@ -24,10 +24,6 @@ struct SeededRNG: RandomNumberGenerator {
     }
 }
 
-/// Always picks index 0 (worst case for repeats).
-struct ZeroRNG: RandomNumberGenerator {
-    mutating func next() -> UInt64 { 0 }
-}
 
 var calendar = Calendar(identifier: .gregorian)
 calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
@@ -57,15 +53,22 @@ do {
 }
 
 do {
-    // Never the same line twice in a row, even with a generator that always picks index 0.
-    var zero = ZeroRNG()
-    var picker = GreetingPicker()
-    var previous: String?
-    for i in 0..<50 {
-        let line = picker.pick(hour: 14, using: &zero)
-        expect(line != previous, "zero rng repeat at \(i)")
-        expect(GreetingSlot.afternoon.lines.contains(line), "line from the afternoon pool")
-        previous = line
+    // Never the same line twice in a row (many seeds, 200 picks each).
+    // (A constant-zero generator cannot be used: Int.random's rejection sampling would never end.)
+    for seed in UInt64(1)...20 {
+        var seeded = SeededRNG(state: seed)
+        var picker = GreetingPicker()
+        var previous: String?
+        var repeats = 0
+        var foreign = 0
+        for _ in 0..<200 {
+            let line = picker.pick(hour: 14, using: &seeded)
+            if line == previous { repeats += 1 }
+            if !GreetingSlot.afternoon.lines.contains(line) { foreign += 1 }
+            previous = line
+        }
+        expect(repeats == 0, "seed \(seed): \(repeats) repeats")
+        expect(foreign == 0, "seed \(seed): lines from the afternoon pool")
     }
     var rng = SeededRNG(state: 42)
     var picker2 = GreetingPicker()

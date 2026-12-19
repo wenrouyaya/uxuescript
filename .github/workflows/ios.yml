@@ -32,6 +32,7 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)
+        timeout-minutes: 10
         run: |
           set -o pipefail
           xcrun --sdk macosx swiftc -swift-version 5 \
@@ -40,6 +41,7 @@ jobs:
           "$RUNNER_TEMP/chapter-tracker-tests"
 
       - name: Unit tests (welcome greetings, daily stats, layer switch)
+        timeout-minutes: 10
         run: |
           set -o pipefail
           xcrun --sdk macosx swiftc -swift-version 5 \
