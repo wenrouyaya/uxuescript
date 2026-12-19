@@ -115,8 +115,8 @@ final class WebStage {
         if container.superview === window { return }
         let size = container.bounds.size
         // Called in the same turn as the 课程 host leaving the window (didMoveToWindow), before
-        // WebKit's deferred visibility update runs, so the pages never register as window-less;
-        // `inactiveSchedulingPolicy = .none` keeps them unthrottled either way (build 12).
+        // WebKit's deferred visibility update runs, so the pages never register as window-less
+        // (build 12).
         container.frame = CGRect(origin: .zero, size: size.width < 1 || size.height < 1 ? window.bounds.size : size)
         container.autoresizingMask = []
         window.insertSubview(container, at: 0)

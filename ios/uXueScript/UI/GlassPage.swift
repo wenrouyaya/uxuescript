@@ -442,53 +442,36 @@ private struct RowActionsMenu: ViewModifier {
     }
 }
 
+/// Horizontal swipe on a row (build 12: a plain SwiftUI drag, simultaneous with the scroll view;
+/// build 11's bridged UIKit pan recognizer is gone). Only a mostly horizontal drag moves the row,
+/// so vertical scrolling is never blocked.
 private struct SwipeGestureModifier: ViewModifier {
     let enabled: Bool
     let onChange: (CGFloat) -> Void
     let onEnd: (CGFloat, CGFloat) -> Void
 
+    @State private var horizontal: Bool?
+
     func body(content: Content) -> some View {
         if enabled {
-            content.gesture(HorizontalPan(onChange: onChange, onEnd: onEnd))
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 14, coordinateSpace: .local)
+                    .onChanged { value in
+                        if horizontal == nil {
+                            horizontal = abs(value.translation.width) > abs(value.translation.height) * 1.3
+                        }
+                        if horizontal == true { onChange(value.translation.width) }
+                    }
+                    .onEnded { value in
+                        if horizontal == true {
+                            let velocity = value.predictedEndTranslation.width - value.translation.width
+                            onEnd(value.translation.width, velocity * 4)
+                        }
+                        horizontal = nil
+                    }
+            )
         } else {
             content
-        }
-    }
-}
-
-/// A pan that only starts for a mostly horizontal drag, so vertical scrolling is never blocked.
-private struct HorizontalPan: UIGestureRecognizerRepresentable {
-    let onChange: (CGFloat) -> Void
-    let onEnd: (CGFloat, CGFloat) -> Void
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        let translation = recognizer.translation(in: recognizer.view).x
-        switch recognizer.state {
-        case .began, .changed:
-            onChange(translation)
-        case .ended, .cancelled, .failed:
-            onEnd(translation, recognizer.velocity(in: recognizer.view).x)
-        default:
-            break
-        }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        nonisolated func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            MainActor.assumeIsolated {
-                guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-                let velocity = pan.velocity(in: pan.view)
-                return abs(velocity.x) > abs(velocity.y) * 1.3
-            }
         }
     }
 }

@@ -188,11 +188,6 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.allowsPictureInPictureMediaPlayback = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
-        // Build 12: a web view that is not visible (covered by the welcome area, another tab in
-        // front, parked behind the content) must keep running exactly like a visible one — no
-        // suspension and no timer/JS throttling (the default policy may throttle or suspend
-        // inactive web views).
-        configuration.preferences.inactiveSchedulingPolicy = .none
         configuration.defaultWebpagePreferences.preferredContentMode = .desktop
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.applicationNameForUserAgent = "Version/18.6 Safari/605.1.15"

@@ -284,8 +284,6 @@ do {
     expect(PageRevealTiming.afterWelcome < LayerTiming.toWorkspace, "cards start while the welcome finishes fading")
     expect(LayerTiming.toWorkspace <= 0.3, "welcome fades out fast (no clock ghost over 进度)")
     expect(LayerTiming.hideUnderWelcome > LayerTiming.toWelcome, "page reset only once the welcome covers it")
-    expect(PrewarmTiming.afterIntro >= 1.0, "pre-warm waits for the welcome's own entrance")
-    expect(PrewarmTiming.step >= 0.1, "pre-warm one page per step")
     // 「动画速度」 scaling (build 12).
     expect(AnimationSpeed.standard.scale == 1, "标准 = baseline")
     expect(abs(AnimationSpeed.fast.scale - 0.6) < 1e-9, "快 ≈ 0.6×")

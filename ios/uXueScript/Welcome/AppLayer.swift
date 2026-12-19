@@ -257,16 +257,6 @@ enum LayerTiming {
     static let hideUnderWelcome: TimeInterval = toWelcome + 0.05
 }
 
-/// Launch pre-warm of the non-web pages (unit-tested): only after the 「欢迎回来」 intro and the
-/// welcome's own entrance have finished, one tab per step, so nothing competes with an animation.
-enum PrewarmTiming {
-    /// After the intro has finished: the welcome's items float in and the 「今天」 numbers roll
-    /// (≈ 0.9 s), then the pre-warm starts.
-    static let afterIntro: TimeInterval = 1.1
-    /// Between two tab selections (each builds / lays out one page on the main thread).
-    static let step: TimeInterval = 0.15
-}
-
 /// Vertical placement of the 「欢迎回来」 intro text (unit-tested): its rest position sits in the
 /// upper-middle of the safe area (optical centre 33–38 % from its top), as close as that allows to
 /// the big clock it dissolves into; while dissolving it drifts to the clock itself.

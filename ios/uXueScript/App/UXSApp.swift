@@ -70,50 +70,14 @@ struct RootView: View {
             LayerModel.shared.launch(running: app.anyRunning)
             KeyboardDismissTap.shared.install()
             app.webTabMaybeShown(layer: layer.layer)
-            prewarmPages()
+            // Build 12: no launch pre-warm (build 11 selected every tab at launch, which mounted all
+            // pages — with their keyboard toolbars and gesture recognizers — beside the 课程 web view
+            // for the whole session; prime suspect in the build-11 tap crash on 课程). Pages are
+            // built on first visit as in build 10; the new entrance does not need a pre-built page.
         }
         .onChange(of: layer.layer) { _, value in app.webTabMaybeShown(layer: value) }
         .onChange(of: app.selectedTab) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
         .onChange(of: app.config.tabs.active) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
-    }
-}
-
-extension RootView {
-    /// Build each non-web page once before the user first enters it, by selecting its tab without
-    /// animation while the welcome area covers the workspace, then going back to the tab that was
-    /// selected (so the 课程 launch preload and its blank check behave as before).
-    /// Build 12: only after the 「欢迎回来」 intro AND the welcome's own entrance have finished
-    /// (`PrewarmTiming.afterIntro`), one tab per `PrewarmTiming.step`, each on its own run-loop
-    /// turn — build 11 ran it 0.25 s after launch, in the middle of the intro, and every selection
-    /// (building a whole page on the main thread) froze the intro for a frame. Stops as soon as the
-    /// welcome area is left; does nothing when the app launched straight into the workspace.
-    fileprivate func prewarmPages() {
-        guard LayerModel.shared.layer == .welcome else { return }
-        let model = app
-        LayerModel.shared.whenIntroIdle {
-            DispatchQueue.main.asyncAfter(deadline: .now() + PrewarmTiming.afterIntro) {
-                MainActor.assumeIsolated {
-                    guard LayerModel.shared.layer == .welcome else { return }
-                    let original = model.selectedTab
-                    let tabs: [AppTab] = [.progress, .ai, .settings, .logs].filter { $0 != original } + [original]
-                    Self.prewarmStep(model, tabs: tabs, index: 0)
-                }
-            }
-        }
-    }
-
-    @MainActor
-    private static func prewarmStep(_ model: AppModel, tabs: [AppTab], index: Int) {
-        guard index < tabs.count, LayerModel.shared.layer == .welcome else { return }
-        let tab = tabs[index]
-        if model.selectedTab != tab {
-            var instant = Transaction()
-            instant.disablesAnimations = true
-            withTransaction(instant) { model.selectedTab = tab }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + PrewarmTiming.step) {
-            MainActor.assumeIsolated { prewarmStep(model, tabs: tabs, index: index + 1) }
-        }
     }
 }
 
