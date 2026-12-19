@@ -81,7 +81,8 @@ final class WebStage {
 
     func attach(to host: UIView) {
         self.host = host
-        container.removeFromSuperview()
+        // Reparent directly (no removeFromSuperview first): moving from the parked spot in the same
+        // window into the host never takes the web views out of the window (build 12).
         // The host is often still zero-sized when it enters the window; keep the current size
         // until its first layout (`layoutHost`) instead of shrinking the pages to nothing.
         if !host.bounds.isEmpty { container.frame = host.bounds }
@@ -96,15 +97,15 @@ final class WebStage {
         flushWindowWaiters()
     }
 
-    func detach(from host: UIView) {
+    func detach(from host: UIView, window: UIWindow? = nil) {
         guard self.host === host else { return }
         self.host = nil
-        park()
+        park(in: window)
     }
 
     /// Keep the views in a window (behind all content) while the course tab is not shown.
-    func park() {
-        guard let window = Self.keyWindow() else {
+    func park(in preferred: UIWindow? = nil) {
+        guard let window = preferred ?? Self.keyWindow() else {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.container.window == nil, self.host == nil else { return }
                 if Self.keyWindow() != nil { self.park() }
@@ -113,7 +114,9 @@ final class WebStage {
         }
         if container.superview === window { return }
         let size = container.bounds.size
-        container.removeFromSuperview()
+        // Called in the same turn as the 课程 host leaving the window (didMoveToWindow), before
+        // WebKit's deferred visibility update runs, so the pages never register as window-less;
+        // `inactiveSchedulingPolicy = .none` keeps them unthrottled either way (build 12).
         container.frame = CGRect(origin: .zero, size: size.width < 1 || size.height < 1 ? window.bounds.size : size)
         container.autoresizingMask = []
         window.insertSubview(container, at: 0)
