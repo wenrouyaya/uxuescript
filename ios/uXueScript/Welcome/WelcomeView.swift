@@ -379,8 +379,14 @@ struct WelcomeView: View {
             .font(.headline)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
-        return Button { layer.enterWorkspace() } label: { label }
-            .buttonStyle(.glass)
+        let button = Button { layer.enterWorkspace() } label: { label }
+        return Group {
+            if #available(iOS 26.0, *) {
+                button.buttonStyle(.glass)
+            } else {
+                button.buttonStyle(.bordered)
+            }
+        }
             .buttonBorderShape(.capsule)
             .controlSize(.large)
             .foregroundStyle(Color.accentColor)

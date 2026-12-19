@@ -105,7 +105,7 @@ private struct WorkspacePage: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectStyle(.soft, for: .top)
+            .diagSoftTopEdge()
             .background { AmbientBackground(animated: false) }
             .environment(\.pageReveal, PageRevealState(enabled: enabled, shown: shown, token: token,
                                                        baseDelay: baseDelay,
@@ -265,7 +265,7 @@ struct GlassSection<Header: View, Content: View, Footer: View>: View {
                         }
                     }
                     .clipShape(shape)
-                    .glassEffect(.regular, in: shape)
+                    .diagGlass(shape)
                     .revealItem(.card, delay: cardDelay)
                 }
             }

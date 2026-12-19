@@ -110,7 +110,7 @@ private struct LogCard: View {
             }
         }
         .padding(.vertical, 4)
-        .glassEffect(.regular, in: shape)
+        .diagGlass(shape)
     }
 
     private func line(_ entry: LogEntry, last: Bool) -> some View {

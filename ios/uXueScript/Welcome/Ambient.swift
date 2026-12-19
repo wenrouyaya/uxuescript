@@ -104,7 +104,7 @@ struct GlassCardStyle: ViewModifier {
         if reduceTransparency {
             content.background(shape.fill(Color(.secondarySystemGroupedBackground)))
         } else {
-            content.glassEffect(.regular, in: shape)
+            content.diagGlass(shape)
         }
     }
 }
@@ -119,10 +119,15 @@ struct GlassCapsuleStyle: ViewModifier {
         if reduceTransparency {
             content.background(Capsule().fill(tint?.opacity(0.22) ?? Color(.secondarySystemGroupedBackground)))
         } else {
-            content.glassEffect(glass, in: Capsule())
+            if #available(iOS 26.0, *) {
+                content.glassEffect(glass, in: Capsule())
+            } else {
+                content
+            }
         }
     }
 
+    @available(iOS 26.0, *)
     private var glass: Glass {
         var glass = Glass.regular
         if let tint { glass = glass.tint(tint.opacity(0.35)) }
@@ -331,8 +336,13 @@ extension View {
 
 extension View {
     /// The tab bar shrinks while scrolling down.
+    @ViewBuilder
     func minimizingTabBar() -> some View {
-        tabBarMinimizeBehavior(.onScrollDown)
+        if #available(iOS 26.0, *) {
+            tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            self
+        }
     }
 }
 

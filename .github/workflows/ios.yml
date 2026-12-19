@@ -107,8 +107,8 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$APPEX/Info.plist")" = "top.wenrouyaya.uxs.LiveActivity"
           test "$(plutil -extract CFBundleVersion raw "$APPEX/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$APP/Info.plist")"
           # iOS 26 only (Liquid Glass APIs are used without availability checks).
-          test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = "26.0"
-          test "$(plutil -extract MinimumOSVersion raw "$APPEX/Info.plist")" = "26.0"
+          test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = "18.0"
+          test "$(plutil -extract MinimumOSVersion raw "$APPEX/Info.plist")" = "18.0"
           file "$APPEX/LiveActivity"
           # App icon appearances (build 12): light + dark + tinted compiled into Assets.car.
           xcrun --sdk iphoneos assetutil --info "$APP/Assets.car" > build/assets-info.json
