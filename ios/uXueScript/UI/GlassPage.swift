@@ -10,6 +10,8 @@ struct PageRevealState: Equatable {
     var shown = true
     var token = 0
     var baseDelay: TimeInterval = 0
+    /// 「动画速度」 multiplier of every element's delay and duration.
+    var speed: Double = 1
 }
 
 private struct PageRevealKey: EnvironmentKey {
@@ -43,7 +45,8 @@ struct RevealItem: ViewModifier {
     func body(content: Content) -> some View {
         let hidden = reveal.enabled && !reveal.shown
         let animation: Animation? = reveal.enabled && reveal.shown
-            ? .smooth(duration: PageRevealTiming.duration).delay(reveal.baseDelay + delay)
+            ? .smooth(duration: PageRevealTiming.duration * reveal.speed)
+                .delay(reveal.baseDelay + delay * reveal.speed)
             : nil
         switch kind {
         case .card:
@@ -105,7 +108,8 @@ private struct WorkspacePage: ViewModifier {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { AmbientBackground(animated: false) }
             .environment(\.pageReveal, PageRevealState(enabled: enabled, shown: shown, token: token,
-                                                       baseDelay: baseDelay))
+                                                       baseDelay: baseDelay,
+                                                       speed: app.config.welcome.animationSpeed.scale))
             .onGeometryChange(for: Bool.self) { proxy in
                 proxy.size.width > 0 && proxy.size.height > 0
             } action: { hasSize in
@@ -203,6 +207,8 @@ enum RowMetrics {
     static let cornerRadius: CGFloat = 26
     static let sideMargin: CGFloat = 16
     static let swipeButtonWidth: CGFloat = 76
+    /// Built-in inset of a `.menu` picker's button on its trailing side.
+    static let menuTrailingInset: CGFloat = 10
 }
 
 extension View {
@@ -517,10 +523,11 @@ struct CellButtonStyle: ButtonStyle {
     }
 }
 
-/// `LabeledContent` inside a glass row (outside a Form): title leading, value trailing in secondary.
+/// `LabeledContent` inside a glass row (outside a Form): title leading, value trailing in secondary,
+/// both vertically centred in the row (build 12: was first-baseline, which pushed icon rows off).
 struct RowLabeledContentStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             configuration.label
                 .foregroundStyle(.primary)
                 .layoutPriority(1)
@@ -529,6 +536,23 @@ struct RowLabeledContentStyle: LabeledContentStyle {
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+}
+
+/// `Toggle` inside a glass row (build 12): label leading, switch trailing, both vertically centred.
+/// Outside a Form the default iOS 26 toggle laid the switch out below the label's first line (seen
+/// on 设置 → 自动静音 / 使用旧版主页), so rows use this style instead.
+struct RowToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            configuration.label
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle("", isOn: configuration.$isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -546,8 +570,23 @@ struct MenuPickerRow<Value: Hashable, Options: View, RowLabel: View>: View {
             Picker(title, selection: $selection) { options }
                 .pickerStyle(.menu)
                 .labelsHidden()
+                .fixedSize()
+                // The menu button has its own inset; pull its chevrons onto the same trailing edge
+                // as checkmarks, switches and values (measured ≈ 11 pt off in build 11).
+                .padding(.trailing, -RowMetrics.menuTrailingInset)
                 .tint(Color.secondary)
         }
+    }
+}
+
+extension MenuPickerRow {
+    /// With a custom leading label (e.g. a `SettingsIcon`).
+    init(_ title: String, selection: Binding<Value>, @ViewBuilder options: () -> Options,
+         @ViewBuilder label: () -> RowLabel) {
+        self.title = title
+        self._selection = selection
+        self.options = options()
+        self.label = label()
     }
 }
 
@@ -578,5 +617,6 @@ struct GlassPageStack<Content: View>: View {
             .padding(.bottom, 32)
         }
         .labeledContentStyle(RowLabeledContentStyle())
+        .toggleStyle(RowToggleStyle())
     }
 }

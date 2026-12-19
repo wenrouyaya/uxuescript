@@ -222,11 +222,20 @@ struct AISettingsView: View {
                     Button("保存接口地址", action: saveEndpoint)
                         .cellButton()
                 }
-                SecureField("API Key", text: $keyDraft)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($keyFocused)
-                    .onSubmit(saveKey)
+                // Build 12: a titled row (the bare SecureField rendered as an empty, tall row on
+                // device — no visible placeholder). Title leading, field trailing, one line high.
+                LabeledContent {
+                    SecureField("粘贴 API Key", text: $keyDraft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .multilineTextAlignment(.trailing)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 22)
+                        .focused($keyFocused)
+                        .onSubmit(saveKey)
+                } label: {
+                    Text("API Key")
+                }
                 HStack {
                     Button("保存 API Key", action: saveKey)
                         .cellButton()

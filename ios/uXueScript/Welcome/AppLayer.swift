@@ -136,6 +136,117 @@ enum PageRevealTiming {
     static var total: TimeInterval { maxDelay + duration }
 }
 
+/// Hex colours of one ambient background: a base and four blobs of a 3 × 3 mesh.
+struct BackgroundHexes: Equatable {
+    var base: UInt32
+    var blobs: [UInt32]
+}
+
+/// Time of day of the 随时间 palette.
+enum DayPeriod: Equatable {
+    case morning, afternoon, night
+
+    static func of(hour: Int) -> DayPeriod {
+        switch hour {
+        case 5..<11: return .morning
+        case 11..<17: return .afternoon
+        default: return .night
+        }
+    }
+}
+
+/// 「背景配色」 (设置 → 欢迎区与外观, build 12): the ambient background of the welcome area and the
+/// non-web workspace pages. Light variants are visibly coloured pastels (build 11's light palettes
+/// were near-white); dark variants are deep and desaturated, never pure black. Unknown / missing
+/// values decode as 随时间 (unit-tested).
+enum BackgroundPreset: String, Codable, CaseIterable, Identifiable {
+    case timeOfDay = "time", lavender, mint, peach, seaSalt, dusk
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .timeOfDay: return "随时间"
+        case .lavender: return "薰衣草"
+        case .mint: return "薄荷"
+        case .peach: return "蜜桃"
+        case .seaSalt: return "海盐蓝"
+        case .dusk: return "暮灰"
+        }
+    }
+
+    func hexes(hour: Int, dark: Bool) -> BackgroundHexes {
+        switch (self, dark) {
+        case (.timeOfDay, _):
+            switch (DayPeriod.of(hour: hour), dark) {
+            case (.morning, false): return BackgroundHexes(base: 0xF6E3D3, blobs: [0xF3C29E, 0xF6D9A8, 0xE8BFD6, 0xF9D2BE])
+            case (.afternoon, false): return BackgroundHexes(base: 0xDCE8F7, blobs: [0xA9CBEE, 0xBFE3EC, 0xC9C3F0, 0xD5E6F8])
+            case (.night, false): return BackgroundHexes(base: 0xDFDAF3, blobs: [0xB7AEEA, 0xA9C4EE, 0xD6B9EA, 0xCBC6F1])
+            case (.morning, true): return BackgroundHexes(base: 0x1C1916, blobs: [0x46372A, 0x3B3127, 0x382D36, 0x2A2420])
+            case (.afternoon, true): return BackgroundHexes(base: 0x121820, blobs: [0x213447, 0x1D2D39, 0x292C44, 0x18222D])
+            case (.night, true): return BackgroundHexes(base: 0x0C0F1E, blobs: [0x1D244E, 0x2A1E48, 0x152748, 0x141831])
+            }
+        case (.lavender, false): return BackgroundHexes(base: 0xE2D9F5, blobs: [0xC2AEF0, 0xD9C0F2, 0xB3BFF0, 0xE6CFF0])
+        case (.lavender, true): return BackgroundHexes(base: 0x1C1830, blobs: [0x3E2F6E, 0x4D3268, 0x2B3166, 0x2A2442])
+        case (.mint, false): return BackgroundHexes(base: 0xD5F0E6, blobs: [0xA6E3CB, 0xC4EBD6, 0xA9DBE3, 0xD2F2DE])
+        case (.mint, true): return BackgroundHexes(base: 0x112420, blobs: [0x1E5446, 0x26493F, 0x1C4550, 0x173530])
+        case (.peach, false): return BackgroundHexes(base: 0xFBE0D4, blobs: [0xF7B9A2, 0xF9D2B5, 0xF2BCCB, 0xFBDCC4])
+        case (.peach, true): return BackgroundHexes(base: 0x2A1C19, blobs: [0x5E3A30, 0x553F31, 0x55303E, 0x3A2822])
+        case (.seaSalt, false): return BackgroundHexes(base: 0xD6E8F4, blobs: [0x9FCBEA, 0xBBE3EF, 0xAFC6EE, 0xD1EAF5])
+        case (.seaSalt, true): return BackgroundHexes(base: 0x10202B, blobs: [0x1E4C66, 0x1C4352, 0x253A62, 0x163242])
+        case (.dusk, false): return BackgroundHexes(base: 0xE3DEE8, blobs: [0xC7BED6, 0xD9CFC6, 0xBCC6D6, 0xDCD3E2])
+        case (.dusk, true): return BackgroundHexes(base: 0x1C1B21, blobs: [0x3A3744, 0x403A34, 0x323947, 0x2A2A31])
+        }
+    }
+}
+
+/// 「动画速度」 (设置 → 欢迎区与外观): scales the page entrances (stagger + duration) of the
+/// workspace pages and the welcome items. The 「欢迎回来」 intro and the layer cross-fade keep their
+/// own timing. Stored by raw value; unknown / missing values decode as 标准.
+enum AnimationSpeed: String, Codable, CaseIterable, Identifiable {
+    case fast, standard, gentle
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fast: return "快"
+        case .standard: return "标准"
+        case .gentle: return "柔和"
+        }
+    }
+
+    /// Multiplier of every entrance delay and duration.
+    var scale: Double {
+        switch self {
+        case .fast: return 0.6
+        case .standard: return 1
+        case .gentle: return 1.4
+        }
+    }
+}
+
+extension PageRevealTiming {
+    /// Whole entrance at a given 「动画速度」 (the welcome hand-off delay is not scaled).
+    static func total(speed: AnimationSpeed) -> TimeInterval { total * speed.scale }
+    /// Element duration at a given speed.
+    static func duration(speed: AnimationSpeed) -> TimeInterval { duration * speed.scale }
+    /// Card / row delay at a given speed.
+    static func cardDelay(section: Int, speed: AnimationSpeed) -> TimeInterval {
+        cardDelay(section: section) * speed.scale
+    }
+    static func rowDelay(section: Int, row: Int, speed: AnimationSpeed) -> TimeInterval {
+        rowDelay(section: section, row: row) * speed.scale
+    }
+}
+
+extension RevealTiming {
+    /// Welcome item delay / spring response at a given 「动画速度」.
+    static let response: TimeInterval = 0.42
+    static func delay(index: Int, speed: AnimationSpeed) -> TimeInterval { delay(index: index) * speed.scale }
+    static func response(speed: AnimationSpeed) -> TimeInterval { response * speed.scale }
+}
+
 /// Layer cross-fade durations (unit-tested).
 enum LayerTiming {
     /// Welcome → workspace: fast ease-out fade of the welcome.

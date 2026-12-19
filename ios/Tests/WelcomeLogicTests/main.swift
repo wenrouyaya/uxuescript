@@ -286,6 +286,55 @@ do {
     expect(LayerTiming.hideUnderWelcome > LayerTiming.toWelcome, "page reset only once the welcome covers it")
     expect(PrewarmTiming.afterIntro >= 1.0, "pre-warm waits for the welcome's own entrance")
     expect(PrewarmTiming.step >= 0.1, "pre-warm one page per step")
+    // 「动画速度」 scaling (build 12).
+    expect(AnimationSpeed.standard.scale == 1, "标准 = baseline")
+    expect(abs(AnimationSpeed.fast.scale - 0.6) < 1e-9, "快 ≈ 0.6×")
+    expect(abs(AnimationSpeed.gentle.scale - 1.4) < 1e-9, "柔和 ≈ 1.4×")
+    expect(PageRevealTiming.total(speed: .standard) == PageRevealTiming.total, "标准 total unchanged")
+    expect(PageRevealTiming.total(speed: .standard) <= 0.5, "标准 ≤ 0.5 s")
+    expect(abs(PageRevealTiming.total(speed: .fast) - PageRevealTiming.total * 0.6) < 1e-9, "快 total scaled")
+    expect(abs(PageRevealTiming.total(speed: .gentle) - PageRevealTiming.total * 1.4) < 1e-9, "柔和 total scaled")
+    expect(PageRevealTiming.total(speed: .fast) < PageRevealTiming.total(speed: .standard)
+           && PageRevealTiming.total(speed: .standard) < PageRevealTiming.total(speed: .gentle), "fast < standard < gentle")
+    expect(abs(PageRevealTiming.rowDelay(section: 1, row: 2, speed: .gentle) - PageRevealTiming.rowDelay(section: 1, row: 2) * 1.4) < 1e-9, "row stagger scaled")
+    expect(abs(PageRevealTiming.cardDelay(section: 2, speed: .fast) - PageRevealTiming.cardDelay(section: 2) * 0.6) < 1e-9, "card stagger scaled")
+    expect(abs(PageRevealTiming.duration(speed: .fast) - PageRevealTiming.duration * 0.6) < 1e-9, "duration scaled")
+    expect(abs(RevealTiming.delay(index: 3, speed: .gentle) - RevealTiming.delay(index: 3) * 1.4) < 1e-9, "welcome stagger scaled")
+    expect(abs(RevealTiming.response(speed: .fast) - 0.42 * 0.6) < 1e-9, "welcome spring scaled")
+    expect(IntroTiming.total(reduceMotion: false) == 1.5, "欢迎回来 intro timing unchanged")
+    for speed in AnimationSpeed.allCases {
+        let data = try! JSONEncoder().encode([speed])
+        expect((try? JSONDecoder().decode([AnimationSpeed].self, from: data)) == [speed], "\(speed.title) round-trips")
+    }
+    expect((try? JSONDecoder().decode([AnimationSpeed].self, from: Data("[\"turbo\"]".utf8))) == nil, "unknown raw value fails (config falls back to 标准)")
+    expect(AnimationSpeed.allCases.map(\.title) == ["快", "标准", "柔和"], "menu order 快 / 标准 / 柔和")
+
+    // 「背景配色」 (build 12): light variants visibly coloured, dark variants deep but not black.
+    func rgb(_ hex: UInt32) -> (Double, Double, Double) {
+        (Double((hex >> 16) & 0xFF) / 255, Double((hex >> 8) & 0xFF) / 255, Double(hex & 0xFF) / 255)
+    }
+    func saturation(_ hex: UInt32) -> Double {
+        let (r, g, b) = rgb(hex); let mx = max(r, g, b), mn = min(r, g, b)
+        return mx == 0 ? 0 : (mx - mn) / mx
+    }
+    func luma(_ hex: UInt32) -> Double { let (r, g, b) = rgb(hex); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+    expect(BackgroundPreset.allCases.map(\.title) == ["随时间", "薰衣草", "薄荷", "蜜桃", "海盐蓝", "暮灰"], "preset order")
+    for preset in BackgroundPreset.allCases {
+        for hour in [7, 14, 21] {
+            let light = preset.hexes(hour: hour, dark: false)
+            let dark = preset.hexes(hour: hour, dark: true)
+            expect(light.blobs.count == 4 && dark.blobs.count == 4, "\(preset.title) has 4 blobs")
+            let lightSat = light.blobs.map(saturation).max() ?? 0
+            expect(preset == .dusk ? lightSat >= 0.09 : lightSat >= 0.2, "\(preset.title) light is visibly coloured (\(lightSat))")
+            expect(light.blobs.allSatisfy { luma($0) >= 0.7 } && luma(light.base) >= 0.8, "\(preset.title) light stays pastel (dark text readable)")
+            expect(dark.blobs.allSatisfy { luma($0) <= 0.35 } && luma(dark.base) <= 0.2, "\(preset.title) dark stays deep (light text readable)")
+            expect(luma(dark.base) > 0.02, "\(preset.title) dark is not pure black")
+        }
+    }
+    expect(BackgroundPreset.timeOfDay.hexes(hour: 7, dark: false) != BackgroundPreset.timeOfDay.hexes(hour: 21, dark: false), "随时间 follows the hour")
+    expect(DayPeriod.of(hour: 5) == .morning && DayPeriod.of(hour: 11) == .afternoon && DayPeriod.of(hour: 17) == .night && DayPeriod.of(hour: 0) == .night, "day periods")
+    expect((try? JSONDecoder().decode([BackgroundPreset].self, from: Data("[\"time\",\"seaSalt\"]".utf8))) == [.timeOfDay, .seaSalt], "presets decode by raw value")
+    expect((try? JSONDecoder().decode([BackgroundPreset].self, from: Data("[\"neon\"]".utf8))) == nil, "unknown preset fails (config falls back to 随时间)")
     var ordered = true
     for row in 0..<12 where PageRevealTiming.rowDelay(section: 0, row: row + 1) < PageRevealTiming.rowDelay(section: 0, row: row) {
         ordered = false

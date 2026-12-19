@@ -93,7 +93,8 @@ struct WelcomeView: View {
                 intro
             }
         }
-        .modifier(RevealHost(active: revealLive, enabled: animations, tracksAppearance: false))
+        .modifier(RevealHost(active: revealLive, enabled: animations, tracksAppearance: false,
+                             speed: app.config.welcome.animationSpeed))
         .onAppear {
             page = app.config.tabs.active
             playIntro()

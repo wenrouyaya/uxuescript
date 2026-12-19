@@ -121,6 +121,10 @@ struct WelcomeConfig: Codable, Equatable {
     var nickname: String = ""
     /// 「页面入场动画」: rows float in one by one on the welcome area and the non-web pages.
     var pageAnimations: Bool = true
+    /// 「动画速度」 of the entrances: 快 / 标准 / 柔和 (build 12; missing or unknown → 标准).
+    var animationSpeed: AnimationSpeed = .standard
+    /// 「背景配色」 of the welcome area and the non-web pages (build 12; missing or unknown → 随时间).
+    var background: BackgroundPreset = .timeOfDay
 
     init() {}
 
@@ -128,6 +132,8 @@ struct WelcomeConfig: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         nickname = (try? c.decodeIfPresent(String.self, forKey: .nickname)) ?? ""
         pageAnimations = (try? c.decodeIfPresent(Bool.self, forKey: .pageAnimations)) ?? true
+        animationSpeed = (try? c.decodeIfPresent(AnimationSpeed.self, forKey: .animationSpeed)) ?? .standard
+        background = (try? c.decodeIfPresent(BackgroundPreset.self, forKey: .background)) ?? .timeOfDay
     }
 }
 

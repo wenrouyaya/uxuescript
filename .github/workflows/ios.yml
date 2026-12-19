@@ -100,6 +100,12 @@ jobs:
           test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = "26.0"
           test "$(plutil -extract MinimumOSVersion raw "$APPEX/Info.plist")" = "26.0"
           file "$APPEX/LiveActivity"
+          # App icon appearances (build 12): light + dark + tinted compiled into Assets.car.
+          xcrun --sdk iphoneos assetutil --info "$APP/Assets.car" > build/assets-info.json
+          python3 -c "import json;d=json.load(open('build/assets-info.json'));[print(e.get('Name'),e.get('Appearance'),e.get('PixelWidth'),e.get('RenditionName')) for e in d if 'AppIcon' in str(e.get('Name',''))]"
+          grep -i '"Appearance"' build/assets-info.json | sort | uniq -c
+          grep -qi 'dark' build/assets-info.json
+          grep -qi 'tinted' build/assets-info.json
           # No URL schemes / deep links (Live Activity taps must not navigate).
           ! plutil -extract CFBundleURLTypes raw "$APP/Info.plist" >/dev/null 2>&1
           rm -rf build/ipa && mkdir -p build/ipa/Payload

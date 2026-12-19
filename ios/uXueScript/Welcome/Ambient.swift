@@ -11,34 +11,19 @@ enum Motion {
     static let toWelcome = Animation.easeInOut(duration: LayerTiming.toWelcome)
 }
 
-/// Low-saturation colours of the ambient background by time of day: morning warm, afternoon light
-/// blue, evening/night deep blue-purple (pale versions in light mode so text stays readable).
+/// Colours of the ambient background (「背景配色」, `BackgroundPreset`): 随时间 = morning warm,
+/// afternoon light blue, evening/night blue-purple; or a fixed preset. Light variants are clearly
+/// coloured pastels, dark variants deep and desaturated.
 struct TimeTint: Equatable {
     var base: Color
     var blobs: [Color]
 
-    enum Period { case morning, afternoon, night }
-
-    static func period(hour: Int) -> Period {
-        switch hour {
-        case 5..<11: return .morning
-        case 11..<17: return .afternoon
-        default: return .night
-        }
-    }
-
-    static func palette(hour: Int, dark: Bool) -> TimeTint {
+    static func palette(hour: Int, dark: Bool, preset: BackgroundPreset = .timeOfDay) -> TimeTint {
         func c(_ hex: UInt32) -> Color {
             Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
         }
-        switch (period(hour: hour), dark) {
-        case (.morning, false): return TimeTint(base: c(0xFBF5EC), blobs: [c(0xF5DEC4), c(0xF2E7CC), c(0xEBDCE6), c(0xF7EBDD)])
-        case (.afternoon, false): return TimeTint(base: c(0xEEF3F9), blobs: [c(0xCFE1F3), c(0xDCE9F1), c(0xE3E1F3), c(0xE6EFF7)])
-        case (.night, false): return TimeTint(base: c(0xEDECF6), blobs: [c(0xD6D4EF), c(0xD0DBF1), c(0xE3D7ED), c(0xE7E6F4)])
-        case (.morning, true): return TimeTint(base: c(0x1C1916), blobs: [c(0x46372A), c(0x3B3127), c(0x382D36), c(0x2A2420)])
-        case (.afternoon, true): return TimeTint(base: c(0x121820), blobs: [c(0x213447), c(0x1D2D39), c(0x292C44), c(0x18222D)])
-        case (.night, true): return TimeTint(base: c(0x0C0F1E), blobs: [c(0x1D244E), c(0x2A1E48), c(0x152748), c(0x141831)])
-        }
+        let hexes = preset.hexes(hour: hour, dark: dark)
+        return TimeTint(base: c(hexes.base), blobs: hexes.blobs.map(c))
     }
 }
 
@@ -51,6 +36,7 @@ struct AmbientBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var app: AppModel
 
     private var drifting: Bool { animated && !reduceMotion && scenePhase == .active }
 
@@ -75,7 +61,8 @@ struct AmbientBackground: View {
     }
 
     private func tint(at date: Date) -> TimeTint {
-        TimeTint.palette(hour: Calendar.current.component(.hour, from: date), dark: scheme == .dark)
+        TimeTint.palette(hour: Calendar.current.component(.hour, from: date), dark: scheme == .dark,
+                         preset: app.config.welcome.background)
     }
 }
 
@@ -102,7 +89,8 @@ private struct BlobField: View {
         ]
         let colors: [Color] = [b[0], tint.base, b[1], tint.base, b[2], b[3], b[1], tint.base, b[0]]
         return MeshGradient(width: 3, height: 3, points: points, colors: colors, smoothsColors: true)
-            .overlay(Rectangle().fill(tint.base.opacity(0.25)))
+            // Light veil only (build 11's 25 % base veil washed the light palettes out to white).
+            .overlay(Rectangle().fill(tint.base.opacity(0.08)))
     }
 }
 
@@ -209,6 +197,8 @@ struct RevealContext {
     var armed = true
     /// 「页面入场动画」 on and Reduce Motion off.
     var enabled = false
+    /// 「动画速度」.
+    var speed: AnimationSpeed = .standard
 }
 
 private struct RevealContextKey: EnvironmentKey {
@@ -231,6 +221,7 @@ struct RevealHost: ViewModifier {
     var enabled: Bool
     /// The page also counts its own onAppear / onDisappear (tabs); the welcome page is always mounted.
     var tracksAppearance = true
+    var speed: AnimationSpeed = .standard
 
     @State private var page = RevealPage()
     @State private var epoch = 0
@@ -242,7 +233,8 @@ struct RevealHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.reveal, RevealContext(page: page, epoch: epoch, armed: armed, enabled: enabled))
+            .environment(\.reveal, RevealContext(page: page, epoch: epoch, armed: armed, enabled: enabled,
+                                                     speed: speed))
             .onAppear {
                 appeared = true
                 if live { start() }
@@ -323,7 +315,9 @@ struct RevealRow: ViewModifier {
             return
         }
         let index = order ?? page.take()
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.86).delay(RevealTiming.delay(index: index))) {
+        let speed = context.speed
+        withAnimation(.spring(response: RevealTiming.response(speed: speed), dampingFraction: 0.86)
+            .delay(RevealTiming.delay(index: index, speed: speed))) {
             revealedEpoch = epoch
         }
     }

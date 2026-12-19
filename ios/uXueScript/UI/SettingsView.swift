@@ -209,7 +209,7 @@ struct SettingsView: View {
     }
 
     private var welcomeSection: some View {
-        GlassSection("欢迎区与外观", footer: "欢迎区的问候语会带上这个称呼，例如「小明，早上好呀」，只保存在本机。「页面入场动画」：进入欢迎区和进度、AI 设置、设置、日志页时，卡片和内容依次浮现；关闭后立即显示（「欢迎回来」开场保留）。系统开启「减弱动态效果」时始终不播放。", order: 2) {
+        GlassSection("欢迎区与外观", footer: "欢迎区的问候语会带上这个称呼，例如「小明，早上好呀」，只保存在本机。「页面入场动画」：进入欢迎区和进度、AI 设置、设置、日志页时，卡片和内容依次浮现；关闭后立即显示（「欢迎回来」开场保留）。「动画速度」：快 / 标准 / 柔和，调整入场的间隔与时长（「欢迎回来」开场不变）。「背景配色」用于欢迎区和进度、AI 设置、设置、日志页（课程网页不变）；「随时间」按早晨、下午、夜晚变化。系统开启「减弱动态效果」时始终不播放。", order: 2) {
             LabeledContent {
                 TextField("留空不显示", text: $nicknameDraft)
                     .multilineTextAlignment(.trailing)
@@ -226,6 +226,34 @@ struct SettingsView: View {
                 app.setWelcome(welcome)
             })) {
                 SettingsIcon("页面入场动画", symbol: "sparkles", color: .indigo)
+            }
+            .iconRow()
+            MenuPickerRow("动画速度", selection: Binding(get: { app.config.welcome.animationSpeed }, set: { value in
+                var welcome = app.config.welcome
+                guard welcome.animationSpeed != value else { return }
+                welcome.animationSpeed = value
+                app.setWelcome(welcome)
+            })) {
+                ForEach(AnimationSpeed.allCases) { speed in
+                    Text(speed.title).tag(speed)
+                }
+            } label: {
+                SettingsIcon("动画速度", symbol: "gauge.with.dots.needle.67percent", color: .teal)
+            }
+            .iconRow()
+            .disabled(!app.config.welcome.pageAnimations)
+            .opacity(app.config.welcome.pageAnimations ? 1 : 0.5)
+            MenuPickerRow("背景配色", selection: Binding(get: { app.config.welcome.background }, set: { value in
+                var welcome = app.config.welcome
+                guard welcome.background != value else { return }
+                welcome.background = value
+                app.setWelcome(welcome)
+            })) {
+                ForEach(BackgroundPreset.allCases) { preset in
+                    Text(preset.title).tag(preset)
+                }
+            } label: {
+                SettingsIcon("背景配色", symbol: "paintpalette.fill", color: .pink)
             }
             .iconRow()
         }
