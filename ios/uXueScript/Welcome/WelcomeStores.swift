@@ -79,21 +79,54 @@ final class LayerModel: ObservableObject {
         waiters.forEach { $0() }
     }
 
-    /// 「进去看看」/「回去看看」. Coming from the welcome area always opens the 进度 tab, selected
-    /// without animation before the layer cross-fade starts (the page underneath is already there).
+    /// A tab switch for 「进去看看」 is committed; the cross-fade starts on the next frames (build 17).
+    private var enterPending = false
+
+    /// 「进去看看」/「回去看看」. Coming from the welcome area always opens the 进度 tab.
+    ///
+    /// Build 17 (transition hitch): build 16 switched the tab (course → 进度) in the SAME update as
+    /// the first frame of the cross-fade. That switch is the expensive part of the tap: the 进度 page
+    /// is built on its first visit, the 课程 tab's web stage leaves the tab, and the `selectedTab`
+    /// publish re-evaluates every view observing AppModel — so the fade's first frame missed its
+    /// deadline (the frozen frame at the start of the animation). Now the tab switch is committed
+    /// first, while the welcome still covers everything (nothing moves, so the cost is invisible),
+    /// and the cross-fade starts `LayerTiming.tabSwitchLead` later (≈ 2 frames). When 进度 is
+    /// already selected the fade starts at once. Launch work waiting for the intro is released only
+    /// after the fade (never inside the tap).
     func enterWorkspace() {
-        var next = state
-        let fromWelcome = next.enterWorkspace()
-        if fromWelcome, AppModel.shared.selectedTab != .progress {
+        guard !enterPending else { return }
+        if state.layer == .welcome, AppModel.shared.selectedTab != .progress {
+            enterPending = true
             var instant = Transaction()
             instant.disablesAnimations = true
             withTransaction(instant) { AppModel.shared.selectedTab = .progress }
+            DispatchQueue.main.asyncAfter(deadline: .now() + LayerTiming.tabSwitchLead) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.enterPending = false
+                    self.startEnterFade()
+                }
+            }
+        } else {
+            startEnterFade()
         }
+    }
+
+    private func startEnterFade() {
+        var next = state
+        let fromWelcome = next.enterWorkspace()
         if fromWelcome { enteredFromWelcomeAt = CACurrentMediaTime() }
         // Short ease-out: the welcome (clock, greeting) is mostly gone before the page's cards
         // come in, so nothing ghosts over 进度 (build 11's 0.55 s spring left the clock visible).
         withAnimation(Motion.toWorkspace) { state = next }
-        introFinished()
+        guard !introIdle else { return }
+        let generation = idleGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + LayerTiming.toWorkspace + 0.05) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, generation == self.idleGeneration else { return }
+                self.introFinished()
+            }
+        }
     }
 
     func showWelcome() {

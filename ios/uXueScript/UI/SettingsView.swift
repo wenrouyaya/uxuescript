@@ -3,11 +3,12 @@ import SwiftUI
 /// Replaces TheCourseConfigPanel + TheGeneralPanel + the account tab strip.
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
-    /// Build 16: 倍速 / 等待时间 are sliders (no keyboard). Positions while dragging; saved on release.
-    @State private var speedIndex: Double = 0
-    @State private var waitPosition: Double = CourseOptionStops.waitDefault
-    @State private var editingSpeed = false
-    @State private var editingWait = false
+    /// Build 17: 倍速 / 等待时间 are iOS-style inline wheel pickers (tap the row → a wheel opens
+    /// under it; one open at a time). No keyboard, no slider. Saved shortly after the wheel stops.
+    @State private var speedIndex = 0
+    @State private var waitIndex = CourseOptionStops.waitIndex(CourseOptionStops.waitDefault)
+    @State private var openWheel: CourseWheel?
+    @State private var saveToken = 0
     @State private var error: String?
     @State private var confirmAction: ResetAction?
     @State private var busy = false
@@ -22,6 +23,8 @@ struct SettingsView: View {
     @FocusState private var focus: Field?
 
     enum Field: Hashable { case nickname }
+
+    enum CourseWheel: Hashable { case speed, wait }
 
     enum ResetAction: Identifiable {
         case clear, factory
@@ -50,7 +53,12 @@ struct SettingsView: View {
                 clampSavedOptions()
                 reloadDrafts()
             }
-            .onDisappear { commit(focus) }
+            .onDisappear {
+                commit(focus)
+                // A wheel change still waiting for its debounce is saved now; the wheel closes.
+                saveOptions()
+                openWheel = nil
+            }
             .onChange(of: focus) { old, new in
                 // Leaving a field saves it (number pads have no return key).
                 if let old, old != new { commit(old) }
@@ -120,30 +128,23 @@ struct SettingsView: View {
     }
 
     private var courseSection: some View {
-        GlassSection("课程", footer: "倍速：不调整，或 1.0 / 1.5 / 2.0 倍速，播放时保持该倍速；任务点有观看时长要求时自动关闭锁定。等待时间：每次填题、开始任务或发送互动题验证请求前等待，0–10 秒（0 为不等待），默认 1 秒，上下浮动 25%。松手即保存；修改在下次页面加载时生效；旧版主页在下次点击主页或启动时生效。", order: 0) {
-            sliderRow(title: "视频倍速", symbol: "gauge.with.dots.needle.67percent", color: .blue,
-                      value: CourseOptionStops.speedLabel(Int(speedIndex.rounded()))) {
-                Slider(value: $speedIndex, in: 0...Double(CourseOptionStops.speedMaxIndex), step: 1, onEditingChanged: { editing in
-                    editingSpeed = editing
-                    if !editing { saveOptions() }
-                })
-                .accessibilityLabel("视频倍速")
-                .accessibilityValue(CourseOptionStops.speedLabel(Int(speedIndex.rounded())))
-                .onChange(of: speedIndex) { _, _ in
-                    // Accessibility adjustments (no drag) save at once; a drag saves on release.
-                    if !editingSpeed { saveOptions() }
+        GlassSection("课程", footer: "倍速：不调整，或 1.0 / 1.5 / 2.0 倍速，播放时保持该倍速；任务点有观看时长要求时自动关闭锁定。等待时间：每次填题、开始任务或发送互动题验证请求前等待，0–10 秒（0 为不等待），默认 1 秒，上下浮动 25%。轻点一行展开滚轮，上下滚动选择，停下即保存；修改在下次页面加载时生效；旧版主页在下次点击主页或启动时生效。", order: 0) {
+            wheelRow(.speed, title: "视频倍速", symbol: "gauge.with.dots.needle.67percent", color: .blue,
+                     value: CourseOptionStops.speedLabel(speedIndex))
+            if openWheel == .speed {
+                wheel("视频倍速", selection: $speedIndex) {
+                    ForEach(0...CourseOptionStops.speedMaxIndex, id: \.self) { index in
+                        Text(CourseOptionStops.speedLabel(index)).tag(index)
+                    }
                 }
             }
-            sliderRow(title: "等待时间", symbol: "timer", color: .orange,
-                      value: CourseOptionStops.waitLabel(waitPosition)) {
-                Slider(value: $waitPosition, in: 0...CourseOptionStops.waitMax, step: CourseOptionStops.waitStep, onEditingChanged: { editing in
-                    editingWait = editing
-                    if !editing { saveOptions() }
-                })
-                .accessibilityLabel("等待时间")
-                .accessibilityValue(CourseOptionStops.waitLabel(waitPosition))
-                .onChange(of: waitPosition) { _, _ in
-                    if !editingWait { saveOptions() }
+            wheelRow(.wait, title: "等待时间", symbol: "timer", color: .orange,
+                     value: CourseOptionStops.waitLabel(atIndex: waitIndex))
+            if openWheel == .wait {
+                wheel("等待时间", selection: $waitIndex) {
+                    ForEach(0...CourseOptionStops.waitMaxIndex, id: \.self) { index in
+                        Text(CourseOptionStops.waitLabel(atIndex: index)).tag(index)
+                    }
                 }
             }
             Toggle(isOn: Binding(get: { app.config.options.muteWebview }, set: { value in
@@ -163,26 +164,50 @@ struct SettingsView: View {
             }
             .iconRow()
         }
+        .onChange(of: speedIndex) { _, _ in scheduleSave() }
+        .onChange(of: waitIndex) { _, _ in scheduleSave() }
     }
 
-    /// Title (icon badge) with the live value on the right, the slider underneath.
-    private func sliderRow<S: View>(title: String, symbol: String, color: Color, value: String,
-                                    @ViewBuilder slider: () -> S) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// Like an iOS Settings / Clock date row: title (icon badge) on the left, the current value on
+    /// the right (accent colour while its wheel is open). Tapping toggles the wheel under it; opening
+    /// one closes the other.
+    private func wheelRow(_ wheel: CourseWheel, title: String, symbol: String, color: Color, value: String) -> some View {
+        let open = openWheel == wheel
+        return Button {
+            withAnimation(.snappy(duration: 0.3)) { openWheel = open ? nil : wheel }
+            // Closing a wheel saves at once (no wait for the debounce).
+            if open { saveOptions() }
+        } label: {
             HStack {
                 SettingsIcon(title, symbol: symbol, color: color)
+                    .foregroundStyle(.primary)
                 Spacer(minLength: 8)
                 Text(value)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(open ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                     .contentTransition(.numericText())
                     .animation(.snappy, value: value)
-                    .accessibilityHidden(true)
             }
-            slider()
-                .padding(.leading, RowMetrics.iconTextLeading - RowMetrics.horizontalPadding)
         }
+        .cellButton()
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+        .accessibilityHint(open ? "轻点收起滚轮" : "轻点展开滚轮选择")
         .iconRow()
+    }
+
+    /// The inline wheel under its row (`.wheel` picker, scroll up / down).
+    private func wheel<Options: View>(_ title: String, selection: Binding<Int>,
+                                      @ViewBuilder options: () -> Options) -> some View {
+        Picker(title, selection: selection) { options() }
+            .pickerStyle(.wheel)
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+            .frame(height: 180)
+            .clipped()
+            .transition(.opacity)
     }
 
     private var accountsSection: some View {
@@ -358,11 +383,11 @@ struct SettingsView: View {
     /// Assigns only what changed, so entering the page does not re-render it in its first frame.
     private func reloadDrafts() {
         let nickname = app.config.welcome.nickname
-        let speed = Double(CourseOptionStops.speedIndex(app.config.options.lockSpeed))
-        let wait = CourseOptionStops.waitPosition(app.config.options.switchingCd)
+        let speed = CourseOptionStops.speedIndex(app.config.options.lockSpeed)
+        let wait = CourseOptionStops.waitIndex(app.config.options.switchingCd)
         if nicknameDraft != nickname { nicknameDraft = nickname }
         if speedIndex != speed { speedIndex = speed }
-        if waitPosition != wait { waitPosition = wait }
+        if waitIndex != wait { waitIndex = wait }
     }
 
     /// Build 16: a saved 倍速 that is not one of the stops (old free-text value, e.g. 3 or 1.25)
@@ -375,18 +400,27 @@ struct SettingsView: View {
         if options != app.config.options { app.setOptions(options) }
     }
 
-    /// Saves the slider positions (only what changed): 倍速 stop → nil / 1.0 / 1.5 / 2.0,
-    /// 等待时间 0 → nil (不等待), else 0.5…10 s.
-    /// A slider still where the saved value puts it leaves that value untouched (e.g. a saved 3.3 s
-    /// shows as 3.5 s but is only rewritten when the slider is moved).
+    /// Build 17: saves 0.4 s after the wheel stops changing (one save per pick, not per tick).
+    private func scheduleSave() {
+        saveToken += 1
+        let token = saveToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard token == saveToken else { return }
+            saveOptions()
+        }
+    }
+
+    /// Saves the wheel selections (only what changed): 倍速 stop → nil / 1.0 / 1.5 / 2.0,
+    /// 等待时间 index 0 → nil (不等待), else 0.5…10 s.
+    /// A wheel still where the saved value puts it leaves that value untouched (e.g. a saved 3.3 s
+    /// shows as 3.5 s but is only rewritten when the wheel is moved).
     private func saveOptions() {
         var options = app.config.options
-        let speed = Int(speedIndex.rounded())
-        if speed != CourseOptionStops.speedIndex(options.lockSpeed) {
-            options.lockSpeed = CourseOptionStops.speed(at: speed)
+        if speedIndex != CourseOptionStops.speedIndex(options.lockSpeed) {
+            options.lockSpeed = CourseOptionStops.speed(at: speedIndex)
         }
-        if waitPosition != CourseOptionStops.waitPosition(options.switchingCd) {
-            options.switchingCd = CourseOptionStops.wait(at: waitPosition)
+        if waitIndex != CourseOptionStops.waitIndex(options.switchingCd) {
+            options.switchingCd = CourseOptionStops.wait(atIndex: waitIndex)
         }
         if options != app.config.options { app.setOptions(options) }
     }

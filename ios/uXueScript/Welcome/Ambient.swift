@@ -36,6 +36,9 @@ struct AmbientBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
+    /// Build 17: the welcome layer is cross-fading (`WelcomeLayerTransition`) — the drift holds
+    /// still (same timeline, no jump), so no mesh re-render lands in the fade's frames.
+    @Environment(\.welcomeLeaving) private var leaving
     @EnvironmentObject private var app: AppModel
 
     private var drifting: Bool { animated && !reduceMotion && scenePhase == .active }
@@ -45,7 +48,7 @@ struct AmbientBackground: View {
             if reduceTransparency {
                 Color(.systemGroupedBackground)
             } else if drifting {
-                TimelineView(.animation(minimumInterval: 1.0 / 15)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 15, paused: leaving)) { context in
                     BlobField(time: context.date.timeIntervalSinceReferenceDate, tint: tint(at: context.date))
                 }
             } else {

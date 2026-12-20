@@ -259,6 +259,10 @@ struct WelcomeView: View {
             let drift = WelcomeClock.drift(context.date)
             let greeting = GreetingPicker.twoLines(layer.greetingLine, nickname: app.config.welcome.nickname)
             let spot = clockSpot
+            // Build 17: the spot is only read by the 「欢迎回来」 intro. Outside it, nothing is
+            // recorded, so the layer's scale during the cross-fade (which moves the clock's global
+            // frame every frame) schedules no work per frame.
+            let tracking = introPending || introRunning
             VStack(alignment: .center, spacing: 0) {
                 // The clock is its own view (its digit roll animation stays inside it) and is
                 // flattened before the float, so the float's blur / opacity act on the finished
@@ -268,9 +272,11 @@ struct WelcomeView: View {
                                  animateDigits: !reduceMotion)
                     .compositingGroup()
                     .modifier(float(0, clock: true))
+                    .modifier(WelcomeLayerBlur(reduceMotion: reduceMotion))
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.frame(in: .global).midY
                     } action: { value in
+                        guard tracking else { return }
                         // Off the current layout pass (never in the first frame's update).
                         DispatchQueue.main.async { spot.midY = value }
                     }
@@ -509,10 +515,10 @@ final class ClockSpot {
 
 // MARK: Build 15 — float in from a blur / blur out with the layer
 
-/// Set by `WelcomeLayerTransition` while the welcome layer is being inserted or removed, so the
-/// welcome's own items (clock, date, greeting, chip, card, button) blur in / out with the
-/// cross-fade. Only welcome content reads it; nothing outside the welcome is blurred.
-private struct WelcomeLeavingKey: EnvironmentKey {
+/// Set by `WelcomeLayerTransition` while the welcome layer is being inserted or removed. Build 17:
+/// read only by the big clock (`WelcomeLayerBlur`) and the welcome's drifting background (which
+/// pauses), so flipping it at the start of the cross-fade invalidates just those two views.
+struct WelcomeLeavingKey: EnvironmentKey {
     static let defaultValue = false
 }
 
@@ -523,8 +529,15 @@ extension EnvironmentValues {
     }
 }
 
-/// The welcome layer's insertion / removal (RootView): opacity + a slight scale, and the
-/// `welcomeLeaving` flag for the items' blur. Reduce Motion → opacity only, no blur.
+/// The welcome layer's insertion / removal (RootView): opacity + a slight scale of the welcome (the
+/// foreground) only, and the `welcomeLeaving` flag. Reduce Motion → opacity only.
+///
+/// Build 17: build 15/16 blurred EVERY welcome item with the cross-fade — including the account
+/// chip, the 「今天」 card and the 进去看看 button, which are Liquid Glass, plus the bottom bar's edge
+/// blur. Animating a blur radius over glass makes the GPU render each glass shape (with its
+/// backdrop sampling) offscreen and re-blur it on every frame of the 0.26 s fade, so the fade
+/// dropped frames. Now only the clock blurs (flattened text, no glass); everything else fades with
+/// the layer as plain opacity / scale.
 struct WelcomeLayerTransition: Transition {
     var motion: Bool
 
@@ -536,10 +549,21 @@ struct WelcomeLayerTransition: Transition {
     }
 }
 
+/// The big clock blurs out / in with the layer cross-fade (no own animation: the layer transaction
+/// animates it). None with Reduce Motion.
+struct WelcomeLayerBlur: ViewModifier {
+    var reduceMotion: Bool
+    @Environment(\.welcomeLeaving) private var leaving
+
+    func body(content: Content) -> some View {
+        content.blur(radius: leaving && !reduceMotion ? WelcomeEntrance.layerBlur : 0)
+    }
+}
+
 /// One welcome item: before `shown` it is transparent, blurred, slightly smaller and lower; then it
 /// floats in on its own delayed animation (order × step, 「动画速度」). Reduce Motion → fade only;
-/// 「页面入场动画」 off → shown at once. While the layer leaves / enters, it also blurs with the
-/// cross-fade (`welcomeLeaving`, animated by the layer's transaction).
+/// 「页面入场动画」 off → shown at once. Build 17: no longer reads the layer flag (see
+/// `WelcomeLayerTransition`).
 struct WelcomeFloat: ViewModifier {
     var shown: Bool
     var order: Int
@@ -547,8 +571,6 @@ struct WelcomeFloat: ViewModifier {
     var reduceMotion: Bool
     var speed: AnimationSpeed
     var blur: Double
-
-    @Environment(\.welcomeLeaving) private var leaving
 
     func body(content: Content) -> some View {
         let visible = shown || !animated
@@ -564,7 +586,5 @@ struct WelcomeFloat: ViewModifier {
             .blur(radius: visible || !motion ? 0 : blur)
             .opacity(visible ? 1 : 0)
             .animation(animation, value: visible)
-            // Layer cross-fade: blur out / in (no own animation: the layer transaction animates it).
-            .blur(radius: leaving && !reduceMotion ? WelcomeEntrance.layerBlur : 0)
     }
 }

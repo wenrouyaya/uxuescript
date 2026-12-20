@@ -255,6 +255,10 @@ enum LayerTiming {
     static let toWelcome: TimeInterval = 0.32
     /// A page left for the welcome area is reset once the welcome covers it.
     static let hideUnderWelcome: TimeInterval = toWelcome + 0.05
+    /// Build 17: 「进去看看」 from another tab commits the switch to 进度 first (under the still
+    /// opaque welcome) and starts the cross-fade this much later (≈ 2 frames at 60 Hz), so the
+    /// switch's one-off cost never lands in an animation frame.
+    static let tabSwitchLead: TimeInterval = 0.034
 }
 
 /// Vertical placement of the 「欢迎回来」 intro text (unit-tested): its rest position sits in the
@@ -402,7 +406,7 @@ enum WelcomeEntrance {
     static func duration(speed: AnimationSpeed) -> TimeInterval { duration * speed.scale }
 }
 
-/// Build 16: 设置 → 课程 sliders (no keyboard). Pure, unit-tested.
+/// Build 16: 设置 → 课程 sliders; build 17: inline wheel pickers (no keyboard). Pure, unit-tested.
 /// 倍速 has exactly four stops: 「不调整」 (nil), 1.0, 1.5, 2.0 — the site rejects other decimals and
 /// faster than 2.0 is risky, so any saved value above 2.0 is clamped to 2.0. 等待时间 is 0–10 s in
 /// 0.5 s steps (0 = 不等待, stored as nil like the desktop's empty field), default 1 s.
@@ -455,6 +459,24 @@ enum CourseOptionStops {
     static func clampedWait(_ value: Double?) -> Double? {
         guard let value else { return nil }
         return value > waitMax ? waitMax : value
+    }
+
+    /// Build 17 wheel: index 0…20 ↔ 0, 0.5 … 10 s (index × 0.5).
+    static var waitMaxIndex: Int { Int((waitMax / waitStep).rounded()) }
+
+    /// Wheel index for a saved wait (nil → 0 = 不等待; clamped / rounded like `waitPosition`).
+    static func waitIndex(_ value: Double?) -> Int {
+        Int((waitPosition(value) / waitStep).rounded())
+    }
+
+    /// Stored value for a wheel index: 0 → nil (不等待), out of range clamped.
+    static func wait(atIndex index: Int) -> Double? {
+        let clamped = min(max(0, index), waitMaxIndex)
+        return clamped == 0 ? nil : Double(clamped) * waitStep
+    }
+
+    static func waitLabel(atIndex index: Int) -> String {
+        waitLabel(Double(min(max(0, index), waitMaxIndex)) * waitStep)
     }
 
     static func waitLabel(_ position: Double) -> String {

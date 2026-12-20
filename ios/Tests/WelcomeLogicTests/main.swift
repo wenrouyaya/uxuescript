@@ -463,6 +463,33 @@ do {
     }
 }
 
+// Build 17: wheel pickers (倍速 / 等待时间) and the welcome → workspace timing.
+do {
+    expect(CourseOptionStops.waitMaxIndex == 20, "wait wheel has 21 rows (0…10 s by 0.5)")
+    expect(CourseOptionStops.waitIndex(nil) == 0 && CourseOptionStops.wait(atIndex: 0) == nil, "row 0 = 不等待 (nil)")
+    expect(CourseOptionStops.waitIndex(CourseOptionStops.waitDefault) == 2 && CourseOptionStops.wait(atIndex: 2) == 1, "default 1 s = row 2")
+    expect(CourseOptionStops.waitIndex(12) == 20 && CourseOptionStops.waitIndex(1000) == 20, "> 10 s → last row (10 s)")
+    expect(CourseOptionStops.waitIndex(3.3) == 7 && CourseOptionStops.waitIndex(0.1) == 1, "snap to 0.5 rows")
+    expect(CourseOptionStops.wait(atIndex: -3) == nil && CourseOptionStops.wait(atIndex: 99) == 10, "index clamped")
+    expect(CourseOptionStops.waitLabel(atIndex: 0) == "不等待" && CourseOptionStops.waitLabel(atIndex: 2) == "1 秒"
+           && CourseOptionStops.waitLabel(atIndex: 5) == "2.5 秒" && CourseOptionStops.waitLabel(atIndex: 20) == "10 秒", "wheel labels")
+    var labels = Set<String>()
+    for index in 0...CourseOptionStops.waitMaxIndex {
+        let v = CourseOptionStops.wait(atIndex: index)
+        expect(CourseOptionStops.waitIndex(v) == index, "wait row \(index) round trip")
+        expect(v == nil ? index == 0 : (v! == Double(index) * 0.5 && v! <= 10), "wait row \(index) value")
+        labels.insert(CourseOptionStops.waitLabel(atIndex: index))
+    }
+    expect(labels.count == 21, "every wait row has its own label")
+    let speedLabels = (0...CourseOptionStops.speedMaxIndex).map { CourseOptionStops.speedLabel($0) }
+    expect(speedLabels == ["不调整", "1.0×", "1.5×", "2.0×"], "speed wheel rows")
+    for old in [2.5, 3.0, 4.0, 16.0] {
+        expect(CourseOptionStops.speed(at: CourseOptionStops.speedIndex(old)) == 2.0, "speed wheel shows \(old) as 2.0×")
+    }
+    expect(LayerTiming.tabSwitchLead > 0 && LayerTiming.tabSwitchLead <= 0.05, "fade starts ≈2 frames after the tab switch")
+    expect(LayerTiming.tabSwitchLead + LayerTiming.toWorkspace <= 0.35, "whole entry stays short")
+}
+
 if failures == 0 {
     print("Welcome logic tests: \(checks)/\(checks) passed")
 } else {

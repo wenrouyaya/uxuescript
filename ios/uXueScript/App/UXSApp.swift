@@ -72,22 +72,18 @@ struct RootView: View {
 
     var body: some View {
         let welcome = layer.layer == .welcome
-        // The 课程 (web) tab gets no effects at all, not even during the transition. Only cheap
-        // opacity / scale here: no blur on whole pages (build 8's animated page blur made every
-        // switch render the full page offscreen).
-        let effects = !reduceMotion && app.selectedTab != .course
         ZStack {
             // Build 16: one shared full-bleed background (the same ambient gradient, follows light /
-            // dark) behind BOTH layers. While the welcome layer fades and the workspace scales
-            // 0.96 → 1, the strips the scaled workspace does not cover (status bar / Dynamic Island
-            // at the top, the home-indicator strip at the bottom) showed the hosting view's plain
-            // system background — the white flash of build 15. Static (no drift), never hit-tested;
-            // only the foreground layers cross-fade over it. Nothing on or around the 课程 web view
-            // changes (it sits inside WorkspaceView, above this).
+            // dark) behind BOTH layers, static (no drift), never hit-tested. Nothing on or around the
+            // 课程 web view changes (it sits inside WorkspaceView, above this).
             AmbientBackground(animated: false)
 
+            // Build 17: the workspace no longer scales (0.96 → 1) during the cross-fade. Scaling the
+            // whole TabView (tab bar glass, the page's glass cards, its own entrance running at the
+            // same time) re-rendered the full workspace every frame of the fade; it now stays still
+            // and only the welcome layer (the foreground) fades + scales. Without the scale there
+            // are no uncovered strips at the top / bottom either.
             WorkspaceView()
-                .scaleEffect(welcome && effects ? 0.96 : 1)
                 .allowsHitTesting(!welcome)
                 .accessibilityHidden(welcome)
 
@@ -100,8 +96,9 @@ struct RootView: View {
             // mounted and untouched, so web views, sessions and the selected tab are unaffected.
             if welcome {
                 WelcomeView(active: true)
-                    // Build 15: same fade + slight scale, and the welcome's own items (clock first)
-                    // blur out / in with it (`WelcomeLayerTransition`; welcome content only).
+                    // Build 15: fade + slight scale. Build 17: only the big clock (a small flattened
+                    // text layer) still blurs with it; no blur on the glass items, and the welcome's
+                    // drifting background holds still during the fade (`WelcomeLayerTransition`).
                     .transition(WelcomeLayerTransition(motion: !reduceMotion))
                     .zIndex(1)
             }
