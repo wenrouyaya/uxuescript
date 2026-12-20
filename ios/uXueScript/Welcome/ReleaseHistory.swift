@@ -4,7 +4,7 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Builds before 1.0 are 2.5.12 (n), 17+ 正式版 1.0 (n).
-/// Pure data, unit-tested (every build 1…21 present, order, dates, commits, sections).
+/// Pure data, unit-tested (every build 1…23 present, order, dates, commits, sections).
 enum ReleaseSectionKind: String, CaseIterable {
     case added, improved, fixed, known
 
@@ -59,6 +59,14 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 23, date: "2026-12-20", commit: "05b0707", notes: [
+            "关于新增「免责声明」",
+            "说明隐私与数据：不保存账号密码、不收集个人信息",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "设置 › 关于 › 「免责声明」：新页面「免责声明与隐私」，说明本应用不保存学习通账号密码（只在本机保留登录状态）、AI 的 API Key 只存在本机钥匙串、不收集不上传个人信息也没有统计追踪、题目只发给你自己选的 AI 服务商、本应用是与超星和学习通无关的非官方工具，以及 AI 答案可能有误需自行核对、后果由使用者自行承担。",
+            ]),
+        ]),
         BuildRelease(build: 22, date: "2026-12-20", commit: "0a3aada", notes: [
             "背景流动更明显：色块缓缓漂移、颜色慢慢变换（流光）",
             "浅色模式背景整体调暗，不再刺眼",

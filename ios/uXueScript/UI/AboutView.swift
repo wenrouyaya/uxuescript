@@ -36,6 +36,23 @@ struct AboutView: View {
                 .cellButton()
             }
             GlassSection("关于", footer: "uXueScript iOS 移植版，基于 unraous/uxuescript，以 GPL-3.0 协议发布。本工具仅供自动化测试与学习交流使用，请遵守相关法律法规及平台规定。", order: 3) {
+                // Build 23: 免责声明与隐私 (native page).
+                NavigationLink {
+                    DisclaimerView()
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "hand.raised")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.tint)
+                            .frame(width: 24)
+                        Text("免责声明").foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .cellButton()
                 LabeledContent("作者", value: "柔温温 · Hark")
                 LabeledContent("脚本版本", value: AppInfo.coreVersion)
                 Link(destination: URL(string: AppInfo.homepage)!) {
@@ -130,6 +147,36 @@ enum AboutContent {
                 detail: "尽量让网页在后台和锁屏时继续运行，iOS 不保证一定有效。"),
         Feature(symbol: "paintpalette", title: "配色",
                 detail: "24 套柔和渐变配色（浅色柔和、深色），浅色模式显示柔和浅色、深色模式自动换成深色版本；还有纯白、纯黑、「随时间」「每日轮换」和「自定义」。背景会缓缓流动（可在设置里关闭），按钮和进度条跟着变色。"),
+    ]
+}
+
+/// Build 23: 关于 → 免责声明. Static text, same glass page + entrance as the other 关于 pages.
+struct DisclaimerView: View {
+    var body: some View {
+        GlassPageStack {
+            GlassSection(DisclaimerContent.title, order: 0) {
+                ReleaseNotes(notes: DisclaimerContent.lines)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .background { AmbientBackground(animated: false) }
+        .paletteTint()
+        .pageEntrance()
+        .navigationTitle("免责声明")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+enum DisclaimerContent {
+    static let title = "免责声明与隐私"
+    static let lines: [String] = [
+        "本应用不会保存你的学习通账号密码。登录在学习通网页内完成，只有登录状态保留在本机，删除账号即清除。",
+        "AI 的 API Key 仅保存在本机钥匙串中。",
+        "不收集、不上传任何个人信息，没有统计与追踪。",
+        "题目内容只会发送给你自己选择的 AI 服务商。",
+        "本应用为非官方工具，与超星、学习通无关。",
+        "AI 答案可能有误，请自行核对。使用本应用产生的任何后果由使用者自行承担，请遵守学校相关规定。",
     ]
 }
 

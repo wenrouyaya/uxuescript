@@ -615,13 +615,13 @@ do {
 }
 
 do {
-    // Build 19: 版本更新历史. Build 20: detailed record for every build 1…20 (build 21: …21; build 22: …22).
+    // Build 19: 版本更新历史. Build 20: detailed record for every build 1…20 (build 21: …21; build 22: …22; build 23: …23).
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...22).reversed()), "every build 22 → 1, newest first")
-    for build in 1...22 {
+    expect(all.map(\.build) == Array((1...23).reversed()), "every build 23 → 1, newest first")
+    for build in 1...23 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 22 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 23 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 6, "build \(release.build) has 2–6 summary lines")
@@ -649,6 +649,8 @@ do {
     expect(b22Text.contains("课程封面显示运行状态与当前进度") && b22Text.contains("封面上的首页/刷新按钮直接进入网页")
            && b22Text.contains("流光") && b22Text.contains("原因"), "b22 changelog lines")
     expect(all.first { $0.build == 21 }?.items(.known).joined().contains("(22)") == true, "b21 names b22 for the flow / brightness")
+    // Build 23: 关于 → 免责声明.
+    expect(all.first { $0.build == 23 }?.notes.first == "关于新增「免责声明」", "b23 changelog line")
     expect(zip(all, all.dropFirst()).allSatisfy { $0.date >= $1.date }, "dates newest first")
     expect(all.first(where: { $0.build == 1 })?.dateText == "2026年12月18日", "date text")
 }
