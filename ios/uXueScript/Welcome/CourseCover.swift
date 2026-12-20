@@ -135,53 +135,58 @@ enum CourseCoverTiming {
     static let fadeIn: TimeInterval = 0.28
 }
 
-/// Build 18: geometry of the glass segmented control (设置 → 视频倍速, cover 倍速 sheet).
-enum GlassSegmentMath {
-    /// Segment under an x position (taps), clamped to 0…count-1.
-    static func index(at x: Double, width: Double, count: Int) -> Int {
-        guard count > 0, width > 0 else { return 0 }
-        let raw = Int((x / (width / Double(count))).rounded(.down))
-        return min(max(raw, 0), count - 1)
+/// Build 19: 设置 → 视频倍速 is the native SwiftUI `Slider` over the four stops (step 1). The slider
+/// works on a Double; this maps it back to a stop index.
+enum SpeedSliderMath {
+    static var range: ClosedRange<Double> { 0...Double(CourseOptionStops.speedMaxIndex) }
+
+    static func index(_ value: Double) -> Int {
+        guard value.isFinite else { return 0 }
+        return min(max(Int(value.rounded()), 0), CourseOptionStops.speedMaxIndex)
     }
 
-    /// Nearest stop to the thumb's centre (drag release / live highlight).
-    static func nearest(center: Double, width: Double, count: Int) -> Int {
-        guard count > 0, width > 0 else { return 0 }
-        let segment = width / Double(count)
-        let raw = Int((center / segment - 0.5).rounded())
-        return min(max(raw, 0), count - 1)
-    }
-
-    /// Centre of a segment.
-    static func center(of index: Int, width: Double, count: Int) -> Double {
+    /// Horizontal fraction (0…1) of a stop's tick along the track, for the labels under it.
+    static func fraction(of index: Int) -> Double {
+        let count = CourseOptionStops.speedMaxIndex
         guard count > 0 else { return 0 }
-        let segment = width / Double(count)
-        return (Double(min(max(index, 0), count - 1)) + 0.5) * segment
+        return Double(min(max(index, 0), count)) / Double(count)
     }
-
-    /// The thumb's centre while dragging: stays inside the first / last segment's centre.
-    static func clampCenter(_ center: Double, width: Double, count: Int) -> Double {
-        guard count > 0 else { return 0 }
-        let half = width / Double(count) / 2
-        return min(max(center, half), width - half)
-    }
-
-    /// Stretch while moving (x grows, y shrinks by 45 % of it), from the drag velocity in pt/s.
-    static func stretch(velocity: Double) -> Double {
-        min(0.22, abs(velocity) / 4000)
-    }
-
-    /// The kick a tap gives the thumb before it springs to the new segment.
-    static let tapStretch = 0.16
 }
 
-extension CourseOptionStops {
-    /// Build 18: quick chips under 等待时间 (seconds; 0 = 不等待).
-    static let waitChips: [Double] = [0, 1, 3, 5, 10]
+/// Build 19: the ruled 等待时间 wheel (设置 → 课程): a vertical SwiftUI ScrollView of fixed-height rows,
+/// view-aligned so a row always stops in the centre band, hairlines between the rows, rows scaled
+/// down and faded toward the edges. Pure geometry, unit-tested.
+enum RuledWheelMath {
+    static let rowHeight: Double = 38
+    static let visibleRows = 5
 
-    static func waitChipIndex(_ seconds: Double) -> Int { waitIndex(seconds > 0 ? seconds : nil) }
+    static var height: Double { rowHeight * Double(visibleRows) }
+    /// Top / bottom content margin so the first and last rows can reach the centre band.
+    static var margin: Double { rowHeight * Double(visibleRows / 2) }
 
-    static func waitChipLabel(_ seconds: Double) -> String {
-        seconds == seconds.rounded() ? "\(Int(seconds)) 秒" : "\(seconds) 秒"
+    /// Distance of a row from the centre band in rows (0 = selected; negative = above), from the
+    /// row's mid y in the scroll view's visible coordinates.
+    static func distance(midY: Double) -> Double {
+        (midY - height / 2) / rowHeight
+    }
+
+    static func scale(distance: Double) -> Double {
+        1 - min(abs(distance), 2.5) * 0.07
+    }
+
+    static func opacity(distance: Double) -> Double {
+        max(0.25, 1 - min(abs(distance), 2.5) * 0.3)
+    }
+
+    /// Row under the centre of the visible rect (its mid y in content coordinates, first row's top
+    /// = 0): nearest row, clamped.
+    static func centeredIndex(centerY: Double, count: Int) -> Int {
+        guard centerY.isFinite else { return 0 }
+        return clamp(Int(((centerY - rowHeight / 2) / rowHeight).rounded()), count: count)
+    }
+
+    /// A scroll position / tap outside the rows is clamped.
+    static func clamp(_ index: Int, count: Int) -> Int {
+        min(max(index, 0), max(count - 1, 0))
     }
 }

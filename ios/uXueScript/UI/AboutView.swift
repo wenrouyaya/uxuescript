@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Build 18: 设置 → 关于 uXueScript. Icon, name and versions; what the app does; what changed;
+/// Build 18: 设置 → 关于 uXueScript. Icon, name and versions; what the app does; what changed
+/// (build 19: a short 「本次更新」 + the 「版本更新历史」 page);
 /// then the rows the old 关于 section had (author, project page, licence / disclaimer). Native
 /// SwiftUI only; palette-aware (ambient background + accent).
 struct AboutView: View {
@@ -12,31 +13,28 @@ struct AboutView: View {
                     AboutRow(symbol: item.symbol, title: item.title, detail: item.detail)
                 }
             }
-            ForEach(Array(AboutContent.releases.enumerated()), id: \.element.title) { index, release in
-                GlassSection(index == 0 ? "更新内容" : nil, order: index + 2) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(release.title).font(.headline)
-                            Spacer(minLength: 8)
-                            if index == 0 {
-                                Text("当前版本")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tint)
-                            }
-                        }
-                        ForEach(release.notes, id: \.self) { note in
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Circle().fill(.tint).frame(width: 5, height: 5)
-                                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                                Text(note)
-                                    .font(.subheadline)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
+            // Build 19: only a short 「本次更新」 here; every build is on 「版本更新历史」.
+            GlassSection("本次更新", order: 2) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(ReleaseHistory.current.title).font(.headline)
+                    ReleaseNotes(notes: Array(ReleaseHistory.current.notes.prefix(4)))
+                }
+                NavigationLink {
+                    ReleaseHistoryView()
+                } label: {
+                    HStack {
+                        Text("版本更新历史").foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Text("\(ReleaseHistory.all.count) 个版本")
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
                     }
                 }
+                .cellButton()
             }
-            GlassSection("关于", footer: "uXueScript iOS 移植版，基于 unraous/uxuescript，以 GPL-3.0 协议发布。本工具仅供自动化测试与学习交流使用，请遵守相关法律法规及平台规定。", order: AboutContent.releases.count + 2) {
+            GlassSection("关于", footer: "uXueScript iOS 移植版，基于 unraous/uxuescript，以 GPL-3.0 协议发布。本工具仅供自动化测试与学习交流使用，请遵守相关法律法规及平台规定。", order: 3) {
                 LabeledContent("作者", value: "柔温温 · Hark")
                 LabeledContent("脚本版本", value: AppInfo.coreVersion)
                 Link(destination: URL(string: AppInfo.homepage)!) {
@@ -113,10 +111,6 @@ enum AboutContent {
         let detail: String
     }
 
-    struct Release {
-        let title: String
-        let notes: [String]
-    }
 
     static let features: [Feature] = [
         Feature(symbol: "book.pages", title: "课程封面与网页学习",
@@ -134,28 +128,67 @@ enum AboutContent {
         Feature(symbol: "paintpalette", title: "配色",
                 detail: "8 套背景配色，外加「随时间」和「每日轮换」，按钮和进度条的颜色也会跟着变。"),
     ]
+}
 
-    static let releases: [Release] = [
-        Release(title: "1.0（build 18）", notes: [
-            "新的「课程」封面：上次停在哪、今天统计、快捷按钮，「进入课程」不会动网页",
-            "AI 运行中刷新网页、回主页或前进后退前先确认",
-            "视频倍速改成玻璃分段选择，可点可拖",
-            "等待时间滚轮加上 0 / 1 / 3 / 5 / 10 秒快捷选择",
-            "8 套配色，按钮和进度条跟着变色",
-            "更多欢迎语：按时段、周末、考试季和今天的进度变化",
-            "删除、清除类操作每次都先确认",
-            "说明文字全面更新，新增本页",
-        ]),
-        Release(title: "1.0（build 17）", notes: [
-            "欢迎页 → 工作区的过渡更顺滑，不再跳动",
-            "倍速和等待时间改用滚轮选择",
-            "改名为正式版 1.0",
-        ]),
-        Release(title: "更早", notes: [
-            "欢迎页、大时钟和欢迎语，开场「欢迎回来」",
-            "Liquid Glass 界面、进度页「今日学习」",
-            "灵动岛实时活动、后台保活（实验性）",
-            "多账号、课程网页与 AI 答题",
-        ]),
-    ]
+/// Bullet lines of one build.
+private struct ReleaseNotes: View {
+    let notes: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(notes, id: \.self) { note in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Circle().fill(.tint).frame(width: 5, height: 5)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                    Text(note)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+/// Build 19: 关于 → 版本更新历史. Every iOS build, newest first, each a native DisclosureGroup
+/// (version · build, date; 2–6 lines). The current build starts open.
+struct ReleaseHistoryView: View {
+    @State private var open: Set<Int> = [ReleaseHistory.current.build]
+
+    var body: some View {
+        GlassPageStack {
+            ForEach(Array(ReleaseHistory.all.enumerated()), id: \.element.build) { index, release in
+                GlassSection(nil, order: index) {
+                    DisclosureGroup(isExpanded: Binding(get: { open.contains(release.build) }, set: { value in
+                        if value { open.insert(release.build) } else { open.remove(release.build) }
+                    })) {
+                        ReleaseNotes(notes: release.notes)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 8)
+                    } label: {
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(release.title)
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                Text(release.dateText)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            if index == 0 {
+                                Text("当前版本")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tint)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .background { AmbientBackground(animated: false) }
+        .paletteTint()
+        .navigationTitle("版本更新历史")
+        .navigationBarTitleDisplayMode(.inline)
+    }
 }

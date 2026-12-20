@@ -3,14 +3,13 @@ import SwiftUI
 /// Replaces TheCourseConfigPanel + TheGeneralPanel + the account tab strip.
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
-    /// Build 18: 倍速 = glass segmented control (tap or drag the thumb); 等待时间 = the inline wheel
-    /// (tap the row) plus quick chips. No keyboard, no slider. Saved shortly after a change.
+    /// Build 19: 倍速 = the native Slider over four stops; 等待时间 = a row that opens the ruled wheel
+    /// under it; 背景配色 = a row that opens the swatch grid. One expandable row open at a time.
+    /// No keyboard. Saved shortly after a change.
     @State private var speedIndex = 0
     @State private var waitIndex = CourseOptionStops.waitIndex(CourseOptionStops.waitDefault)
-    @State private var openWheel: CourseWheel?
+    @State private var openWheel: ExpandableRow?
     @State private var saveToken = 0
-    /// Bumped by a quick chip tap (selection haptic).
-    @State private var chipTaps = 0
     @State private var error: String?
     @State private var confirmAction: ResetAction?
     @State private var busy = false
@@ -26,7 +25,8 @@ struct SettingsView: View {
 
     enum Field: Hashable { case nickname }
 
-    enum CourseWheel: Hashable { case wait }
+    /// The rows of 设置 that open inline under themselves; at most one is open.
+    enum ExpandableRow: Hashable { case wait, palette }
 
     enum ResetAction: Identifiable {
         case clear, factory
@@ -132,7 +132,7 @@ struct SettingsView: View {
     }
 
     private var courseSection: some View {
-        GlassSection("课程", footer: "视频倍速：轻点或拖动玻璃小块选择，「不调整」就按网页原来的速度；任务点要求观看时长时会自动取消倍速。等待时间：每次填题、开始任务或发送验证请求前先等一会儿，0–10 秒（0 为不等待），默认 1 秒，实际会上下浮动 25%。轻点「等待时间」展开滚轮，或点下面的快捷时间。「自动静音」让课程视频静音播放（开启后台保活时改为 1% 音量）。改完自动保存，下次打开课程页面时生效；「使用旧版主页」在下次点主页或重启后生效。", order: 0) {
+        GlassSection("课程", footer: "视频倍速：左右拖动滑块选择，「不调整」就按网页原来的速度；任务点要求观看时长时会自动取消倍速。等待时间：每次填题、开始任务或发送验证请求前先等一会儿，0–10 秒（0 为不等待），默认 1 秒，实际会上下浮动 25%。轻点「等待时间」展开滚轮，上下滚动选择，再点一次收起。「自动静音」让课程视频静音播放（开启后台保活时改为 1% 音量）。改完自动保存，下次打开课程页面时生效；「使用旧版主页」在下次点主页或重启后生效。", order: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     SettingsIcon("视频倍速", symbol: "gauge.with.dots.needle.67percent", color: .blue)
@@ -143,20 +143,16 @@ struct SettingsView: View {
                         .contentTransition(.numericText())
                         .animation(.snappy, value: speedIndex)
                 }
-                GlassSegmentedControl(title: "视频倍速",
-                                      labels: (0...CourseOptionStops.speedMaxIndex).map { CourseOptionStops.speedLabel($0) },
-                                      selection: $speedIndex)
+                SpeedStopSlider(selection: $speedIndex)
             }
             .iconRow()
-            wheelRow(.wait, title: "等待时间", symbol: "timer", color: .orange,
-                     value: CourseOptionStops.waitLabel(atIndex: waitIndex))
-            waitChips
+            expandRow(.wait, title: "等待时间", symbol: "timer", color: .orange,
+                      value: CourseOptionStops.waitLabel(atIndex: waitIndex))
             if openWheel == .wait {
-                wheel("等待时间", selection: $waitIndex) {
-                    ForEach(0...CourseOptionStops.waitMaxIndex, id: \.self) { index in
-                        Text(CourseOptionStops.waitLabel(atIndex: index)).tag(index)
-                    }
+                RuledWheel("等待时间", count: CourseOptionStops.waitMaxIndex + 1, selection: $waitIndex) { index in
+                    CourseOptionStops.waitLabel(atIndex: index)
                 }
+                .transition(.opacity)
             }
             Toggle(isOn: Binding(get: { app.config.options.muteWebview }, set: { value in
                 var options = app.config.options
@@ -176,21 +172,20 @@ struct SettingsView: View {
             .iconRow()
         }
         .onChange(of: speedIndex) { _, _ in scheduleSave() }
-        .sensoryFeedback(.selection, trigger: chipTaps)
         .onChange(of: waitIndex) { _, _ in scheduleSave() }
     }
 
     /// Like an iOS Settings / Clock date row: title (icon badge) on the left, the current value on
-    /// the right (accent colour while its wheel is open). Tapping toggles the wheel under it; opening
-    /// one closes the other.
-    private func wheelRow(_ wheel: CourseWheel, title: String, symbol: String, color: Color, value: String) -> some View {
-        let open = openWheel == wheel
+    /// the right (accent colour while open). Tapping toggles the inline content under it; opening
+    /// one row closes the other (设置 has one open row at a time).
+    private func expandRow<Accessory: View>(_ row: ExpandableRow, title: String, symbol: String, color: Color,
+                                            value: String,
+                                            @ViewBuilder accessory: () -> Accessory) -> some View {
+        let open = openWheel == row
         return Button {
-            withAnimation(.snappy(duration: 0.3)) { openWheel = open ? nil : wheel }
-            // Closing a wheel saves at once (no wait for the debounce).
-            if open { saveOptions() }
+            toggle(row)
         } label: {
-            HStack {
+            HStack(spacing: 8) {
                 SettingsIcon(title, symbol: symbol, color: color)
                     .foregroundStyle(.primary)
                 Spacer(minLength: 8)
@@ -199,6 +194,7 @@ struct SettingsView: View {
                     .foregroundStyle(open ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                     .contentTransition(.numericText())
                     .animation(.snappy, value: value)
+                accessory()
             }
         }
         .cellButton()
@@ -206,48 +202,19 @@ struct SettingsView: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(title)
         .accessibilityValue(value)
-        .accessibilityHint(open ? "轻点收起滚轮" : "轻点展开滚轮选择")
+        .accessibilityHint(open ? "轻点收起" : "轻点展开选择")
         .iconRow()
     }
 
-    /// Build 18: quick 等待时间 chips (0 / 1 / 3 / 5 / 10 秒); a tap opens the wheel and rolls it there.
-    private var waitChips: some View {
-        HStack(spacing: 8) {
-            ForEach(CourseOptionStops.waitChips, id: \.self) { seconds in
-                let index = CourseOptionStops.waitChipIndex(seconds)
-                let current = waitIndex == index
-                Button {
-                    chipTaps += 1
-                    withAnimation(.snappy(duration: 0.3)) {
-                        openWheel = .wait
-                        waitIndex = index
-                    }
-                } label: {
-                    Text(CourseOptionStops.waitChipLabel(seconds))
-                        .font(.footnote.weight(current ? .semibold : .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .glassCapsule(interactive: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("等待 \(CourseOptionStops.waitChipLabel(seconds))")
-            }
-            Spacer(minLength: 0)
-        }
+    private func expandRow(_ row: ExpandableRow, title: String, symbol: String, color: Color, value: String) -> some View {
+        expandRow(row, title: title, symbol: symbol, color: color, value: value) { EmptyView() }
     }
 
-    /// The inline wheel under its row (`.wheel` picker, scroll up / down).
-    private func wheel<Options: View>(_ title: String, selection: Binding<Int>,
-                                      @ViewBuilder options: () -> Options) -> some View {
-        Picker(title, selection: selection) { options() }
-            .pickerStyle(.wheel)
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
-            .frame(height: 180)
-            .clipped()
-            .transition(.opacity)
+    private func toggle(_ row: ExpandableRow) {
+        let was = openWheel
+        withAnimation(.snappy(duration: 0.3)) { openWheel = was == row ? nil : row }
+        // Closing the 等待时间 wheel (by its row or by opening another) saves at once.
+        if was == .wait { saveOptions() }
     }
 
     private var accountsSection: some View {
@@ -300,7 +267,7 @@ struct SettingsView: View {
     }
 
     private var welcomeSection: some View {
-        GlassSection("欢迎区与外观", footer: "称呼会加在欢迎语前面，比如「小明，早上好呀」，只存在本机。「页面入场动画」让欢迎页和进度、AI 设置、设置、日志页的卡片依次浮现，「动画速度」调快慢（「欢迎回来」开场不受影响；系统开启「减弱动态效果」时不播放）。「背景配色」同时决定背景和按钮、进度条的颜色：「随时间」随早晚变化，「每日轮换」每天换一套。课程网页本身不会变色。", order: 2) {
+        GlassSection("欢迎区与外观", footer: "称呼会加在欢迎语前面，比如「小明，早上好呀」，只存在本机。「页面入场动画」让欢迎页和进度、AI 设置、设置、日志页的卡片依次浮现，「动画速度」调快慢（「欢迎回来」开场不受影响；系统开启「减弱动态效果」时不播放）。轻点「背景配色」展开选择，它同时决定背景和按钮、进度条的颜色：「随时间」随早晚变化，「每日轮换」每天换一套。课程网页本身不会变色。", order: 2) {
             LabeledContent {
                 TextField("留空不显示", text: $nicknameDraft)
                     .multilineTextAlignment(.trailing)
@@ -334,9 +301,15 @@ struct SettingsView: View {
             .iconRow()
             .disabled(!app.config.welcome.pageAnimations)
             .opacity(app.config.welcome.pageAnimations ? 1 : 0.5)
-            // Build 18: swatches instead of a text menu (8 palettes + 随时间 + 每日轮换 + 暮灰).
-            VStack(alignment: .leading, spacing: 12) {
-                SettingsIcon("背景配色", symbol: "paintpalette.fill", color: .pink)
+            // Build 19: one row (name + small swatch); tap → the swatch grid opens inline under it.
+            // A pick applies at once and the grid stays open (like an inline picker) until the row
+            // is tapped again or another row opens.
+            expandRow(.palette, title: "背景配色", symbol: "paintpalette.fill", color: .pink,
+                      value: app.config.welcome.background.title) {
+                PaletteDot(preset: app.config.welcome.background)
+                    .animation(.smooth(duration: 0.35), value: app.config.welcome.background)
+            }
+            if openWheel == .palette {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 12) {
                     ForEach(BackgroundPreset.allCases) { preset in
                         Button {
@@ -350,9 +323,10 @@ struct SettingsView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.vertical, 4)
                 .sensoryFeedback(.selection, trigger: app.config.welcome.background)
+                .transition(.opacity)
             }
-            .iconRow()
         }
     }
 

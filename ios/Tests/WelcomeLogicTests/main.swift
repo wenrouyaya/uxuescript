@@ -572,30 +572,59 @@ do {
     cover.enter(); expect(!cover.shown, "enter is idempotent")
     cover.show(); expect(cover.shown, "toolbar shows it again")
     expect(CourseCoverTiming.fadeOut <= 0.4 && CourseCoverTiming.fadeIn <= 0.4, "short fades")
+}
 
-    // Glass segmented control.
-    let width = 320.0
-    for index in 0..<4 {
-        let c = GlassSegmentMath.center(of: index, width: width, count: 4)
-        expect(GlassSegmentMath.nearest(center: c, width: width, count: 4) == index, "centre \(index) → itself")
-        expect(GlassSegmentMath.index(at: c, width: width, count: 4) == index, "tap \(index)")
+do {
+    // Build 19: 倍速 = native Slider over the four stops; 等待时间 = ruled wheel.
+    expect(SpeedSliderMath.range == 0...3, "slider range 0…3")
+    for index in 0...3 { expect(SpeedSliderMath.index(Double(index)) == index, "slider \(index)") }
+    expect(SpeedSliderMath.index(1.4) == 1 && SpeedSliderMath.index(1.6) == 2, "slider rounds to a stop")
+    expect(SpeedSliderMath.index(-1) == 0 && SpeedSliderMath.index(9) == 3 && SpeedSliderMath.index(.nan) == 0, "slider clamps")
+    expect((0...3).map(SpeedSliderMath.fraction(of:)) == [0, 1.0 / 3, 2.0 / 3, 1], "tick fractions")
+    expect((0...3).map(CourseOptionStops.speedLabel) == ["不调整", "1.0×", "1.5×", "2.0×"], "stop labels")
+    for index in 0...3 {
+        expect(CourseOptionStops.speedIndex(CourseOptionStops.speed(at: SpeedSliderMath.index(Double(index)))) == index, "slider round trip \(index)")
     }
-    expect(GlassSegmentMath.nearest(center: 119, width: width, count: 4) == 1 && GlassSegmentMath.nearest(center: 121, width: width, count: 4) == 1
-           && GlassSegmentMath.nearest(center: 161, width: width, count: 4) == 2, "snap to nearest stop")
-    expect(GlassSegmentMath.nearest(center: -50, width: width, count: 4) == 0 && GlassSegmentMath.nearest(center: 999, width: width, count: 4) == 3, "clamped stops")
-    expect(GlassSegmentMath.index(at: -1, width: width, count: 4) == 0 && GlassSegmentMath.index(at: 320, width: width, count: 4) == 3, "tap clamps")
-    expect(GlassSegmentMath.clampCenter(0, width: width, count: 4) == 40 && GlassSegmentMath.clampCenter(400, width: width, count: 4) == 280, "thumb stays inside")
-    expect(GlassSegmentMath.stretch(velocity: 0) == 0 && GlassSegmentMath.stretch(velocity: -100_000) == 0.22, "stretch bounded")
-    expect(GlassSegmentMath.tapStretch > 0 && GlassSegmentMath.tapStretch < 0.25, "tap kick")
 
-    // 等待时间 chips.
-    expect(CourseOptionStops.waitChips == [0, 1, 3, 5, 10], "chips 0 / 1 / 3 / 5 / 10")
-    expect(CourseOptionStops.waitChips.map(CourseOptionStops.waitChipIndex) == [0, 2, 6, 10, 20], "chip → wheel row")
-    expect(CourseOptionStops.waitChips.map(CourseOptionStops.waitChipLabel) == ["0 秒", "1 秒", "3 秒", "5 秒", "10 秒"], "chip labels")
-    for seconds in CourseOptionStops.waitChips {
-        let stored = CourseOptionStops.wait(atIndex: CourseOptionStops.waitChipIndex(seconds))
-        expect(seconds == 0 ? stored == nil : stored == seconds, "chip \(seconds) stores \(String(describing: stored))")
+    let rows = CourseOptionStops.waitMaxIndex + 1
+    expect(rows == 21, "wheel 21 rows")
+    expect(RuledWheelMath.rowHeight >= 36 && RuledWheelMath.rowHeight <= 40, "row height 36–40")
+    expect(RuledWheelMath.visibleRows == 5 && RuledWheelMath.height == RuledWheelMath.rowHeight * 5, "five rows visible")
+    expect(RuledWheelMath.margin == RuledWheelMath.rowHeight * 2, "first / last row reach the centre")
+    expect(RuledWheelMath.distance(midY: RuledWheelMath.height / 2) == 0, "centre row distance 0")
+    expect(RuledWheelMath.distance(midY: RuledWheelMath.height / 2 - RuledWheelMath.rowHeight) == -1, "row above = -1")
+    expect(RuledWheelMath.scale(distance: 0) == 1 && RuledWheelMath.opacity(distance: 0) == 1, "selected row full size")
+    expect(RuledWheelMath.scale(distance: 2) < RuledWheelMath.scale(distance: 1) && RuledWheelMath.scale(distance: -2) == RuledWheelMath.scale(distance: 2), "scale toward edges")
+    expect(RuledWheelMath.opacity(distance: 2) < RuledWheelMath.opacity(distance: 1) && RuledWheelMath.opacity(distance: 99) >= 0.25, "fade toward edges, bounded")
+    for index in 0..<rows {
+        let mid = Double(index) * RuledWheelMath.rowHeight + RuledWheelMath.rowHeight / 2
+        expect(RuledWheelMath.centeredIndex(centerY: mid, count: rows) == index, "centre → row \(index)")
+        expect(RuledWheelMath.centeredIndex(centerY: mid + RuledWheelMath.rowHeight * 0.4, count: rows) == index, "near centre → row \(index)")
     }
+    expect(RuledWheelMath.centeredIndex(centerY: -500, count: rows) == 0 && RuledWheelMath.centeredIndex(centerY: 99_999, count: rows) == 20, "overscroll clamps")
+    expect(RuledWheelMath.clamp(-3, count: rows) == 0 && RuledWheelMath.clamp(25, count: rows) == 20 && RuledWheelMath.clamp(0, count: 0) == 0, "index clamp")
+    expect(CourseOptionStops.waitIndex(25) == 20 && CourseOptionStops.waitIndex(nil) == 0 && CourseOptionStops.waitIndex(1) == 2, "wait clamp / default")
+    let labels = (0..<rows).map { CourseOptionStops.waitLabel(atIndex: $0) }
+    expect(Set(labels).count == rows && labels.first == "不等待" && labels.last == "10 秒", "wheel labels")
+}
+
+do {
+    // Build 19: 版本更新历史.
+    let all = ReleaseHistory.all
+    expect(all.map(\.build) == Array((1...19).reversed()), "every build 19 → 1, newest first")
+    expect(ReleaseHistory.current.build == 19 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    for release in all {
+        expect(release.notes.count >= 2 && release.notes.count <= 6, "build \(release.build) has 2–6 lines")
+        expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
+        expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
+        expect(release.title == (release.build >= 17 ? "正式版 1.0 (\(release.build))" : "2.5.12 (\(release.build))"), "title \(release.title)")
+        for note in release.notes {
+            expect(note.range(of: "[0-9a-f]{7}", options: .regularExpression) == nil, "no commit hash: \(note)")
+            expect(!note.contains("crash") && !note.contains("suspect") && !note.contains("Gesture"), "user-facing: \(note)")
+        }
+    }
+    expect(zip(all, all.dropFirst()).allSatisfy { $0.date >= $1.date }, "dates newest first")
+    expect(all.first(where: { $0.build == 1 })?.dateText == "2026年12月18日", "date text")
 }
 
 do {

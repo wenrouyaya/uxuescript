@@ -71,7 +71,7 @@ private struct CourseCoverContent: View {
         .sheet(isPresented: $choosingSpeed) {
             CourseSpeedSheet(initial: CourseOptionStops.speedIndex(app.config.options.lockSpeed))
                 .environmentObject(app)
-                .presentationDetents([.height(250)])
+                .presentationDetents([.height(280)])
         }
     }
 
@@ -392,7 +392,7 @@ private struct CoverProgressBar: View {
     }
 }
 
-/// The cover's 倍速 chooser: the same glass segmented control as 设置 → 视频倍速. Saves the option
+/// The cover's 倍速 chooser: the same native slider as 设置 → 视频倍速 (build 19). Saves the option
 /// only (read by the page on its next load) — nothing is sent to the page.
 struct CourseSpeedSheet: View {
     @EnvironmentObject private var app: AppModel
@@ -406,10 +406,17 @@ struct CourseSpeedSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                GlassSegmentedControl(title: "视频倍速",
-                                      labels: (0...CourseOptionStops.speedMaxIndex).map { CourseOptionStops.speedLabel($0) },
-                                      selection: $index)
-                Text("轻点或拖动选择；「不调整」按网页原来的速度。保存后下次打开课程页面时生效，正在播放的视频不受影响。")
+                HStack {
+                    Text("视频倍速").font(.headline)
+                    Spacer(minLength: 8)
+                    Text(CourseOptionStops.speedLabel(index))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                        .animation(.snappy, value: index)
+                }
+                SpeedStopSlider(selection: $index)
+                Text("左右拖动滑块选择；「不调整」按网页原来的速度。保存后下次打开课程页面时生效，正在播放的视频不受影响。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

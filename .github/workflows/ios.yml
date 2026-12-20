@@ -65,10 +65,13 @@ jobs:
           # Build 15: the welcome page enters the workspace only through its button (no swipe-up).
           if grep -nE "DragGesture|上滑进入" ios/uXueScript/Welcome/WelcomeView.swift; then exit 1; fi
           # Build 18: the 课程 cover never talks to the web page and has no gestures; it is a sibling
-          # above the unchanged CourseTabView. DragGesture only in the glass segmented control.
+          # above the unchanged CourseTabView. Build 19: no custom segmented control any more —
+          # DragGesture only for the existing row swipe in GlassPage.swift; the 倍速 slider and the
+          # 等待时间 wheel (GlassControls.swift) carry no gesture modifiers at all.
           if grep -nE "evaluateJavaScript|webView|WebStage|scrollView|Gesture" ios/uXueScript/UI/CourseCoverView.swift | grep -vE "^[0-9]+: *//"; then exit 1; fi
           grep -q "CourseTabContainer()" ios/uXueScript/App/UXSApp.swift
-          if grep -rln "DragGesture" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "ios/uXueScript/UI/(GlassControls|GlassPage).swift"; then exit 1; fi
+          if grep -rln "DragGesture" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "ios/uXueScript/UI/GlassPage.swift"; then exit 1; fi
+          if grep -nE "Gesture|GlassSegmentedControl|pickerStyle\(\.wheel\)" ios/uXueScript/UI/GlassControls.swift ios/uXueScript/UI/SettingsView.swift | grep -vE "^[^:]+:[0-9]+: *//"; then exit 1; fi
           echo "guards ok"
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)
@@ -87,6 +90,7 @@ jobs:
           xcrun --sdk macosx swiftc -swift-version 5 \
             ios/uXueScript/Welcome/Greetings.swift ios/uXueScript/Welcome/DailyStats.swift \
             ios/uXueScript/Welcome/AppLayer.swift ios/uXueScript/Welcome/CourseCover.swift \
+            ios/uXueScript/Welcome/ReleaseHistory.swift \
             ios/Tests/WelcomeLogicTests/main.swift \
             -o "$RUNNER_TEMP/welcome-logic-tests"
           "$RUNNER_TEMP/welcome-logic-tests"
