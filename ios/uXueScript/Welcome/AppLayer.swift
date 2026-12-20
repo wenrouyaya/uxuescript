@@ -381,8 +381,9 @@ enum WelcomeClock {
 /// 「今天」 card, dots, the button) floats in from a blur — blur → 0, opacity, slight scale and rise —
 /// one after another. Scaled by 「动画速度」; Reduce Motion → fade only; 「页面入场动画」 off → instant.
 enum WelcomeEntrance {
-    /// Start blur of the big clock / of the smaller items (pt).
-    static let clockBlur: Double = 14
+    /// Start blur of the big clock / of the smaller items (pt). Build 16: the clock starts at 24 pt
+    /// (14 pt was hardly visible on ~100 pt digits).
+    static let clockBlur: Double = 24
     static let itemBlur: Double = 10
     static let scale: Double = 0.96
     static let rise: Double = 12
@@ -399,4 +400,66 @@ enum WelcomeEntrance {
     }
 
     static func duration(speed: AnimationSpeed) -> TimeInterval { duration * speed.scale }
+}
+
+/// Build 16: 设置 → 课程 sliders (no keyboard). Pure, unit-tested.
+/// 倍速 has exactly four stops: 「不调整」 (nil), 1.0, 1.5, 2.0 — the site rejects other decimals and
+/// faster than 2.0 is risky, so any saved value above 2.0 is clamped to 2.0. 等待时间 is 0–10 s in
+/// 0.5 s steps (0 = 不等待, stored as nil like the desktop's empty field), default 1 s.
+enum CourseOptionStops {
+    static let speeds: [Double?] = [nil, 1.0, 1.5, 2.0]
+    static var speedMaxIndex: Int { speeds.count - 1 }
+
+    /// Slider index for a saved speed: nil → 「不调整」; anything else snaps to the nearest stop
+    /// (below 1.0 → 1.0, above 2.0 → 2.0).
+    static func speedIndex(_ value: Double?) -> Int {
+        guard let value, value.isFinite else { return 0 }
+        var best = 1
+        for index in 1...speedMaxIndex {
+            if abs(speeds[index]! - value) < abs(speeds[best]! - value) { best = index }
+        }
+        return best
+    }
+
+    static func speed(at index: Int) -> Double? {
+        speeds[min(max(0, index), speedMaxIndex)]
+    }
+
+    /// The saved value as the slider would store it.
+    static func clampedSpeed(_ value: Double?) -> Double? { speed(at: speedIndex(value)) }
+
+    static func speedLabel(_ index: Int) -> String {
+        guard let value = speed(at: index) else { return "不调整" }
+        return String(format: "%.1f×", value)
+    }
+
+    static let waitMax: Double = 10
+    static let waitStep: Double = 0.5
+    static let waitDefault: Double = 1
+
+    /// Slider position for a saved wait (nil = off → 0; clamped to 0…10, rounded to 0.5 s).
+    static func waitPosition(_ value: Double?) -> Double {
+        guard let value, value.isFinite, value > 0 else { return 0 }
+        let clamped = min(waitMax, value)
+        let stepped = (clamped / waitStep).rounded() * waitStep
+        return stepped > 0 ? stepped : waitStep
+    }
+
+    /// Stored value for a slider position: 0 → nil (不等待).
+    static func wait(at position: Double) -> Double? {
+        let stepped = waitPosition(position)
+        return stepped > 0 ? stepped : nil
+    }
+
+    /// Saved value with only the 10 s cap applied (an in-range value is kept as it is).
+    static func clampedWait(_ value: Double?) -> Double? {
+        guard let value else { return nil }
+        return value > waitMax ? waitMax : value
+    }
+
+    static func waitLabel(_ position: Double) -> String {
+        let stepped = waitPosition(position)
+        if stepped == 0 { return "不等待" }
+        return stepped.rounded() == stepped ? "\(Int(stepped)) 秒" : String(format: "%.1f 秒", stepped)
+    }
 }

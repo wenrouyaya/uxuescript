@@ -417,8 +417,50 @@ do {
     expect(WelcomeEntrance.delay(order: 3, speed: .fast) < WelcomeEntrance.delay(order: 3, speed: .standard)
            && WelcomeEntrance.delay(order: 3, speed: .gentle) > WelcomeEntrance.delay(order: 3, speed: .standard), "speed scales delays")
     expect(WelcomeEntrance.duration(speed: .gentle) > WelcomeEntrance.duration(speed: .fast), "speed scales durations")
-    expect(WelcomeEntrance.clockBlur >= 12 && WelcomeEntrance.layerBlur >= 10, "clock blurs in noticeably (≈12 pt)")
+    expect(WelcomeEntrance.clockBlur >= 20 && WelcomeEntrance.layerBlur >= 10, "clock blurs in noticeably (≈24 pt, build 16)")
+    expect(WelcomeEntrance.clockBlur > WelcomeEntrance.itemBlur, "clock blur stronger than the small items")
     expect(WelcomeEntrance.delay(order: 6, speed: .gentle) + WelcomeEntrance.duration(speed: .gentle) < 1.6, "whole entrance < 1.6 s even 柔和")
+}
+
+// Build 16: 设置 → 课程 sliders.
+do {
+    expect(CourseOptionStops.speeds.count == 4, "倍速 has exactly 4 stops")
+    expect(CourseOptionStops.speed(at: 0) == nil, "stop 0 = 不调整")
+    expect(CourseOptionStops.speed(at: 1) == 1.0 && CourseOptionStops.speed(at: 2) == 1.5 && CourseOptionStops.speed(at: 3) == 2.0,
+           "stops 1.0 / 1.5 / 2.0")
+    expect(CourseOptionStops.speedLabel(0) == "不调整" && CourseOptionStops.speedLabel(1) == "1.0×"
+           && CourseOptionStops.speedLabel(2) == "1.5×" && CourseOptionStops.speedLabel(3) == "2.0×", "speed labels")
+    expect(CourseOptionStops.speedIndex(nil) == 0, "nil → 不调整")
+    expect(CourseOptionStops.speedIndex(1) == 1 && CourseOptionStops.speedIndex(1.5) == 2 && CourseOptionStops.speedIndex(2) == 3, "exact stops")
+    for old in [2.01, 2.5, 3, 4, 16, 1000] {
+        expect(CourseOptionStops.clampedSpeed(old) == 2.0, "saved \(old) clamps to 2.0")
+    }
+    expect(CourseOptionStops.clampedSpeed(0.5) == 1.0, "below 1.0 → 1.0")
+    expect(CourseOptionStops.clampedSpeed(1.2) == 1.0 && CourseOptionStops.clampedSpeed(1.4) == 1.5
+           && CourseOptionStops.clampedSpeed(1.8) == 2.0, "snap to nearest stop")
+    expect(CourseOptionStops.speed(at: -1) == nil && CourseOptionStops.speed(at: 9) == 2.0, "index clamped")
+    for index in 0...3 {
+        let v = CourseOptionStops.speed(at: index)
+        expect(v == nil || [1.0, 1.5, 2.0].contains(v!), "only allowed speeds are ever stored")
+        expect(CourseOptionStops.speedIndex(v) == index, "round trip index \(index)")
+    }
+
+    expect(CourseOptionStops.waitMax == 10 && CourseOptionStops.waitStep == 0.5 && CourseOptionStops.waitDefault == 1, "wait 0–10 s, step 0.5, default 1")
+    expect(CourseOptionStops.waitPosition(nil) == 0 && CourseOptionStops.wait(at: 0) == nil, "0 = 不等待 (nil)")
+    expect(CourseOptionStops.waitPosition(1) == 1 && CourseOptionStops.wait(at: 1) == 1, "default 1 s")
+    expect(CourseOptionStops.waitPosition(12) == 10 && CourseOptionStops.waitPosition(60) == 10, "> 10 → 10")
+    expect(CourseOptionStops.clampedWait(12) == 10 && CourseOptionStops.clampedWait(3.3) == 3.3
+           && CourseOptionStops.clampedWait(nil) == nil, "clampedWait caps only above 10")
+    expect(CourseOptionStops.waitPosition(1.3) == 1.5 && CourseOptionStops.waitPosition(0.1) == 0.5, "snap to 0.5, positive stays on")
+    expect(CourseOptionStops.wait(at: 2.74) == 2.5 && CourseOptionStops.wait(at: 10) == 10, "slider positions stored in 0.5 steps")
+    expect(CourseOptionStops.waitLabel(0) == "不等待" && CourseOptionStops.waitLabel(1) == "1 秒"
+           && CourseOptionStops.waitLabel(2.5) == "2.5 秒" && CourseOptionStops.waitLabel(10) == "10 秒", "wait labels")
+    var p = 0.0
+    while p <= 10 {
+        let v = CourseOptionStops.wait(at: p)
+        expect(v == nil || (v! > 0 && v! <= 10 && (v! * 2).rounded() == v! * 2), "wait \(p) stored in range")
+        p += 0.5
+    }
 }
 
 if failures == 0 {

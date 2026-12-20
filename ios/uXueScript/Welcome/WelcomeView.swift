@@ -70,11 +70,12 @@ struct WelcomeView: View {
 
                     header
                         .opacity(1 - collapse)
-                        .scaleEffect(1 - 0.12 * collapse, anchor: .topLeading)
+                        .scaleEffect(1 - 0.12 * collapse, anchor: .top)
                         .blur(radius: reduceMotion ? 0 : 6 * collapse)
                         .padding(.horizontal, 24)
 
                     // Build 15 (plan C): account chip, then the 「今天」 card right under it.
+                    // Build 16: the chip is centred under the header; the card stays full width.
                     accountRow
                         .padding(.horizontal, 24)
                         .padding(.top, 26)
@@ -95,13 +96,20 @@ struct WelcomeView: View {
             }
             .coordinateSpace(name: "welcomeScroll")
             .scrollIndicators(.hidden)
+            // Build 16: the container is shown at once, NOT faded with the intro's dissolve. Every
+            // item inside is still transparent (WelcomeFloat) until it floats in. In build 15 the
+            // container faded in on the dissolve's ease-in, so the clock (first item, no delay)
+            // finished most of its blur-in while the whole page was still nearly invisible — the
+            // clock looked as if it had no blur-in while the later items did.
             .opacity(holding ? 0 : 1)
+            .transaction(value: holding) { $0.animation = nil }
 
             compactHeader
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomBar
                 .opacity(holding ? 0 : 1)
+                .transaction(value: holding) { $0.animation = nil }
         }
         .overlay {
             if introPending || introRunning {
@@ -242,40 +250,44 @@ struct WelcomeView: View {
 
     // MARK: Header
 
-    /// Build 15 plan C 「更粗」: big heavy rounded clock top-left, 「周X · M月D日」 in bold, the
-    /// greeting on two light lines. Each item floats in from a blur (clock first) and blurs out
-    /// with the layer. The block drifts a few points per minute (burn-in).
+    /// Build 16: centred header — clock, 「周X · M月D日」, the greeting (centred lines). The clock is
+    /// SF Rounded semibold ~100 pt with slightly tighter tracking and a soft primary gradient. Each
+    /// item floats in from a blur (clock first) and blurs out with the layer. The block drifts a
+    /// few points per minute around the centre (burn-in).
     private var header: some View {
         TimelineView(.everyMinute) { context in
             let drift = WelcomeClock.drift(context.date)
             let greeting = GreetingPicker.twoLines(layer.greetingLine, nickname: app.config.welcome.nickname)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(WelcomeClock.clockText(context.date))
-                    .font(.system(size: 112, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: WelcomeClock.clockText(context.date))
-                    .accessibilityLabel(Self.spokenTime(context.date))
+            let spot = clockSpot
+            VStack(alignment: .center, spacing: 0) {
+                // The clock is its own view (its digit roll animation stays inside it) and is
+                // flattened before the float, so the float's blur / opacity act on the finished
+                // glyphs as one layer instead of going through the numericText renderer.
+                WelcomeClockFace(text: WelcomeClock.clockText(context.date),
+                                 spoken: Self.spokenTime(context.date),
+                                 animateDigits: !reduceMotion)
+                    .compositingGroup()
+                    .modifier(float(0, clock: true))
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.frame(in: .global).midY
                     } action: { value in
-                        clockSpot.midY = value
+                        // Off the current layout pass (never in the first frame's update).
+                        DispatchQueue.main.async { spot.midY = value }
                     }
-                    .modifier(float(0, clock: true))
                 Text(WelcomeClock.dateLine(context.date))
                     .font(.title3.weight(.bold))
                     .foregroundStyle(Color.primary.opacity(0.78))
+                    .multilineTextAlignment(.center)
                     .padding(.top, 2)
                     .modifier(float(1))
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .center, spacing: 2) {
                     Text(greeting.first)
                     if let second = greeting.second {
                         Text(second)
                     }
                 }
                 .font(.system(size: 30, weight: .light))
+                .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
                 .fixedSize(horizontal: false, vertical: true)
@@ -283,7 +295,7 @@ struct WelcomeView: View {
                 .accessibilityElement(children: .combine)
                 .modifier(float(2))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
             .offset(x: drift.x, y: drift.y)
             .animation(reduceMotion ? nil : .easeInOut(duration: 1.2), value: drift.x + drift.y * 10)
         }
@@ -315,7 +327,7 @@ struct WelcomeView: View {
 
     private var shownID: UUID? { page ?? app.config.tabs.active }
 
-    /// The account capsule, left-aligned under the greeting. With several accounts it is a menu (切换账号).
+    /// The account capsule, centred under the greeting (build 16). With several accounts it is a menu (切换账号).
     @ViewBuilder
     private var accountRow: some View {
         if let id = shownID, let session = app.sessions[id] {
@@ -344,7 +356,7 @@ struct WelcomeView: View {
                                 label: app.displayLabel(for: id), menu: false)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 
@@ -404,7 +416,7 @@ struct WelcomeView: View {
     private var bottomBar: some View {
         VStack(spacing: 8) {
             enterButton
-            Text("v\(AppInfo.version) (\(AppInfo.build)) · 后台保活 \(app.keepAliveEnabled ? "已开启" : "已关闭")")
+            Text("v\(AppInfo.version) (\(AppInfo.build)) · 后台保活（实验性）\(app.keepAliveEnabled ? "已开启" : "已关闭")")
                 .font(.footnote)
                 .foregroundStyle(.tertiary)
         }
@@ -467,6 +479,29 @@ private struct AccountChip: View {
     }
 }
 
+/// Build 16 big clock: SF Rounded semibold ~100 pt, slightly negative tracking, monospaced
+/// digits, a soft primary → 75 % primary gradient (light and dark). The minute change rolls the
+/// digits (`numericText`); that animation is scoped to this view only.
+private struct WelcomeClockFace: View {
+    let text: String
+    let spoken: String
+    let animateDigits: Bool
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 100, weight: .semibold, design: .rounded))
+            .tracking(-2)
+            .monospacedDigit()
+            .minimumScaleFactor(0.5)
+            .lineLimit(1)
+            .foregroundStyle(LinearGradient(colors: [Color.primary.opacity(0.92), Color.primary.opacity(0.72)],
+                                            startPoint: .top, endPoint: .bottom))
+            .contentTransition(.numericText())
+            .animation(animateDigits ? .smooth(duration: 0.4) : nil, value: text)
+            .accessibilityLabel(spoken)
+    }
+}
+
 /// Where the big clock currently is (see `WelcomeView.intro`).
 final class ClockSpot {
     var midY: CGFloat?
@@ -524,7 +559,7 @@ struct WelcomeFloat: ViewModifier {
                 : .smooth(duration: WelcomeEntrance.duration(speed: speed))
                     .delay(WelcomeEntrance.delay(order: order, speed: speed))
         content
-            .scaleEffect(visible || !motion ? 1 : WelcomeEntrance.scale, anchor: .leading)
+            .scaleEffect(visible || !motion ? 1 : WelcomeEntrance.scale, anchor: .center)
             .offset(y: visible || !motion ? 0 : WelcomeEntrance.rise)
             .blur(radius: visible || !motion ? 0 : blur)
             .opacity(visible ? 1 : 0)

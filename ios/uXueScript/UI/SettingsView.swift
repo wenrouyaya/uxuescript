@@ -3,8 +3,11 @@ import SwiftUI
 /// Replaces TheCourseConfigPanel + TheGeneralPanel + the account tab strip.
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
-    @State private var speedDraft = ""
-    @State private var cdDraft = ""
+    /// Build 16: 倍速 / 等待时间 are sliders (no keyboard). Positions while dragging; saved on release.
+    @State private var speedIndex: Double = 0
+    @State private var waitPosition: Double = CourseOptionStops.waitDefault
+    @State private var editingSpeed = false
+    @State private var editingWait = false
     @State private var error: String?
     @State private var confirmAction: ResetAction?
     @State private var busy = false
@@ -18,7 +21,7 @@ struct SettingsView: View {
     @State private var nicknameDraft = ""
     @FocusState private var focus: Field?
 
-    enum Field: Hashable { case speed, cd, nickname }
+    enum Field: Hashable { case nickname }
 
     enum ResetAction: Identifiable {
         case clear, factory
@@ -43,7 +46,10 @@ struct SettingsView: View {
                 ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
                 KeyboardDoneToolbar(visible: focus != nil) { focus = nil }
             }
-            .onAppear(perform: reloadDrafts)
+            .onAppear {
+                clampSavedOptions()
+                reloadDrafts()
+            }
             .onDisappear { commit(focus) }
             .onChange(of: focus) { old, new in
                 // Leaving a field saves it (number pads have no return key).
@@ -114,32 +120,32 @@ struct SettingsView: View {
     }
 
     private var courseSection: some View {
-        GlassSection("课程", footer: "倍速：例如 2 表示两倍速，播放时保持该倍速；任务点有观看时长要求时自动关闭锁定。等待时间：每次填题、开始任务或发送互动题验证请求前等待，默认 1 秒，上下浮动 25%。修改在下次页面加载时生效；旧版主页在下次点击主页或启动时生效。", order: 0) {
-            LabeledContent {
-                TextField("留空不调整", text: $speedDraft)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .focused($focus, equals: .speed)
-                    .onSubmit(saveOptions)
-            } label: {
-                SettingsIcon("视频倍速", symbol: "gauge.with.dots.needle.67percent")
+        GlassSection("课程", footer: "倍速：不调整，或 1.0 / 1.5 / 2.0 倍速，播放时保持该倍速；任务点有观看时长要求时自动关闭锁定。等待时间：每次填题、开始任务或发送互动题验证请求前等待，0–10 秒（0 为不等待），默认 1 秒，上下浮动 25%。松手即保存；修改在下次页面加载时生效；旧版主页在下次点击主页或启动时生效。", order: 0) {
+            sliderRow(title: "视频倍速", symbol: "gauge.with.dots.needle.67percent", color: .blue,
+                      value: CourseOptionStops.speedLabel(Int(speedIndex.rounded()))) {
+                Slider(value: $speedIndex, in: 0...Double(CourseOptionStops.speedMaxIndex), step: 1, onEditingChanged: { editing in
+                    editingSpeed = editing
+                    if !editing { saveOptions() }
+                })
+                .accessibilityLabel("视频倍速")
+                .accessibilityValue(CourseOptionStops.speedLabel(Int(speedIndex.rounded())))
+                .onChange(of: speedIndex) { _, _ in
+                    // Accessibility adjustments (no drag) save at once; a drag saves on release.
+                    if !editingSpeed { saveOptions() }
+                }
             }
-            .iconRow()
-            LabeledContent {
-                TextField("留空不等待", text: $cdDraft)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .focused($focus, equals: .cd)
-                    .onSubmit(saveOptions)
-            } label: {
-                SettingsIcon("等待时间（秒）", symbol: "timer", color: .orange)
+            sliderRow(title: "等待时间", symbol: "timer", color: .orange,
+                      value: CourseOptionStops.waitLabel(waitPosition)) {
+                Slider(value: $waitPosition, in: 0...CourseOptionStops.waitMax, step: CourseOptionStops.waitStep, onEditingChanged: { editing in
+                    editingWait = editing
+                    if !editing { saveOptions() }
+                })
+                .accessibilityLabel("等待时间")
+                .accessibilityValue(CourseOptionStops.waitLabel(waitPosition))
+                .onChange(of: waitPosition) { _, _ in
+                    if !editingWait { saveOptions() }
+                }
             }
-            .iconRow()
-            Button("保存倍速与等待时间") {
-                focus = nil
-                saveOptions()
-            }
-            .cellButton()
             Toggle(isOn: Binding(get: { app.config.options.muteWebview }, set: { value in
                 var options = app.config.options
                 options.muteWebview = value
@@ -157,6 +163,26 @@ struct SettingsView: View {
             }
             .iconRow()
         }
+    }
+
+    /// Title (icon badge) with the live value on the right, the slider underneath.
+    private func sliderRow<S: View>(title: String, symbol: String, color: Color, value: String,
+                                    @ViewBuilder slider: () -> S) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                SettingsIcon(title, symbol: symbol, color: color)
+                Spacer(minLength: 8)
+                Text(value)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .animation(.snappy, value: value)
+                    .accessibilityHidden(true)
+            }
+            slider()
+                .padding(.leading, RowMetrics.iconTextLeading - RowMetrics.horizontalPadding)
+        }
+        .iconRow()
     }
 
     private var accountsSection: some View {
@@ -260,7 +286,7 @@ struct SettingsView: View {
     }
 
     private var deviceSection: some View {
-        GlassSection("运行", footer: "iOS 会暂停后台应用的网页。「静音音频」只保住应用本身；「后台保活（实验）」在课程网页里播放听不见的音频，并让课程视频以 1% 音量（不静音）播放，尽量让网页在后台和锁屏时继续运行。运行中每 10 秒在「日志」记录一次心跳，可用来检查后台是否被暂停。如果听到课程声音，请关闭此项。", order: 3) {
+        GlassSection("运行", footer: "iOS 会暂停后台应用的网页。「静音音频」只保住应用本身；「后台保活（实验性）」在课程网页里播放听不见的音频，并让课程视频以 1% 音量（不静音）播放，尽量让网页在后台和锁屏时继续运行。运行中每 10 秒在「日志」记录一次心跳，可用来检查后台是否被暂停。如果听到课程声音，请关闭此项。", order: 3) {
             Toggle(isOn: Binding(get: { app.config.device.keepScreenOn }, set: { value in
                 var device = app.config.device
                 device.keepScreenOn = value
@@ -274,7 +300,7 @@ struct SettingsView: View {
                 device.backgroundAudio = value
                 app.setDevice(device)
             })) {
-                SettingsIcon("后台保活（静音音频）", symbol: "waveform", color: .green)
+                SettingsIcon("后台保活（静音音频 · 实验性）", symbol: "waveform", color: .green)
             }
             .iconRow()
             Toggle(isOn: Binding(get: { app.config.device.pageKeepAlive }, set: { value in
@@ -282,7 +308,7 @@ struct SettingsView: View {
                 device.pageKeepAlive = value
                 app.setDevice(device)
             })) {
-                SettingsIcon("后台保活（实验）", symbol: "bolt.fill", color: .green)
+                SettingsIcon("后台保活（实验性）", symbol: "bolt.fill", color: .green)
             }
             .iconRow()
         }
@@ -316,7 +342,6 @@ struct SettingsView: View {
 
     private func commit(_ field: Field?) {
         switch field {
-        case .speed?, .cd?: saveOptions()
         case .nickname?: saveNickname()
         case nil: break
         }
@@ -333,36 +358,36 @@ struct SettingsView: View {
     /// Assigns only what changed, so entering the page does not re-render it in its first frame.
     private func reloadDrafts() {
         let nickname = app.config.welcome.nickname
-        let speed = app.config.options.lockSpeed.map { Self.format($0) } ?? ""
-        let cd = app.config.options.switchingCd.map { Self.format($0) } ?? ""
+        let speed = Double(CourseOptionStops.speedIndex(app.config.options.lockSpeed))
+        let wait = CourseOptionStops.waitPosition(app.config.options.switchingCd)
         if nicknameDraft != nickname { nicknameDraft = nickname }
-        if speedDraft != speed { speedDraft = speed }
-        if cdDraft != cd { cdDraft = cd }
+        if speedIndex != speed { speedIndex = speed }
+        if waitPosition != wait { waitPosition = wait }
     }
 
-    private static func format(_ value: Double) -> String {
-        value.rounded() == value ? String(Int(value)) : String(value)
-    }
-
-    /// Empty disables; otherwise a positive number (desktop `optionalPositiveNumber`).
-    private func saveOptions() {
-        func parse(_ text: String) -> (ok: Bool, value: Double?) {
-            let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-            if trimmed.isEmpty { return (true, nil) }
-            guard let value = Double(trimmed), value > 0, value.isFinite else { return (false, nil) }
-            return (true, value)
-        }
-        let speed = parse(speedDraft)
-        let cd = parse(cdDraft)
-        guard speed.ok, cd.ok else {
-            error = "请输入大于 0 的数字，或留空关闭"
-            reloadDrafts()
-            return
-        }
+    /// Build 16: a saved 倍速 that is not one of the stops (old free-text value, e.g. 3 or 1.25)
+    /// becomes the nearest stop, anything above 2.0 becomes 2.0; 等待时间 above 10 s becomes 10 s.
+    /// Written back only when it changes something.
+    private func clampSavedOptions() {
         var options = app.config.options
-        options.lockSpeed = speed.value
-        options.switchingCd = cd.value
+        options.lockSpeed = CourseOptionStops.clampedSpeed(options.lockSpeed)
+        options.switchingCd = CourseOptionStops.clampedWait(options.switchingCd)
         if options != app.config.options { app.setOptions(options) }
-        reloadDrafts()
+    }
+
+    /// Saves the slider positions (only what changed): 倍速 stop → nil / 1.0 / 1.5 / 2.0,
+    /// 等待时间 0 → nil (不等待), else 0.5…10 s.
+    /// A slider still where the saved value puts it leaves that value untouched (e.g. a saved 3.3 s
+    /// shows as 3.5 s but is only rewritten when the slider is moved).
+    private func saveOptions() {
+        var options = app.config.options
+        let speed = Int(speedIndex.rounded())
+        if speed != CourseOptionStops.speedIndex(options.lockSpeed) {
+            options.lockSpeed = CourseOptionStops.speed(at: speed)
+        }
+        if waitPosition != CourseOptionStops.waitPosition(options.switchingCd) {
+            options.switchingCd = CourseOptionStops.wait(at: waitPosition)
+        }
+        if options != app.config.options { app.setOptions(options) }
     }
 }

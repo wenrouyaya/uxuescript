@@ -77,6 +77,15 @@ struct RootView: View {
         // switch render the full page offscreen).
         let effects = !reduceMotion && app.selectedTab != .course
         ZStack {
+            // Build 16: one shared full-bleed background (the same ambient gradient, follows light /
+            // dark) behind BOTH layers. While the welcome layer fades and the workspace scales
+            // 0.96 → 1, the strips the scaled workspace does not cover (status bar / Dynamic Island
+            // at the top, the home-indicator strip at the bottom) showed the hosting view's plain
+            // system background — the white flash of build 15. Static (no drift), never hit-tested;
+            // only the foreground layers cross-fade over it. Nothing on or around the 课程 web view
+            // changes (it sits inside WorkspaceView, above this).
+            AmbientBackground(animated: false)
+
             WorkspaceView()
                 .scaleEffect(welcome && effects ? 0.96 : 1)
                 .allowsHitTesting(!welcome)
