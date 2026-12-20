@@ -137,9 +137,9 @@ enum OKLCH {
 
 /// Build 21: every theme's automatic light and dark variant (user, 2026-12-20: 「做柔和一些」 — b20's
 /// saturated meshes under a veil looked neon / milky). The system appearance picks the variant:
-/// - light (dark text), build 22 (user: light mode 「闪眼睛」): dimmed pastel — blobs at OKLCH
-///   L 0.78–0.86 (designed lightness mapped into the band, so themes keep their light/dark spots),
-///   chroma 0.05–0.07 (greys stay grey); base L 0.83–0.86, chroma ≤ 0.03. Nothing in the mesh is
+/// - light (dark text), build 22 (user: light mode 「闪眼睛」): dimmed pastel — blobs spread over OKLCH
+///   L 0.77–0.86 by their designed lightness order (contrast for the flow to show), chroma 0.06–0.07
+///   (greys stay grey); base (centre) L 0.86, chroma ≤ 0.04. Nothing in the mesh is
 ///   brighter than L 0.88 (`lightCap`) — no near-white centre — and the flow's colour breathing
 ///   only mixes these colours, so it never goes brighter either;
 /// - dark (white text): deep — base L ≤ 0.17, chroma ≤ 0.035; blobs at L 0.36–0.54 (light colours mapped
@@ -150,14 +150,12 @@ enum OKLCH {
 ///   on the glass card (≥ 3:1).
 /// 纯白 / 纯黑: flat; in the other appearance they show the system grouped background colour.
 enum ThemeVariant {
-    static let lightLightness = 0.78...0.86
-    static let lightChroma = 0.05...0.07
-    static let lightBaseLightness = 0.83...0.86
-    static let lightBaseChroma = 0.03
+    static let lightLightness = 0.77...0.86
+    static let lightChroma = 0.06...0.07
+    static let lightBaseLightness = 0.86
+    static let lightBaseChroma = 0.04
     /// Build 22: no light-mode mesh colour is brighter than this (OKLCH L).
     static let lightCap = 0.88
-    /// Designed lightness range mapped onto the light bands (darker / lighter designs keep their order).
-    static let lightSource = 0.6...0.98
     static let darkLightness = 0.36...0.54
     static let darkChroma = 0.12
     static let darkBaseLightness = 0.17
@@ -166,17 +164,26 @@ enum ThemeVariant {
     static let minContrast = 3.2
     static let veilCap = 0.25
 
-    /// `l` (designed lightness) mapped linearly from `lightSource` into `band`.
-    static func lightMap(_ l: Double, into band: ClosedRange<Double>) -> Double {
-        let t = min(max((l - lightSource.lowerBound) / (lightSource.upperBound - lightSource.lowerBound), 0), 1)
-        return band.lowerBound + t * (band.upperBound - band.lowerBound)
+    /// Build 22: light blobs spread over the whole band by their designed lightness order (darkest →
+    /// L 0.77 … lightest → L 0.86), so the mesh has enough internal contrast for the flow to show —
+    /// b22's first cut mapped the designed L linearly and pastel blobs all landed within ±0.01.
+    static func lightRanks(_ colours: [UInt32]) -> [Int] {
+        let order = colours.indices.sorted { a, b in
+            let la = OKLCH.of(colours[a]).l, lb = OKLCH.of(colours[b]).l
+            return la != lb ? la < lb : a < b
+        }
+        var ranks = Array(repeating: 0, count: colours.count)
+        for (rank, index) in order.enumerated() { ranks[index] = rank }
+        return ranks
     }
 
-    static func lightBlob(_ colour: UInt32) -> UInt32 {
+    static func lightBlob(_ colour: UInt32, rank: Int, count: Int) -> UInt32 {
         let v = OKLCH.of(colour)
+        let t = count > 1 ? Double(min(max(rank, 0), count - 1)) / Double(count - 1) : 1
+        let l = lightLightness.lowerBound + t * (lightLightness.upperBound - lightLightness.lowerBound)
         // Greys stay grey; coloured blobs get a calm, even chroma.
         let c = v.c < 0.02 ? v.c : min(max(v.c, lightChroma.lowerBound), lightChroma.upperBound)
-        return OKLCH.hex(.init(l: lightMap(v.l, into: lightLightness), c: c, h: v.h))
+        return OKLCH.hex(.init(l: l, c: c, h: v.h))
     }
 
     static func darkBlob(_ colour: UInt32) -> UInt32 {
@@ -188,7 +195,7 @@ enum ThemeVariant {
 
     static func lightBase(_ colour: UInt32) -> UInt32 {
         let v = OKLCH.of(colour)
-        return OKLCH.hex(.init(l: lightMap(v.l, into: lightBaseLightness), c: min(v.c, lightBaseChroma), h: v.h))
+        return OKLCH.hex(.init(l: lightBaseLightness, c: min(v.c, lightBaseChroma), h: v.h))
     }
 
     /// Build 22: never brighter than `lightCap` (lowers OKLCH L, keeps hue).
@@ -234,7 +241,10 @@ enum ThemeVariant {
             blobs = designed.blobs.map { readable(ThemeMath.blend(darkBlob($0), over: base, darkSpotOpacity), dark: true) }
         } else {
             base = capped(readable(lightBase(designed.base), dark: false))
-            blobs = designed.blobs.map { capped(readable(lightBlob($0), dark: false)) }
+            let ranks = lightRanks(designed.blobs)
+            blobs = designed.blobs.indices.map { i in
+                capped(readable(lightBlob(designed.blobs[i], rank: ranks[i], count: designed.blobs.count), dark: false))
+            }
         }
         let veil = ThemeMath.veil(for: [base] + blobs, lightText: dark, cap: veilCap)
         return ThemeSpec(base: base, blobs: blobs, accent: accent(designed.rawAccent, dark: dark),

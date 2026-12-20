@@ -673,13 +673,18 @@ do {
                 if !spec.solid {
                     expect(Set(spec.meshColours).count >= 3, "\(name): a real gradient")
                     // Build 21 soft variants: pastel in light mode, deep in dark mode.
+                    if !systemDark {
+                        // Build 22: enough internal contrast for the flow (blobs spread ≥ 0.07 L).
+                        let ls = spec.blobs.map { OKLCH.of($0).l }
+                        expect((ls.max() ?? 0) - (ls.min() ?? 0) >= 0.07, "\(name): light blobs spread \(ls)")
+                    }
                     for colour in spec.meshColours {
                         let l = OKLCH.of(colour).l
                         if systemDark {
                             expect(l <= 0.6, "\(name): deep colour (L \(l))")
                         } else {
                             // Build 22: dimmed pastel (light mode 「闪眼睛」): L 0.77–0.88, no near-white.
-                            expect(l >= 0.77 && l <= ThemeVariant.lightCap, "\(name): dimmed pastel colour (L \(l))")
+                            expect(l >= 0.76 && l <= ThemeVariant.lightCap, "\(name): dimmed pastel colour (L \(l))")
                             expect(OKLCH.of(colour).c <= 0.075, "\(name): low chroma \(OKLCH.of(colour).c)")
                             expect(ThemeMath.luminance(colour) < 0.75, "\(name): no near-white spot")
                         }
