@@ -44,12 +44,12 @@ do {
         expect(GreetingSlot.slot(hour: hour) == slot, "hour \(hour) → \(slot), got \(GreetingSlot.slot(hour: hour))")
     }
     for slot in GreetingSlot.allCases {
-        expect(slot.lines.count == 10, "\(slot) has 10 lines (\(slot.lines.count))")
-        expect(Set(slot.lines).count == 10, "\(slot) lines unique")
+        expect(slot.lines.count >= 3, "\(slot) keeps some of the user's own lines (\(slot.lines.count))")
+        expect(Set(slot.lines).count == slot.lines.count, "\(slot) lines unique")
     }
-    expect(GreetingSlot.morning.lines.first == "早上好呀 ☀️", "verbatim first morning line")
-    expect(GreetingSlot.midnight.lines.last == "晚安，做个好梦", "verbatim last midnight line")
-    expect(GreetingSlot.lateNight.lines.contains("夜猫子你好 🌙"), "verbatim emoji line")
+    expect(GreetingSlot.morning.lines.first == "早上好呀 ☀️", "first morning line")
+    expect(GreetingSlot.midnight.lines.last == "晚安，做个好梦 🌟", "last midnight line (+ emoji, build 19)")
+    expect(GreetingSlot.lateNight.lines.contains("夜猫子你好 🌙"), "emoji line kept")
 }
 
 do {
@@ -59,39 +59,42 @@ do {
         return first.properties.isEmoji && first.value > 0x2000
     }
     func visibleCount(_ line: String) -> Int { line.filter { !isEmoji($0) && $0 != " " }.count }
-    let banned = ["刷", "挂", "作弊", "代学", "秒过", "外挂", "脚本"]
+    // Build 19: greetings are never about studying (the user finds it stressful).
+    let banned = ["期末", "考试", "考研", "四六级", "DDL", "作业", "上课", "下课", "早八", "图书馆", "刷", "学习", "学",
+                  "课", "进度", "复习", "挂", "放学", "自习", "笔记", "听讲", "考", "作弊", "脚本", "外挂", "代学",
+                  "秒过", "论文", "老师", "成绩", "绩点", "专注", "效率"]
     var allLines = GreetingSlot.allCases.flatMap { $0.lines }
     allLines += GreetingExtras.all
     for line in allLines {
         expect(visibleCount(line) <= 14, "≤ 14 characters: \(line) (\(visibleCount(line)))")
         let t = GreetingPicker.twoLines(line, nickname: "")
         expect(visibleCount(t.first) <= 14 && visibleCount(t.second ?? "") <= 14, "each shown line fits: \(line)")
+        // Build 19: at least one emoji, anywhere in the line (start, middle or end).
+        expect(line.contains(where: isEmoji), "has an emoji: \(line)")
+        expect(visibleCount(line) >= 3, "has text besides the emoji: \(line)")
+        expect(!banned.contains { line.contains($0) }, "no study wording: \(line)")
     }
-    for line in GreetingExtras.all {
-        let emojis = line.filter(isEmoji)
-        expect(emojis.count == 1, "exactly one emoji: \(line)")
-        expect(line.last.map(isEmoji) == true, "emoji at the end: \(line)")
-        expect(line.contains(" ") && line.split(separator: " ").count == 2, "one space before the emoji: \(line)")
-        expect(!banned.contains { line.contains($0) }, "no risky wording: \(line)")
-    }
-    expect(Set(GreetingExtras.all).count == GreetingExtras.all.count, "extra lines unique")
+    // No line twice, across every pool (user's own + extras + weekend / weekday + quiet / busy).
+    var counts: [String: Int] = [:]
+    for line in allLines { counts[line, default: 0] += 1 }
+    let repeated = counts.filter { $0.value > 1 }.map(\.key)
+    expect(repeated.isEmpty, "no duplicate greeting lines across pools: \(repeated)")
+    // At least double the build-18 pools: 18 per slot → ≥ 36; weekend / weekday 2 → ≥ 4; quiet / busy 1 → ≥ 2.
     for slot in GreetingSlot.allCases {
-        let extra = GreetingExtras.slot[slot]?.count ?? 0
-        expect(extra >= 8 && extra <= 12, "\(slot): 8–12 extra lines (\(extra))")
-        expect((GreetingExtras.weekend[slot]?.count ?? 0) >= 2 && (GreetingExtras.weekday[slot]?.count ?? 0) >= 2, "\(slot): weekday + weekend lines")
-        expect((GreetingExtras.exam[slot]?.count ?? 0) >= 1, "\(slot): 考试季 line")
-        expect((GreetingExtras.progress[slot]?.count ?? 0) >= 1, "\(slot): progress line")
+        let total = slot.lines.count + (GreetingExtras.slot[slot]?.count ?? 0)
+        expect(total >= 36, "\(slot): ≥ 36 lines (\(total))")
+        expect((GreetingExtras.weekend[slot]?.count ?? 0) >= 4 && (GreetingExtras.weekday[slot]?.count ?? 0) >= 4, "\(slot): ≥ 4 weekday + weekend lines")
+        expect((GreetingExtras.progress[slot]?.count ?? 0) >= 2 && (GreetingExtras.noProgress[slot]?.count ?? 0) >= 2, "\(slot): ≥ 2 quiet / busy lines")
     }
+    expect(allLines.count >= 380, "pools doubled (\(allLines.count))")
 
     // Deterministic: same context → same line, every time.
     let sat = date(2026, 12, 19, 14, 10)   // Saturday afternoon, December
     let monJune = date(2026, 6, 15, 8, 0)  // Monday morning, June
     let c1 = GreetingContext(date: sat, progress: .studied, calendar: calendar)
-    expect(c1.slot == .afternoon && c1.weekend && c1.examSeason && c1.dayKey == "2026-12-19", "context fields \(c1)")
+    expect(c1.slot == .afternoon && c1.weekend && c1.dayKey == "2026-12-19", "context fields \(c1)")
     let c2 = GreetingContext(date: monJune, progress: .nothing, calendar: calendar)
-    expect(c2.slot == .morning && !c2.weekend && !c2.examSeason, "weekday, no 考试季")
-    expect(GreetingContext(date: date(2027, 1, 10, 9), progress: nil, calendar: calendar).examSeason, "January = 考试季")
-    expect(!GreetingContext(date: date(2027, 2, 1, 9), progress: nil, calendar: calendar).examSeason, "February ≠ 考试季")
+    expect(c2.slot == .morning && !c2.weekend, "weekday")
     for context in [c1, c2] {
         let line = GreetingPicker.line(for: context)
         for _ in 0..<50 { expect(GreetingPicker.line(for: context) == line, "no flicker") }
@@ -101,9 +104,8 @@ do {
     expect(GreetingPicker.line(for: GreetingContext(date: sat.addingTimeInterval(3600), progress: .studied, calendar: calendar))
            == GreetingPicker.line(for: c1), "same slot later that day → same line")
     expect(c1.pool.contains(GreetingExtras.weekend[.afternoon]![0]) && !c1.pool.contains(GreetingExtras.weekday[.afternoon]![0]), "weekend pool")
-    expect(c1.pool.contains(GreetingExtras.exam[.afternoon]![0]), "考试季 pool in December")
     expect(c1.pool.contains(GreetingExtras.progress[.afternoon]![0]) && !c1.pool.contains(GreetingExtras.noProgress[.afternoon]![0]), "progress pool")
-    expect(c2.pool.contains(GreetingExtras.noProgress[.morning]![0]) && !c2.pool.contains(GreetingExtras.exam[.morning]![0]), "no-progress pool, no 考试季")
+    expect(c2.pool.contains(GreetingExtras.noProgress[.morning]![0]) && !c2.pool.contains(GreetingExtras.progress[.morning]![0]), "quiet-day pool")
     expect(c2.pool.contains(GreetingExtras.weekday[.morning]![0]), "weekday pool")
     for slot in GreetingSlot.allCases {
         expect(slot.lines.allSatisfy { c1.slot != slot || c1.pool.contains($0) }, "user's own lines stay in the pool")
@@ -424,8 +426,8 @@ do {
     expect(abs(a.x - b.x) <= 3 && abs(a.y - b.y) <= 3, "drift steps are small")
 
     // Greeting on two lines: text unchanged, broken after the first 「，」; 称呼 on its own line.
-    let g1 = GreetingPicker.twoLines("晚上好，刷完早点睡哦 🌙", nickname: "")
-    expect(g1.first == "晚上好，" && g1.second == "刷完早点睡哦 🌙", "split after the first comma")
+    let g1 = GreetingPicker.twoLines("晚上好，早点睡哦 🌙", nickname: "")
+    expect(g1.first == "晚上好，" && g1.second == "早点睡哦 🌙", "split after the first comma")
     let g2 = GreetingPicker.twoLines("夜猫子你好 🌙", nickname: "")
     expect(g2.first == "夜猫子你好 🌙" && g2.second == nil, "no comma → one line")
     let g3 = GreetingPicker.twoLines("早上好，记得吃早餐", nickname: "  小明 ")
