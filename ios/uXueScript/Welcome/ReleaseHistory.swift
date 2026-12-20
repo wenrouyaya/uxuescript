@@ -59,7 +59,7 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     static let all: [BuildRelease] = [
-        BuildRelease(build: 23, date: "2026-12-20", commit: "05b0707", notes: [
+        BuildRelease(build: 23, date: "2026-12-20", commit: "29b4918", notes: [
             "关于新增「免责声明」",
             "说明隐私与数据：不保存账号密码、不收集个人信息",
         ], sections: [
