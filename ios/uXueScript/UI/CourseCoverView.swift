@@ -233,7 +233,7 @@ private struct CourseCoverContent: View {
                     }
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel(Text("已运行 ") + Text(started, style: .relative))
+                    .accessibilityLabel(Text("已运行 \(started, style: .relative)"))
                 }
             }
             if let detail = state.detail {
