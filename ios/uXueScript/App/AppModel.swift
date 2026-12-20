@@ -34,7 +34,7 @@ final class AppModel: ObservableObject {
         self.loadWarning = warning
         AppLog.shared.setMinimumLevel(config.logLevel)
         if let warning { logWarn(warning) }
-        logInfo("uXueScript iOS \(AppInfo.version) 启动，恢复 \(config.tabs.items.count) 个账号")
+        logInfo("uXueScript iOS \(AppInfo.version) (\(AppInfo.build))（脚本 \(AppInfo.coreVersion)）启动，恢复 \(config.tabs.items.count) 个账号")
         // Build 13 (课程 tap crash): the web views below must be created after UIApplicationMain
         // (see UXSApp.init). Diagnostic only, logged in 日志 → 网页.
         if !Self.uiApplicationExists() {

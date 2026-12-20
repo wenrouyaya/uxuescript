@@ -270,7 +270,7 @@ struct AppConfigData: Codable {
 
     static func makeDefault() -> AppConfigData {
         AppConfigData(
-            version: AppInfo.version,
+            version: AppInfo.coreVersion,
             tabs: TabsConfig.makeDefault(),
             logLevel: "INFO",
             options: OptionsConfig(),
@@ -283,12 +283,19 @@ struct AppConfigData: Codable {
 }
 
 enum AppInfo {
+    /// The iOS app's own version (CFBundleShortVersionString, app + Live Activity): 1.0 = 正式版 1.0
+    /// (build 17). Shown in the UI only.
     static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
     static var build: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
     }
+    /// Version of the shared uXueScript scripts / config / provider presets this port is built from
+    /// (upstream unraous/uxuescript v2.5.12). Kept separate from the app version (build 17): the
+    /// config file's `version` (built-in provider refresh on change) and the LLM User-Agent stay on
+    /// the upstream version, exactly as before the app moved to 1.0.
+    static let coreVersion = "2.5.12"
     static let homepage = "https://github.com/unraous/uxuescript"
     static let desktopUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15"
@@ -325,7 +332,7 @@ enum ConfigStore {
         do {
             let data = try Data(contentsOf: url)
             var config = try JSONDecoder().decode(AppConfigData.self, from: data)
-            let versionChanged = config.version != AppInfo.version
+            let versionChanged = config.version != AppInfo.coreVersion
             for (id, preset) in AppConfigData.defaultProviders() {
                 guard var provider = config.providers[id] else {
                     config.providers[id] = preset
@@ -349,7 +356,7 @@ enum ConfigStore {
             } else if !config.tabs.items.contains(where: { $0.id == config.tabs.active }) {
                 config.tabs.active = config.tabs.items[0].id
             }
-            config.version = AppInfo.version
+            config.version = AppInfo.coreVersion
             if !config.decodeIssues.isEmpty {
                 return (config, "config.json 中的 \(config.decodeIssues.joined(separator: "、")) 无法解析，本次运行已用默认值代替且暂停保存，请修复后重启")
             }

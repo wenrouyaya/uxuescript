@@ -50,18 +50,19 @@ struct ProgressTabView: View {
     }
 }
 
-/// 「今日学习」: the same numbers as the welcome area's 「今天」 card; they roll up from 0 each time
-/// the page's entrance runs (the change happens inside the card's reveal animation).
+/// 「今日学习」: the same numbers as the welcome area's 「今天」 card. Build 17: they no longer roll
+/// up from 0 on every page entrance (the device recording of build 16 showed them mid-roll,
+/// 「1 分 / 2 道」, right as the workspace appeared from the welcome); they fade in with the card at
+/// their real values and only roll when a value really changes.
 private struct TodayStudyRow: View {
     @ObservedObject var session: AccountSession
     let label: String?
-    @Environment(\.pageReveal) private var reveal
 
     var body: some View {
         // One stack, so the glass section sees a single row.
         VStack(spacing: 0) {
             TimelineView(.everyMinute) { context in
-                TodaySummary(session: session, now: context.date, zero: reveal.enabled && !reveal.shown,
+                TodaySummary(session: session, now: context.date, zero: false,
                              title: "今日学习", label: label)
             }
         }

@@ -358,7 +358,8 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         GlassSection("关于", footer: "uXueScript iOS 移植版，基于 unraous/uxuescript，以 GPL-3.0 协议发布。本工具仅供自动化测试与学习交流使用，请遵守相关法律法规及平台规定。", order: 5) {
-            LabeledContent("版本", value: AppInfo.version)
+            LabeledContent("版本", value: "正式版 \(AppInfo.version) (\(AppInfo.build))")
+            LabeledContent("脚本版本", value: AppInfo.coreVersion)
             LabeledContent("作者", value: "柔温温 · Hark")
             Link("项目主页（GPL-3.0）", destination: URL(string: AppInfo.homepage)!)
                 .cellButton()

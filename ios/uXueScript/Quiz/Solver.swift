@@ -30,7 +30,7 @@ enum Solver {
         config.timeoutIntervalForRequest = 600
         config.timeoutIntervalForResource = 1800
         config.httpAdditionalHeaders = [
-            "User-Agent": "uXueScript/\(AppInfo.version)",
+            "User-Agent": "uXueScript/\(AppInfo.coreVersion)",
             "Accept": "application/json",
         ]
         return URLSession(configuration: config)
