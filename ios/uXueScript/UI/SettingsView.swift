@@ -4,7 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
     /// Build 19: 倍速 = the native Slider over four stops; 等待时间 = a row that opens the ruled wheel
-    /// under it; 背景配色 = a row that opens the swatch grid. One expandable row open at a time.
+    /// under it (build 20: the native wheel Picker again); 背景配色 = a row that opens the swatch grid. One expandable row open at a time.
     /// No keyboard. Saved shortly after a change.
     @State private var speedIndex = 0
     @State private var waitIndex = CourseOptionStops.waitIndex(CourseOptionStops.waitDefault)
@@ -276,7 +276,7 @@ struct SettingsView: View {
     }
 
     private var welcomeSection: some View {
-        GlassSection("欢迎区与外观", footer: "称呼会加在欢迎语前面，比如「小明，早上好呀 ☀️」，只存在本机。「页面入场动画」让欢迎页和进度、AI 设置、设置、日志页的卡片依次浮现，「动画速度」调快慢（「欢迎回来」开场不受影响；系统开启「减弱动态效果」时不播放）。轻点「背景配色」展开选择：推荐、渐变、纯白 / 纯黑，或者用「自定义」挑 2–4 个颜色；配色同时决定背景、文字和按钮、进度条的颜色，「随时间」早中晚自动换，「每日轮换」每天换一套。课程网页本身不会变色。", order: 2) {
+        GlassSection("欢迎区与外观", footer: "称呼会加在欢迎语前面，比如「小明，早上好呀 ☀️」，只存在本机。「页面入场动画」让欢迎页和进度、AI 设置、设置、日志页的卡片依次浮现，「动画速度」调快慢（「欢迎回来」开场不受影响；系统开启「减弱动态效果」时不播放）。轻点「背景配色」展开选择：推荐、渐变、纯白 / 纯黑，或者用「自定义」挑 2–4 个颜色；配色决定背景和按钮、进度条的颜色，文字跟随系统浅色 / 深色模式，「随时间」早中晚自动换，「每日轮换」每天换一套。课程网页本身不会变色。", order: 2) {
             LabeledContent {
                 TextField("留空不显示", text: $nicknameDraft)
                     .multilineTextAlignment(.trailing)

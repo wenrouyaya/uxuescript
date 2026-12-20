@@ -126,7 +126,7 @@ enum AboutContent {
         Feature(symbol: "bolt", title: "后台保活（实验性）",
                 detail: "尽量让网页在后台和锁屏时继续运行，iOS 不保证一定有效。"),
         Feature(symbol: "paintpalette", title: "配色",
-                detail: "20 套壁纸风格的渐变配色（含纯白、纯黑），外加「随时间」「每日轮换」和「自定义」，文字、按钮和进度条的颜色都会跟着变。"),
+                detail: "20 套壁纸风格的渐变配色（含纯白、纯黑），外加「随时间」「每日轮换」和「自定义」，按钮和进度条跟着变色，文字跟随系统浅色 / 深色模式。"),
     ]
 }
 
@@ -149,8 +149,31 @@ private struct ReleaseNotes: View {
     }
 }
 
+/// Build 20: one build's full record — commit, then 新增 / 改进 / 修复 / 已知问题 with their items.
+private struct ReleaseDetail: View {
+    let release: BuildRelease
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("提交 \(release.commit)")
+                .font(.footnote.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+            ForEach(release.sections, id: \.kind) { section in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(section.kind.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(section.kind == .known ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
+                    ReleaseNotes(notes: section.items)
+                }
+            }
+        }
+    }
+}
+
 /// Build 19: 关于 → 版本更新历史. Every iOS build, newest first, each a native DisclosureGroup
-/// (version · build, date; 2–6 lines). The current build starts open.
+/// (version · build, date). Build 20: each opens to the build's detailed record (`ReleaseDetail`).
+/// The current build starts open.
 struct ReleaseHistoryView: View {
     @State private var open: Set<Int> = [ReleaseHistory.current.build]
 
@@ -161,7 +184,7 @@ struct ReleaseHistoryView: View {
                     DisclosureGroup(isExpanded: Binding(get: { open.contains(release.build) }, set: { value in
                         if value { open.insert(release.build) } else { open.remove(release.build) }
                     })) {
-                        ReleaseNotes(notes: release.notes)
+                        ReleaseDetail(release: release)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
                     } label: {

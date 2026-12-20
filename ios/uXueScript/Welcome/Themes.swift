@@ -192,6 +192,9 @@ struct ThemeSpec: Equatable {
         guard systemDark, lightText, !solid else { return self }
         var copy = self
         copy.veil = min(0.6, veil + ThemeMath.darkModeDim)
+        // Build 20: the card under the accent got darker with the veil — re-check the accent on it
+        // (an accent darker than the card could otherwise drop below 3:1; found by the b20 tests).
+        copy.accent = ThemeMath.readableAccent(rawAccent, card: copy.card, lightText: lightText)
         return copy
     }
 }

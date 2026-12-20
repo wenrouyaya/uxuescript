@@ -573,20 +573,34 @@ do {
 }
 
 do {
-    // Build 19: 版本更新历史.
+    // Build 19: 版本更新历史. Build 20: detailed record for every build 1…20.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...19).reversed()), "every build 19 → 1, newest first")
-    expect(ReleaseHistory.current.build == 19 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(all.map(\.build) == Array((1...20).reversed()), "every build 20 → 1, newest first")
+    for build in 1...20 {
+        expect(all.contains { $0.build == build }, "build \(build) has an entry")
+    }
+    expect(ReleaseHistory.current.build == 20 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
-        expect(release.notes.count >= 2 && release.notes.count <= 6, "build \(release.build) has 2–6 lines")
+        expect(release.notes.count >= 2 && release.notes.count <= 6, "build \(release.build) has 2–6 summary lines")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         expect(release.title == (release.build >= 17 ? "正式版 1.0 (\(release.build))" : "2.5.12 (\(release.build))"), "title \(release.title)")
-        for note in release.notes {
-            expect(note.range(of: "[0-9a-f]{7}", options: .regularExpression) == nil, "no commit hash: \(note)")
-            expect(!note.contains("crash") && !note.contains("suspect") && !note.contains("Gesture"), "user-facing: \(note)")
+        expect(release.commit.range(of: "^[0-9a-f]{7}$", options: .regularExpression) != nil, "build \(release.build) commit \(release.commit)")
+        expect(!release.sections.isEmpty && release.sections.allSatisfy { !$0.items.isEmpty }, "build \(release.build) has detailed items")
+        let kinds = release.sections.map(\.kind)
+        expect(kinds == ReleaseSectionKind.allCases.filter { kinds.contains($0) }, "build \(release.build) sections in order 新增/改进/修复/已知问题")
+        for note in release.notes + release.sections.flatMap(\.items) {
+            expect(note.range(of: "[0-9a-f]{7}", options: .regularExpression) == nil, "no commit hash in text: \(note)")
+            expect(!note.contains("crash") && !note.contains("suspect") && !note.contains("Gesture"), "plain Chinese: \(note)")
         }
     }
+    // Unusable builds say so, and where they were fixed.
+    for (build, fixedIn) in [(11, "(14)"), (12, "(14)"), (13, "(14)"), (19, "(20)")] {
+        let known = all.first { $0.build == build }?.items(.known).joined() ?? ""
+        expect(known.contains(fixedIn), "build \(build) names the build that fixed it")
+    }
+    expect(all.first { $0.build == 20 }?.items(.fixed).joined().contains("原因") == true, "b20 states the root cause")
     expect(zip(all, all.dropFirst()).allSatisfy { $0.date >= $1.date }, "dates newest first")
     expect(all.first(where: { $0.build == 1 })?.dateText == "2026年12月18日", "date text")
 }
