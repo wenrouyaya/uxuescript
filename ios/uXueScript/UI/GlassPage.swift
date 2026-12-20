@@ -107,6 +107,8 @@ private struct WorkspacePage: ViewModifier {
             .scrollDismissesKeyboard(.interactively)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .background { AmbientBackground(animated: false) }
+            // Build 18: the 「背景配色」 accent on the native pages (never on the 课程 web view).
+            .paletteTint()
             .environment(\.pageReveal, PageRevealState(enabled: enabled, shown: shown, token: token,
                                                        baseDelay: baseDelay,
                                                        speed: app.config.welcome.animationSpeed.scale))

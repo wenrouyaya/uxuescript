@@ -23,8 +23,9 @@ private struct CourseToolbar: View {
     @State private var showingNewAccount = false
     @State private var newAccountName = ""
     @State private var error: String?
-    /// Build 15: 刷新 while this account is 运行中 asks first (build 8 behaviour).
-    @State private var confirmingReload = false
+    /// Build 15: 刷新 while this account is 运行中 asks first (build 8 behaviour). Build 18: the same
+    /// for 回主页 and ‹ ›, with the cover's wording (`CourseCoverRules`).
+    @State private var pending: CourseWebAction?
 
     private let zoomLevels: [CGFloat] = [0.5, 0.67, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5]
 
@@ -32,6 +33,8 @@ private struct CourseToolbar: View {
         HStack(spacing: 12) {
             // Build 15: back to the 欢迎区 (same button and action as on the other tabs).
             WelcomeButton()
+            // Build 18: back to the 课程 cover (only the cover fades in; the page is not touched).
+            CourseCoverButton()
             Menu {
                 ForEach(app.accounts) { account in
                     Button {
@@ -63,24 +66,18 @@ private struct CourseToolbar: View {
 
             Spacer(minLength: 4)
 
-            Button { session.goBack() } label: { Image(systemName: "chevron.backward") }
+            Button { attempt(.back) } label: { Image(systemName: "chevron.backward") }
                 .disabled(!session.history.canBack)
-            Button { session.goForward() } label: { Image(systemName: "chevron.forward") }
+            Button { attempt(.forward) } label: { Image(systemName: "chevron.forward") }
                 .disabled(!session.history.canForward)
-            Button { session.goHome(app.homeURL) } label: { Image(systemName: "house") }
+            Button { attempt(.home) } label: { Image(systemName: "house") }
                 .accessibilityLabel("回主页")
             // Build 15: ✕ only while loading, and it stops loading; 刷新 is its own button.
             if session.isLoading {
                 Button { session.webView.stopLoading() } label: { Image(systemName: "xmark") }
                     .accessibilityLabel("停止加载")
             }
-            Button {
-                if session.liveSnapshot.running {
-                    confirmingReload = true
-                } else {
-                    session.reload()
-                }
-            } label: { Image(systemName: "arrow.clockwise") }
+            Button { attempt(.reload) } label: { Image(systemName: "arrow.clockwise") }
                 .accessibilityLabel("刷新")
             Menu {
                 ForEach(zoomLevels, id: \.self) { level in
@@ -110,16 +107,39 @@ private struct CourseToolbar: View {
                 }
             }
         }
-        .alert("刷新页面？", isPresented: $confirmingReload) {
-            Button("取消", role: .cancel) {}
-            Button("刷新", role: .destructive) { session.reload() }
-        } message: {
-            Text("当前账号正在运行，刷新会中断正在进行的任务（章节进度会保留）。")
+        .alert(CourseCoverRules.confirmTitle,
+               isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+               presenting: pending) { action in
+            Button(CourseCoverRules.cancelTitle, role: .cancel) {}
+            Button(CourseCoverRules.confirmButton(action), role: .destructive) { perform(action) }
+        } message: { action in
+            Text(CourseCoverRules.confirmMessage(action))
         }
         .alert("操作失败", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("确定", role: .cancel) {}
         } message: {
             Text(error ?? "")
+        }
+    }
+}
+
+private extension CourseToolbar {
+    /// While this account is 运行中, a page-changing button asks first (取消 does nothing).
+    func attempt(_ action: CourseWebAction) {
+        if CourseCoverRules.needsConfirm(action, running: session.liveSnapshot.running) {
+            pending = action
+        } else {
+            perform(action)
+        }
+    }
+
+    func perform(_ action: CourseWebAction) {
+        switch action {
+        case .back: session.goBack()
+        case .forward: session.goForward()
+        case .home: session.goHome(app.homeURL)
+        case .reload: session.reload()
+        case .enter, .speed: break
         }
     }
 }

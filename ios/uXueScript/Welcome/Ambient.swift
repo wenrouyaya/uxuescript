@@ -15,6 +15,10 @@ enum Motion {
 /// afternoon light blue, evening/night blue-purple; or a fixed preset. Light variants are clearly
 /// coloured pastels, dark variants deep and desaturated.
 struct TimeTint: Equatable {
+    static func color(_ hex: UInt32) -> Color {
+        Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+
     var base: Color
     var blobs: [Color]
 
@@ -65,7 +69,7 @@ struct AmbientBackground: View {
 
     private func tint(at date: Date) -> TimeTint {
         TimeTint.palette(hour: Calendar.current.component(.hour, from: date), dark: scheme == .dark,
-                         preset: app.config.welcome.background)
+                         preset: app.config.welcome.background.resolved(on: date))
     }
 }
 
@@ -90,7 +94,9 @@ private struct BlobField: View {
             SIMD2<Float>(0, leftY), SIMD2<Float>(midX, midY), SIMD2<Float>(1, rightY),
             SIMD2<Float>(0, 1), SIMD2<Float>(bottomX, 1), SIMD2<Float>(1, 1),
         ]
-        let colors: [Color] = [b[0], tint.base, b[1], tint.base, b[2], b[3], b[1], tint.base, b[0]]
+        // Build 18: four distinct blob colours around a base-coloured centre (richer than build 12's
+        // base-heavy grid; every colour keeps the readable-luma limits, unit-tested).
+        let colors: [Color] = [b[0], b[3], b[1], b[2], tint.base, b[0], b[1], b[2], b[3]]
         return MeshGradient(width: 3, height: 3, points: points, colors: colors, smoothsColors: true)
             // Light veil only (build 11's 25 % base veil washed the light palettes out to white).
             .overlay(Rectangle().fill(tint.base.opacity(0.08)))
@@ -346,4 +352,29 @@ struct WelcomeButton: View {
         }
         .accessibilityLabel("欢迎区")
     }
+}
+
+/// Build 18: the 「背景配色」 palette's accent colour as the view's tint (buttons, toggles, pills,
+/// progress bars, `.tint` shape styles). Applied per native page (welcome, 课程 cover, 进度,
+/// AI 设置, 设置, 日志) and to the 课程 cover — NEVER above the 课程 web view (no tint on the
+/// TabView or RootView), so the web page and its hosting keep their own tint.
+struct PaletteTint: ViewModifier {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        TimelineView(.everyMinute) { context in
+            content.tint(accent(at: context.date))
+        }
+    }
+
+    private func accent(at date: Date) -> Color {
+        let preset = app.config.welcome.background.resolved(on: date)
+        let hour = Calendar.current.component(.hour, from: date)
+        return TimeTint.color(preset.accentHex(hour: hour, dark: scheme == .dark))
+    }
+}
+
+extension View {
+    func paletteTint() -> some View { modifier(PaletteTint()) }
 }

@@ -96,6 +96,9 @@ struct RootView: View {
             // mounted and untouched, so web views, sessions and the selected tab are unaffected.
             if welcome {
                 WelcomeView(active: true)
+                    // Build 18: palette accent (the welcome is a sibling of the workspace, not an
+                    // ancestor of the 课程 web view).
+                    .paletteTint()
                     // Build 15: fade + slight scale. Build 17: only the big clock (a small flattened
                     // text layer) still blurs with it; no blur on the glass items, and the welcome's
                     // drifting background holds still during the fade (`WelcomeLayerTransition`).
@@ -132,7 +135,9 @@ struct WorkspaceView: View {
 
     var body: some View {
         TabView(selection: $app.selectedTab) {
-            CourseTabView()
+            // Build 18: the unchanged CourseTabView with the native cover as a sibling above it
+            // (CourseCoverView.swift). Nothing is applied to the web layer.
+            CourseTabContainer()
                 .tabItem { Label("课程", systemImage: "book") }
                 .tag(AppTab.course)
             ProgressTabView()

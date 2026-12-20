@@ -1,0 +1,475 @@
+import SwiftUI
+
+/// Build 18: the 「课程」 cover — a native page in FRONT of the 课程 web page (a sibling above
+/// `CourseTabView` in `CourseTabContainer`, never a modifier on it). Shows where the account
+/// stopped, today's numbers and three quick actions. 「进入课程」 only fades the cover out and removes
+/// it: no navigation, reload, JavaScript, scroll or layout change reaches the page, which keeps
+/// loading and running underneath the whole time.
+///
+/// Buttons only (no gestures). 学习通首页 / 刷新网页 ask first while the account is 运行中
+/// (`CourseCoverRules`); 倍速 only saves the option, so it never asks.
+struct CourseCoverView: View {
+    @EnvironmentObject private var app: AppModel
+
+    var body: some View {
+        ZStack {
+            // Opaque, hit-testable base (the ambient background is not hit-tested): touches on the
+            // cover never reach the web page below it.
+            Color(.systemGroupedBackground)
+                .ignoresSafeArea()
+            AmbientBackground(animated: false)
+            if let session = app.activeSession {
+                CourseCoverContent(session: session)
+            }
+        }
+        .contentShape(Rectangle())
+        .paletteTint()
+    }
+}
+
+private struct CourseCoverContent: View {
+    @EnvironmentObject private var app: AppModel
+    @ObservedObject var session: AccountSession
+    @ObservedObject private var store = DailyStatsStore.shared
+    @ObservedObject private var cover = CourseCoverModel.shared
+    @State private var pending: CourseWebAction?
+    @State private var choosingSpeed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 16) {
+                    header
+                    hero
+                    today(now: context.date)
+                    tiles
+                    Text("网页在后台照常加载，点「进入课程」直接接着学")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 4)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+        }
+        .alert(CourseCoverRules.confirmTitle,
+               isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+               presenting: pending) { action in
+            Button(CourseCoverRules.cancelTitle, role: .cancel) {}
+            Button(CourseCoverRules.confirmButton(action), role: .destructive) { perform(action) }
+        } message: { action in
+            Text(CourseCoverRules.confirmMessage(action))
+        }
+        .sheet(isPresented: $choosingSpeed) {
+            CourseSpeedSheet(initial: CourseOptionStops.speedIndex(app.config.options.lockSpeed))
+                .environmentObject(app)
+                .presentationDetents([.height(250)])
+        }
+    }
+
+    // MARK: Actions
+
+    private func tap(_ action: CourseWebAction) {
+        if CourseCoverRules.needsConfirm(action, running: session.liveSnapshot.running) {
+            pending = action
+        } else {
+            perform(action)
+        }
+    }
+
+    private func perform(_ action: CourseWebAction) {
+        switch action {
+        case .enter:
+            // Only the cover changes (fades out, then leaves the hierarchy). Nothing is sent to
+            // the web page.
+            withAnimation(reduceMotion ? .linear(duration: 0.15) : .easeOut(duration: CourseCoverTiming.fadeOut)) {
+                cover.enter()
+            }
+        case .home:
+            session.goHome(app.homeURL)
+        case .reload:
+            session.reload()
+        case .back:
+            session.goBack()
+        case .forward:
+            session.goForward()
+        case .speed:
+            choosingSpeed = true
+        }
+    }
+
+    // MARK: Parts
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            Text("课程")
+                .font(.largeTitle.weight(.bold))
+            Spacer(minLength: 12)
+            if app.accounts.count > 1 {
+                Menu {
+                    ForEach(app.accounts) { account in
+                        Button {
+                            app.select(account.id)
+                        } label: {
+                            if app.isActive(account.id) {
+                                Label(app.displayLabel(for: account.id), systemImage: "checkmark")
+                            } else {
+                                Text(app.displayLabel(for: account.id))
+                            }
+                        }
+                    }
+                } label: {
+                    chip(menu: true)
+                }
+                .accessibilityHint("切换账号")
+            } else {
+                chip(menu: false)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    /// 「账号 N」 or the user's 备注 only — never a name read from the page.
+    private func chip(menu: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text("\(app.accountNumber(session.id))")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(.tint))
+            Text(app.displayLabel(for: session.id))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            if menu {
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.leading, 6)
+        .padding(.trailing, 12)
+        .padding(.vertical, 6)
+        .glassCapsule()
+    }
+
+    private var position: CoverPosition {
+        let stats = store.today(session.id)
+        let chapter = session.chapterTracker.chapter
+        return CoverPosition.resolve(running: session.liveSnapshot.running,
+                                     liveCourse: session.progress.metadata?.title,
+                                     liveChapter: chapter.title, liveCompleted: chapter.completed,
+                                     liveTotal: chapter.total, last: stats.last)
+    }
+
+    private var hero: some View {
+        let running = session.liveSnapshot.running
+        let place = position
+        let status = CourseCoverStatus.of(running: running, loading: session.isLoading, hasRecord: place.hasRecord)
+        return VStack(alignment: .leading, spacing: 14) {
+            StatusPill(status: status)
+            if place.hasRecord {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(running ? "正在学习" : "上次停在")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    if !place.course.isEmpty {
+                        Text(place.course)
+                            .font(.title.weight(.bold))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.8)
+                    }
+                    if !place.chapter.isEmpty {
+                        Text(place.chapter)
+                            .font(.title3)
+                            .lineLimit(3)
+                    }
+                }
+                if place.total > 0 {
+                    VStack(spacing: 8) {
+                        HStack {
+                            Text(place.chapterLine)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(place.percent)%")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.tint)
+                                .contentTransition(.numericText())
+                        }
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        CoverProgressBar(value: place.fraction)
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("还没有学习记录")
+                        .font(.title2.weight(.bold))
+                    Text("点「进入课程」，在网页里打开课程章节，这里就会记下你学到哪儿。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button {
+                tap(.enter)
+            } label: {
+                HStack(spacing: 8) {
+                    Text("进入课程")
+                    Image(systemName: "arrow.right")
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(cornerRadius: 28)
+        .animation(.snappy, value: status)
+    }
+
+    private func today(now: Date) -> some View {
+        let stats = store.today(session.id, now: now)
+        let minutes = max(0, Int(stats.studySeconds / 60))
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("今天")
+                .font(.headline)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                StatTile(value: durationValue(minutes), caption: "学习时长")
+                StatTile(value: value(stats.chapters, unit: "节"), caption: "完成章节")
+                StatTile(value: value(stats.questions, unit: "道"), caption: "自动答题")
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(cornerRadius: 24)
+    }
+
+    private var tiles: some View {
+        let speed = CourseOptionStops.speedLabel(CourseOptionStops.speedIndex(app.config.options.lockSpeed))
+        return HStack(spacing: 10) {
+            QuickTile(title: "学习通首页", accessibility: "学习通首页") {
+                Image(systemName: "house")
+                    .font(.title2.weight(.medium))
+            } action: { tap(.home) }
+            QuickTile(title: "刷新网页", accessibility: "刷新网页") {
+                Image(systemName: "arrow.clockwise")
+                    .font(.title2.weight(.medium))
+            } action: { tap(.reload) }
+            QuickTile(title: "倍速", accessibility: "视频倍速 \(speed)") {
+                Text(speed)
+                    .font(.system(speedStyle(speed), design: .rounded).weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            } action: { tap(.speed) }
+        }
+    }
+
+    /// 「不调整」 is longer than 「1.5×」: one size smaller.
+    private func speedStyle(_ label: String) -> Font.TextStyle {
+        label.count > 4 ? .body : .title3
+    }
+
+    private func number(_ n: Int) -> Text {
+        Text("\(n)").font(.system(.title, design: .rounded).weight(.bold)).monospacedDigit()
+    }
+
+    private func unit(_ u: String) -> Text {
+        Text(u).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+    }
+
+    private func value(_ n: Int, unit u: String) -> Text {
+        Text("\(number(n))\(unit(" " + u))")
+    }
+
+    /// Same numbers as the 进度 「今日学习」 card.
+    private func durationValue(_ minutes: Int) -> Text {
+        if minutes >= 60 {
+            return Text("\(number(minutes / 60))\(unit(" 时 "))\(number(minutes % 60))\(unit(" 分"))")
+        }
+        return Text("\(number(minutes))\(unit(" 分"))")
+    }
+}
+
+private struct StatusPill: View {
+    let status: CourseCoverStatus
+
+    var body: some View {
+        let color: Color = {
+            switch status {
+            case .running: return .green
+            case .loading: return .orange
+            case .resumable: return .green
+            case .empty: return .secondary
+            }
+        }()
+        HStack(spacing: 6) {
+            Circle()
+                .fill(color)
+                .frame(width: 8, height: 8)
+            Text(status.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(color)
+                .contentTransition(.opacity)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(color.opacity(0.15)))
+    }
+}
+
+private struct StatTile: View {
+    let value: Text
+    let caption: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            value
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+            Text(caption)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct QuickTile<Icon: View>: View {
+    let title: String
+    let accessibility: String
+    @ViewBuilder var icon: Icon
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                icon
+                    .foregroundStyle(.tint)
+                    .frame(height: 28)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 92)
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .glassCard(cornerRadius: 22)
+        .accessibilityLabel(accessibility)
+    }
+}
+
+private struct CoverProgressBar: View {
+    let value: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.1))
+                Capsule().fill(.tint)
+                    .frame(width: geo.size.width * min(1, max(0, value)))
+            }
+        }
+        .frame(height: 8)
+        .animation(.snappy, value: value)
+    }
+}
+
+/// The cover's 倍速 chooser: the same glass segmented control as 设置 → 视频倍速. Saves the option
+/// only (read by the page on its next load) — nothing is sent to the page.
+struct CourseSpeedSheet: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var index: Int
+
+    init(initial: Int) {
+        _index = State(initialValue: initial)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                GlassSegmentedControl(title: "视频倍速",
+                                      labels: (0...CourseOptionStops.speedMaxIndex).map { CourseOptionStops.speedLabel($0) },
+                                      selection: $index)
+                Text("轻点或拖动选择；「不调整」按网页原来的速度。保存后下次打开课程页面时生效，正在播放的视频不受影响。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .navigationTitle("视频倍速")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .paletteTint()
+        .onChange(of: index) { _, _ in save() }
+        .onDisappear(perform: save)
+    }
+
+    private func save() {
+        var options = app.config.options
+        guard index != CourseOptionStops.speedIndex(options.lockSpeed) else { return }
+        options.lockSpeed = CourseOptionStops.speed(at: index)
+        app.setOptions(options)
+    }
+}
+
+/// The toolbar's way back to the cover (课程 toolbar, plain SwiftUI Button). Only the cover fades
+/// in; the web page is not touched.
+struct CourseCoverButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            withAnimation(reduceMotion ? .linear(duration: 0.15) : .easeInOut(duration: CourseCoverTiming.fadeIn)) {
+                CourseCoverModel.shared.show()
+            }
+        } label: {
+            Image(systemName: "rectangle.stack")
+        }
+        .accessibilityLabel("课程封面")
+    }
+}
+
+/// Build 18: the 课程 tab content — the unchanged `CourseTabView` (toolbar + web stage) with the
+/// cover as a SIBLING above it. Only the cover is transitioned; the web layer gets no transform,
+/// opacity, blur, frame or modifier of any kind.
+struct CourseTabContainer: View {
+    @ObservedObject private var cover = CourseCoverModel.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            CourseTabView()
+            if cover.shown {
+                CourseCoverView()
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 1.02)))
+                    .zIndex(1)
+            }
+        }
+    }
+}

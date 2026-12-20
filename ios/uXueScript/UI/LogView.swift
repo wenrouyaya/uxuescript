@@ -5,6 +5,7 @@ struct LogView: View {
     @ObservedObject private var log = AppLog.shared
     @State private var filter = ""
     @State private var source: Source = .all
+    @State private var confirmingClear = false
 
     /// 全部 / 网页（页面 console）/ 保活（后台心跳诊断）.
     enum Source: String, CaseIterable, Identifiable {
@@ -42,7 +43,7 @@ struct LogView: View {
                         .revealItem(.card, delay: PageRevealTiming.cardStep)
 
                     if lines.count > shownLines.count {
-                        Text("仅显示最新 \(Self.pageLimit) 条（共 \(lines.count) 条），分享可导出全部。")
+                        Text("只显示最新 \(Self.pageLimit) 条（共 \(lines.count) 条），点分享可以导出全部。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, RowMetrics.sideMargin + RowMetrics.horizontalPadding)
@@ -60,9 +61,16 @@ struct LogView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     ShareLink(item: exportText) { Image(systemName: "square.and.arrow.up") }
                         .accessibilityLabel("分享日志")
-                    Button { log.clear() } label: { Image(systemName: "trash") }
+                    // Build 18: asks every time before clearing.
+                    Button { confirmingClear = true } label: { Image(systemName: "trash") }
                         .accessibilityLabel("清空日志")
                 }
+            }
+            .alert("清空日志？", isPresented: $confirmingClear) {
+                Button("取消", role: .cancel) {}
+                Button("清除", role: .destructive) { log.clear() }
+            } message: {
+                Text("所有日志都会被删除，无法恢复；需要的话先用分享导出。")
             }
         }
     }

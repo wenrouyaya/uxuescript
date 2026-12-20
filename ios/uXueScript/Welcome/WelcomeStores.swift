@@ -10,7 +10,6 @@ final class LayerModel: ObservableObject {
 
     @Published private(set) var state = LayerState()
     @Published private(set) var greetingLine = ""
-    private var picker = GreetingPicker()
     private var greetedEntry = -1
     private var launched = false
     /// App-entry intros the welcome view has already played (not published; the view re-renders
@@ -145,11 +144,15 @@ final class LayerModel: ObservableObject {
         refreshGreeting()
     }
 
-    /// A new random line for each entry to the welcome area.
+    /// The line for each entry to the welcome area. Build 18: deterministic per day + time slot
+    /// (+ weekday / weekend, 考试季, today's progress), so it never flickers and only changes when
+    /// that context changes. Progress comes from the local daily-stats file only (no AppModel).
     private func refreshGreeting() {
         guard state.layer == .welcome, greetedEntry != state.welcomeEntries else { return }
         greetedEntry = state.welcomeEntries
-        greetingLine = picker.pick(hour: Calendar.current.component(.hour, from: Date()))
+        let now = Date()
+        let line = GreetingPicker.line(at: now, progress: DailyStatsStore.shared.greetingProgress(now: now))
+        if greetingLine != line { greetingLine = line }
     }
 }
 
@@ -176,6 +179,15 @@ final class DailyStatsStore: ObservableObject {
                 if let id = UUID(uuidString: key) { stats[id] = value }
             }
         }
+    }
+
+    /// Build 18 greeting: anything studied today on any account (≥ 1 min, a chapter or a question).
+    func greetingProgress(now: Date = Date()) -> GreetingProgress {
+        let studied = stats.values.contains { value in
+            let today = value.current(at: now)
+            return today.studySeconds >= 60 || today.chapters > 0 || today.questions > 0
+        }
+        return studied ? .studied : .nothing
     }
 
     func today(_ id: UUID, now: Date = Date()) -> AccountDailyStats {

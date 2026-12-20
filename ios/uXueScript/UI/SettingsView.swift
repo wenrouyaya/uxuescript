@@ -3,12 +3,14 @@ import SwiftUI
 /// Replaces TheCourseConfigPanel + TheGeneralPanel + the account tab strip.
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
-    /// Build 17: 倍速 / 等待时间 are iOS-style inline wheel pickers (tap the row → a wheel opens
-    /// under it; one open at a time). No keyboard, no slider. Saved shortly after the wheel stops.
+    /// Build 18: 倍速 = glass segmented control (tap or drag the thumb); 等待时间 = the inline wheel
+    /// (tap the row) plus quick chips. No keyboard, no slider. Saved shortly after a change.
     @State private var speedIndex = 0
     @State private var waitIndex = CourseOptionStops.waitIndex(CourseOptionStops.waitDefault)
     @State private var openWheel: CourseWheel?
     @State private var saveToken = 0
+    /// Bumped by a quick chip tap (selection haptic).
+    @State private var chipTaps = 0
     @State private var error: String?
     @State private var confirmAction: ResetAction?
     @State private var busy = false
@@ -24,7 +26,7 @@ struct SettingsView: View {
 
     enum Field: Hashable { case nickname }
 
-    enum CourseWheel: Hashable { case speed, wait }
+    enum CourseWheel: Hashable { case wait }
 
     enum ResetAction: Identifiable {
         case clear, factory
@@ -68,10 +70,12 @@ struct SettingsView: View {
             } message: {
                 Text(error ?? "")
             }
-            .alert(confirmAction == .factory ? "恢复出厂设置" : "清除网页数据",
+            // Build 18: every destructive action asks every time — title names what goes, one line
+            // on the consequence, 取消 (default) / red action.
+            .alert(confirmAction == .factory ? "恢复出厂设置？" : "清除网页数据？",
                    isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } })) {
                 Button("取消", role: .cancel) {}
-                Button(confirmAction == .factory ? "确认重置" : "确认清除", role: .destructive) {
+                Button(confirmAction == .factory ? "重置" : "清除", role: .destructive) {
                     let factory = confirmAction == .factory
                     busy = true
                     Task {
@@ -86,8 +90,8 @@ struct SettingsView: View {
                 }
             } message: {
                 Text(confirmAction == .factory
-                     ? "将删除所有账号的登录状态与网页数据，并把所有设置（含 API Key）恢复为默认值。"
-                     : "将删除所有账号的登录状态与网页数据，只保留一个新账号；其他设置保持不变。")
+                     ? "所有账号、网页数据和设置（含 API Key）都会删除并恢复默认，无法撤销。"
+                     : "所有账号会退出登录、网页数据被删除，只留一个新账号；其他设置不变。")
             }
             .alert("重命名账号", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("名称", text: $renameDraft)
@@ -98,14 +102,14 @@ struct SettingsView: View {
                 }
             }
             // Desktop asks before deleting a course tab (its login state cannot be restored).
-            .alert("确认删除标签页？", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
+            .alert("删除「\(closing?.name ?? "账号")」？", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
                    presenting: closing) { account in
                 Button("取消", role: .cancel) {}
-                Button("确认删除", role: .destructive) {
+                Button("删除", role: .destructive) {
                     do { try app.close(account.id) } catch { self.error = Solver.describe(error) }
                 }
-            } message: { account in
-                Text("删除「\(account.name)」后，该标签页中正在运行的任务将停止，应用也将无法恢复该标签页的登录状态。")
+            } message: { _ in
+                Text("这个账号会退出登录并删除它的网页数据，正在运行的任务会停止，无法恢复。")
             }
             .alert("账号备注", isPresented: Binding(get: { noting != nil }, set: { if !$0 { noting = nil } })) {
                 TextField("例如：我的账号", text: $noteDraft)
@@ -115,7 +119,7 @@ struct SettingsView: View {
                     noting = nil
                 }
             } message: {
-                Text("只显示在欢迎区，代替「账号 N」；留空则显示「账号 N」。")
+                Text("显示在欢迎页和课程封面上，代替「账号 N」；留空就显示「账号 N」。")
             }
             .alert("新建账号", isPresented: $showingNewAccount) {
                 TextField("名称", text: $newAccountName)
@@ -128,18 +132,25 @@ struct SettingsView: View {
     }
 
     private var courseSection: some View {
-        GlassSection("课程", footer: "倍速：不调整，或 1.0 / 1.5 / 2.0 倍速，播放时保持该倍速；任务点有观看时长要求时自动关闭锁定。等待时间：每次填题、开始任务或发送互动题验证请求前等待，0–10 秒（0 为不等待），默认 1 秒，上下浮动 25%。轻点一行展开滚轮，上下滚动选择，停下即保存；修改在下次页面加载时生效；旧版主页在下次点击主页或启动时生效。", order: 0) {
-            wheelRow(.speed, title: "视频倍速", symbol: "gauge.with.dots.needle.67percent", color: .blue,
-                     value: CourseOptionStops.speedLabel(speedIndex))
-            if openWheel == .speed {
-                wheel("视频倍速", selection: $speedIndex) {
-                    ForEach(0...CourseOptionStops.speedMaxIndex, id: \.self) { index in
-                        Text(CourseOptionStops.speedLabel(index)).tag(index)
-                    }
+        GlassSection("课程", footer: "视频倍速：轻点或拖动玻璃小块选择，「不调整」就按网页原来的速度；任务点要求观看时长时会自动取消倍速。等待时间：每次填题、开始任务或发送验证请求前先等一会儿，0–10 秒（0 为不等待），默认 1 秒，实际会上下浮动 25%。轻点「等待时间」展开滚轮，或点下面的快捷时间。「自动静音」让课程视频静音播放（开启后台保活时改为 1% 音量）。改完自动保存，下次打开课程页面时生效；「使用旧版主页」在下次点主页或重启后生效。", order: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    SettingsIcon("视频倍速", symbol: "gauge.with.dots.needle.67percent", color: .blue)
+                    Spacer(minLength: 8)
+                    Text(CourseOptionStops.speedLabel(speedIndex))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                        .animation(.snappy, value: speedIndex)
                 }
+                GlassSegmentedControl(title: "视频倍速",
+                                      labels: (0...CourseOptionStops.speedMaxIndex).map { CourseOptionStops.speedLabel($0) },
+                                      selection: $speedIndex)
             }
+            .iconRow()
             wheelRow(.wait, title: "等待时间", symbol: "timer", color: .orange,
                      value: CourseOptionStops.waitLabel(atIndex: waitIndex))
+            waitChips
             if openWheel == .wait {
                 wheel("等待时间", selection: $waitIndex) {
                     ForEach(0...CourseOptionStops.waitMaxIndex, id: \.self) { index in
@@ -165,6 +176,7 @@ struct SettingsView: View {
             .iconRow()
         }
         .onChange(of: speedIndex) { _, _ in scheduleSave() }
+        .sensoryFeedback(.selection, trigger: chipTaps)
         .onChange(of: waitIndex) { _, _ in scheduleSave() }
     }
 
@@ -184,7 +196,7 @@ struct SettingsView: View {
                 Spacer(minLength: 8)
                 Text(value)
                     .monospacedDigit()
-                    .foregroundStyle(open ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(open ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                     .contentTransition(.numericText())
                     .animation(.snappy, value: value)
             }
@@ -196,6 +208,34 @@ struct SettingsView: View {
         .accessibilityValue(value)
         .accessibilityHint(open ? "轻点收起滚轮" : "轻点展开滚轮选择")
         .iconRow()
+    }
+
+    /// Build 18: quick 等待时间 chips (0 / 1 / 3 / 5 / 10 秒); a tap opens the wheel and rolls it there.
+    private var waitChips: some View {
+        HStack(spacing: 8) {
+            ForEach(CourseOptionStops.waitChips, id: \.self) { seconds in
+                let index = CourseOptionStops.waitChipIndex(seconds)
+                let current = waitIndex == index
+                Button {
+                    chipTaps += 1
+                    withAnimation(.snappy(duration: 0.3)) {
+                        openWheel = .wait
+                        waitIndex = index
+                    }
+                } label: {
+                    Text(CourseOptionStops.waitChipLabel(seconds))
+                        .font(.footnote.weight(current ? .semibold : .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .glassCapsule(interactive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("等待 \(CourseOptionStops.waitChipLabel(seconds))")
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     /// The inline wheel under its row (`.wheel` picker, scroll up / down).
@@ -211,7 +251,7 @@ struct SettingsView: View {
     }
 
     private var accountsSection: some View {
-        GlassSection("账号", footer: "每个账号使用独立的网页数据（登录状态互不影响），最多 \(AppModel.accountLimit) 个。左滑（或长按）可重命名、设置备注或关闭；备注只显示在欢迎区。", order: 1) {
+        GlassSection("账号", footer: "每个账号的网页数据各自独立，登录互不影响，最多 \(AppModel.accountLimit) 个。左滑（或长按）可以重命名、写备注或删除；备注会显示在欢迎页和课程封面上。", order: 1) {
             ForEach(app.accounts) { account in
                 Button {
                     app.select(account.id)
@@ -223,7 +263,7 @@ struct SettingsView: View {
                         }
                         Spacer()
                         if app.isActive(account.id) {
-                            Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                            Image(systemName: "checkmark").foregroundStyle(.tint)
                         }
                     }
                 }
@@ -246,7 +286,7 @@ struct SettingsView: View {
     private func accountActions(_ account: AccountTab) -> [RowSwipeAction] {
         var actions: [RowSwipeAction] = []
         if app.accounts.count > 1 {
-            actions.append(RowSwipeAction("关闭", role: .destructive) { closing = account })
+            actions.append(RowSwipeAction("删除", role: .destructive) { closing = account })
         }
         actions.append(RowSwipeAction("重命名") {
             renameDraft = account.name
@@ -260,7 +300,7 @@ struct SettingsView: View {
     }
 
     private var welcomeSection: some View {
-        GlassSection("欢迎区与外观", footer: "欢迎区的问候语会带上这个称呼，例如「小明，早上好呀」，只保存在本机。「页面入场动画」：进入欢迎区和进度、AI 设置、设置、日志页时，卡片和内容依次浮现；关闭后立即显示（「欢迎回来」开场保留）。「动画速度」：快 / 标准 / 柔和，调整入场的间隔与时长（「欢迎回来」开场不变）。「背景配色」用于欢迎区和进度、AI 设置、设置、日志页（课程网页不变）；「随时间」按早晨、下午、夜晚变化。系统开启「减弱动态效果」时始终不播放。", order: 2) {
+        GlassSection("欢迎区与外观", footer: "称呼会加在欢迎语前面，比如「小明，早上好呀」，只存在本机。「页面入场动画」让欢迎页和进度、AI 设置、设置、日志页的卡片依次浮现，「动画速度」调快慢（「欢迎回来」开场不受影响；系统开启「减弱动态效果」时不播放）。「背景配色」同时决定背景和按钮、进度条的颜色：「随时间」随早晚变化，「每日轮换」每天换一套。课程网页本身不会变色。", order: 2) {
             LabeledContent {
                 TextField("留空不显示", text: $nicknameDraft)
                     .multilineTextAlignment(.trailing)
@@ -294,24 +334,30 @@ struct SettingsView: View {
             .iconRow()
             .disabled(!app.config.welcome.pageAnimations)
             .opacity(app.config.welcome.pageAnimations ? 1 : 0.5)
-            MenuPickerRow("背景配色", selection: Binding(get: { app.config.welcome.background }, set: { value in
-                var welcome = app.config.welcome
-                guard welcome.background != value else { return }
-                welcome.background = value
-                app.setWelcome(welcome)
-            })) {
-                ForEach(BackgroundPreset.allCases) { preset in
-                    Text(preset.title).tag(preset)
-                }
-            } label: {
+            // Build 18: swatches instead of a text menu (8 palettes + 随时间 + 每日轮换 + 暮灰).
+            VStack(alignment: .leading, spacing: 12) {
                 SettingsIcon("背景配色", symbol: "paintpalette.fill", color: .pink)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 12) {
+                    ForEach(BackgroundPreset.allCases) { preset in
+                        Button {
+                            var welcome = app.config.welcome
+                            guard welcome.background != preset else { return }
+                            welcome.background = preset
+                            withAnimation(.smooth(duration: 0.35)) { app.setWelcome(welcome) }
+                        } label: {
+                            PaletteSwatch(preset: preset, selected: app.config.welcome.background == preset)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .sensoryFeedback(.selection, trigger: app.config.welcome.background)
             }
             .iconRow()
         }
     }
 
     private var deviceSection: some View {
-        GlassSection("运行", footer: "iOS 会暂停后台应用的网页。「静音音频」只保住应用本身；「后台保活（实验性）」在课程网页里播放听不见的音频，并让课程视频以 1% 音量（不静音）播放，尽量让网页在后台和锁屏时继续运行。运行中每 10 秒在「日志」记录一次心跳，可用来检查后台是否被暂停。如果听到课程声音，请关闭此项。", order: 3) {
+        GlassSection("运行", footer: "iOS 会暂停后台应用里的网页。「静音音频」只让应用本身留在后台；「后台保活（实验性）」在课程网页里播放听不见的声音，并让课程视频以 1% 音量播放，尽量让网页在后台和锁屏时继续运行，但不能保证一定有效。运行时每 10 秒在「日志 → 保活」记一次心跳，可用来检查后台有没有被暂停；如果听到课程声音，请关掉这一项。运行中灵动岛和锁屏会显示实时进度（可在系统设置 → uXueScript → 实时活动中关闭）。", order: 3) {
             Toggle(isOn: Binding(get: { app.config.device.keepScreenOn }, set: { value in
                 var device = app.config.device
                 device.keepScreenOn = value
@@ -340,7 +386,7 @@ struct SettingsView: View {
     }
 
     private var generalSection: some View {
-        GlassSection("通用", order: 4) {
+        GlassSection("通用", footer: "「日志级别」决定「日志」页记录得多详细。清除网页数据、恢复出厂设置每次都会先确认。", order: 4) {
             MenuPickerRow("日志级别", selection: Binding(get: { app.config.logLevel.uppercased() }, set: { app.setLogLevel($0) })) {
                 ForEach(logLevels, id: \.self) { Text($0).tag($0) }
             }
@@ -356,13 +402,22 @@ struct SettingsView: View {
         }
     }
 
+    /// Build 18: two rows — the version, and 「关于 uXueScript」 (everything else on its own page).
     private var aboutSection: some View {
-        GlassSection("关于", footer: "uXueScript iOS 移植版，基于 unraous/uxuescript，以 GPL-3.0 协议发布。本工具仅供自动化测试与学习交流使用，请遵守相关法律法规及平台规定。", order: 5) {
+        GlassSection("关于", order: 5) {
             LabeledContent("版本", value: "正式版 \(AppInfo.version) (\(AppInfo.build))")
-            LabeledContent("脚本版本", value: AppInfo.coreVersion)
-            LabeledContent("作者", value: "柔温温 · Hark")
-            Link("项目主页（GPL-3.0）", destination: URL(string: AppInfo.homepage)!)
-                .cellButton()
+            NavigationLink {
+                AboutView()
+            } label: {
+                HStack {
+                    Text("关于 uXueScript").foregroundStyle(.primary)
+                    Spacer()
+                    Image(systemName: "chevron.forward")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .cellButton()
         }
     }
 

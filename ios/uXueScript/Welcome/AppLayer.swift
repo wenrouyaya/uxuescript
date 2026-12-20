@@ -155,24 +155,47 @@ enum DayPeriod: Equatable {
     }
 }
 
-/// 「背景配色」 (设置 → 欢迎区与外观, build 12): the ambient background of the welcome area and the
-/// non-web workspace pages. Light variants are visibly coloured pastels (build 11's light palettes
-/// were near-white); dark variants are deep and desaturated, never pure black. Unknown / missing
-/// values decode as 随时间 (unit-tested).
+/// 「背景配色」 (设置 → 欢迎区与外观, build 12; build 18: 8 palettes + 每日轮换, each with its own
+/// accent colour): the ambient background of the welcome area, the 课程 cover and the non-web
+/// workspace pages. Light variants are visibly coloured pastels; dark variants are deep and
+/// desaturated, never pure black. Unknown / missing values decode as 随时间 (unit-tested). Never
+/// applied to the 课程 web page or its hosting.
 enum BackgroundPreset: String, Codable, CaseIterable, Identifiable {
-    case timeOfDay = "time", lavender, mint, peach, seaSalt, dusk
+    case timeOfDay = "time", daily, lavender, peach, sunset, seaSalt, mint, sakura, lemonSoda, aurora, dusk
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .timeOfDay: return "随时间"
+        case .daily: return "每日轮换"
         case .lavender: return "薰衣草"
-        case .mint: return "薄荷"
         case .peach: return "蜜桃"
+        case .sunset: return "日落橙粉"
         case .seaSalt: return "海盐蓝"
+        case .mint: return "抹茶"
+        case .sakura: return "樱花"
+        case .lemonSoda: return "柠檬汽水"
+        case .aurora: return "极光夜空"
         case .dusk: return "暮灰"
         }
+    }
+
+    /// The palettes 每日轮换 rotates through (one per local day).
+    static let rotation: [BackgroundPreset] = [.lavender, .peach, .sunset, .seaSalt, .mint, .sakura, .lemonSoda, .aurora]
+
+    /// 每日轮换 → the palette of that local day (same all day, next one tomorrow); others → self.
+    func resolved(on date: Date, calendar: Calendar = .current) -> BackgroundPreset {
+        guard self == .daily else { return self }
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        // Days since 2000-01-01 from the date's own Y/M/D (time zone independent).
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let day = utc.date(from: DateComponents(year: c.year, month: c.month, day: c.day)) ?? date
+        let epoch = utc.date(from: DateComponents(year: 2000, month: 1, day: 1))!
+        let days = Int((day.timeIntervalSince(epoch) / 86_400).rounded(.down))
+        let count = Self.rotation.count
+        return Self.rotation[((days % count) + count) % count]
     }
 
     func hexes(hour: Int, dark: Bool) -> BackgroundHexes {
@@ -186,16 +209,49 @@ enum BackgroundPreset: String, Codable, CaseIterable, Identifiable {
             case (.afternoon, true): return BackgroundHexes(base: 0x121820, blobs: [0x213447, 0x1D2D39, 0x292C44, 0x18222D])
             case (.night, true): return BackgroundHexes(base: 0x0C0F1E, blobs: [0x1D244E, 0x2A1E48, 0x152748, 0x141831])
             }
-        case (.lavender, false): return BackgroundHexes(base: 0xE2D9F5, blobs: [0xC2AEF0, 0xD9C0F2, 0xB3BFF0, 0xE6CFF0])
-        case (.lavender, true): return BackgroundHexes(base: 0x1C1830, blobs: [0x3E2F6E, 0x4D3268, 0x2B3166, 0x2A2442])
-        case (.mint, false): return BackgroundHexes(base: 0xD5F0E6, blobs: [0xA6E3CB, 0xC4EBD6, 0xA9DBE3, 0xD2F2DE])
-        case (.mint, true): return BackgroundHexes(base: 0x112420, blobs: [0x1E5446, 0x26493F, 0x1C4550, 0x173530])
-        case (.peach, false): return BackgroundHexes(base: 0xFBE0D4, blobs: [0xF7B9A2, 0xF9D2B5, 0xF2BCCB, 0xFBDCC4])
-        case (.peach, true): return BackgroundHexes(base: 0x2A1C19, blobs: [0x5E3A30, 0x553F31, 0x55303E, 0x3A2822])
-        case (.seaSalt, false): return BackgroundHexes(base: 0xD6E8F4, blobs: [0x9FCBEA, 0xBBE3EF, 0xAFC6EE, 0xD1EAF5])
-        case (.seaSalt, true): return BackgroundHexes(base: 0x10202B, blobs: [0x1E4C66, 0x1C4352, 0x253A62, 0x163242])
+        case (.daily, _): return BackgroundPreset.lavender.hexes(hour: hour, dark: dark)
+        case (.lavender, false): return BackgroundHexes(base: 0xE4DBF7, blobs: [0xC4AEF2, 0xDCC2F4, 0xB3C2F2, 0xEBCFEF])
+        case (.lavender, true): return BackgroundHexes(base: 0x1B1731, blobs: [0x412F72, 0x51336B, 0x2C3369, 0x2B2445])
+        case (.peach, false): return BackgroundHexes(base: 0xFCE3D6, blobs: [0xF8B9A0, 0xFAD3B4, 0xF4BFCF, 0xFCDDC2])
+        case (.peach, true): return BackgroundHexes(base: 0x2A1B18, blobs: [0x62392E, 0x584030, 0x582F40, 0x3B2722])
+        case (.sunset, false): return BackgroundHexes(base: 0xFDE1D2, blobs: [0xF9AE8C, 0xF7C1A0, 0xF2A9C4, 0xFBD49E])
+        case (.sunset, true): return BackgroundHexes(base: 0x2A1619, blobs: [0x6A2F2A, 0x6B3A22, 0x5E2645, 0x3A1E28])
+        case (.seaSalt, false): return BackgroundHexes(base: 0xD8EAF6, blobs: [0x9FCDEC, 0xB9E4F0, 0xAEC7F0, 0xCDEBF4])
+        case (.seaSalt, true): return BackgroundHexes(base: 0x0F1F2B, blobs: [0x1E4D68, 0x1B4554, 0x243B64, 0x153243])
+        case (.mint, false): return BackgroundHexes(base: 0xE1EFD9, blobs: [0xB9DCA4, 0xCFE6BC, 0xAFD8C0, 0xE4EDC2])
+        case (.mint, true): return BackgroundHexes(base: 0x13211A, blobs: [0x2C5236, 0x384E2A, 0x1E4A3E, 0x1B3324])
+        case (.sakura, false): return BackgroundHexes(base: 0xFCE4EC, blobs: [0xF6B8CD, 0xF9CFDD, 0xEABCE6, 0xFDD8D8])
+        case (.sakura, true): return BackgroundHexes(base: 0x261822, blobs: [0x5C2E47, 0x5A2F3A, 0x4A2C56, 0x37202E])
+        case (.lemonSoda, false): return BackgroundHexes(base: 0xF6F6D6, blobs: [0xF1E79A, 0xD9EFB0, 0xA9E2D8, 0xF6EBB8])
+        case (.lemonSoda, true): return BackgroundHexes(base: 0x1A1E14, blobs: [0x4A4A1E, 0x2E4A2A, 0x1C4A46, 0x2A2E1A])
+        case (.aurora, false): return BackgroundHexes(base: 0xDDE7F2, blobs: [0xA8E0D2, 0xB6C4F2, 0xD2B8EE, 0xB8E6E8])
+        case (.aurora, true): return BackgroundHexes(base: 0x0A0F1E, blobs: [0x12404A, 0x1D2A5C, 0x3A1F56, 0x0F3346])
         case (.dusk, false): return BackgroundHexes(base: 0xE3DEE8, blobs: [0xC7BED6, 0xD9CFC6, 0xBCC6D6, 0xDCD3E2])
         case (.dusk, true): return BackgroundHexes(base: 0x1C1B21, blobs: [0x3A3744, 0x403A34, 0x323947, 0x2A2A31])
+        }
+    }
+
+    /// Build 18: the palette's accent for native UI (buttons, pills, progress bars, toggles,
+    /// selected rows). Light accents are deep enough for white text on them and for accent text
+    /// on the background; dark accents are lighter (unit-tested contrast).
+    func accentHex(hour: Int, dark: Bool) -> UInt32 {
+        switch self {
+        case .timeOfDay:
+            switch DayPeriod.of(hour: hour) {
+            case .morning: return dark ? 0xD46B25 : 0xA5531D
+            case .afternoon: return dark ? 0x2583D4 : 0x1F6DB2
+            case .night: return dark ? 0x7068D9 : 0x5147D1
+            }
+        case .daily: return BackgroundPreset.lavender.accentHex(hour: hour, dark: dark)
+        case .lavender: return dark ? 0x9C7FE1 : 0x6D41D2
+        case .peach: return dark ? 0xDD7D5F : 0xB14625
+        case .sunset: return dark ? 0xE5786C : 0xB62F20
+        case .seaSalt: return dark ? 0x56A0E1 : 0x1F6BAD
+        case .mint: return dark ? 0x4DB255 : 0x367D3C
+        case .sakura: return dark ? 0xD96892 : 0xC03065
+        case .lemonSoda: return dark ? 0x13AE95 : 0x0E816D
+        case .aurora: return dark ? 0x6088D7 : 0x3162C4
+        case .dusk: return dark ? 0x8885AD : 0x646090
         }
     }
 }

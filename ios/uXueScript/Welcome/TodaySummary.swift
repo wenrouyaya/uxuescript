@@ -91,7 +91,7 @@ struct TodaySummary: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(running ? "正在学习" : "还没有学习记录")
                     .font(.subheadline.weight(.semibold))
-                Text(running ? "正在读取课程进度…" : "进去后在「课程」页打开课程章节即可开始")
+                Text(running ? "正在读取课程进度…" : "在「课程」页点「进入课程」，打开课程章节就能开始")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -125,7 +125,7 @@ private struct ProgressBar: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.1))
-                Capsule().fill(Color.accentColor)
+                Capsule().fill(.tint)
                     .frame(width: geo.size.width * min(1, max(0, value)))
             }
         }

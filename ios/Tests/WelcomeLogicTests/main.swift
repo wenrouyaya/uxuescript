@@ -53,35 +53,69 @@ do {
 }
 
 do {
-    // Never the same line twice in a row (many seeds, 200 picks each).
-    // (A constant-zero generator cannot be used: Int.random's rejection sampling would never end.)
-    for seed in UInt64(1)...20 {
-        var seeded = SeededRNG(state: seed)
-        var picker = GreetingPicker()
-        var previous: String?
-        var repeats = 0
-        var foreign = 0
-        for _ in 0..<200 {
-            let line = picker.pick(hour: 14, using: &seeded)
-            if line == previous { repeats += 1 }
-            if !GreetingSlot.afternoon.lines.contains(line) { foreign += 1 }
-            previous = line
-        }
-        expect(repeats == 0, "seed \(seed): \(repeats) repeats")
-        expect(foreign == 0, "seed \(seed): lines from the afternoon pool")
+    // Build 18: the greeting is a pure function of (day, slot, weekday/weekend, 考试季, progress).
+    func isEmoji(_ c: Character) -> Bool {
+        guard let first = c.unicodeScalars.first else { return false }
+        return first.properties.isEmoji && first.value > 0x2000
     }
-    var rng = SeededRNG(state: 42)
-    var picker2 = GreetingPicker()
-    var last: String?
+    func visibleCount(_ line: String) -> Int { line.filter { !isEmoji($0) && $0 != " " }.count }
+    let banned = ["刷", "挂", "作弊", "代学", "秒过", "外挂", "脚本"]
+    var allLines = GreetingSlot.allCases.flatMap { $0.lines }
+    allLines += GreetingExtras.all
+    for line in allLines {
+        expect(visibleCount(line) <= 14, "≤ 14 characters: \(line) (\(visibleCount(line)))")
+        let t = GreetingPicker.twoLines(line, nickname: "")
+        expect(visibleCount(t.first) <= 14 && visibleCount(t.second ?? "") <= 14, "each shown line fits: \(line)")
+    }
+    for line in GreetingExtras.all {
+        let emojis = line.filter(isEmoji)
+        expect(emojis.count == 1, "exactly one emoji: \(line)")
+        expect(line.last.map(isEmoji) == true, "emoji at the end: \(line)")
+        expect(line.contains(" ") && line.split(separator: " ").count == 2, "one space before the emoji: \(line)")
+        expect(!banned.contains { line.contains($0) }, "no risky wording: \(line)")
+    }
+    expect(Set(GreetingExtras.all).count == GreetingExtras.all.count, "extra lines unique")
+    for slot in GreetingSlot.allCases {
+        let extra = GreetingExtras.slot[slot]?.count ?? 0
+        expect(extra >= 8 && extra <= 12, "\(slot): 8–12 extra lines (\(extra))")
+        expect((GreetingExtras.weekend[slot]?.count ?? 0) >= 2 && (GreetingExtras.weekday[slot]?.count ?? 0) >= 2, "\(slot): weekday + weekend lines")
+        expect((GreetingExtras.exam[slot]?.count ?? 0) >= 1, "\(slot): 考试季 line")
+        expect((GreetingExtras.progress[slot]?.count ?? 0) >= 1, "\(slot): progress line")
+    }
+
+    // Deterministic: same context → same line, every time.
+    let sat = date(2026, 12, 19, 14, 10)   // Saturday afternoon, December
+    let monJune = date(2026, 6, 15, 8, 0)  // Monday morning, June
+    let c1 = GreetingContext(date: sat, progress: .studied, calendar: calendar)
+    expect(c1.slot == .afternoon && c1.weekend && c1.examSeason && c1.dayKey == "2026-12-19", "context fields \(c1)")
+    let c2 = GreetingContext(date: monJune, progress: .nothing, calendar: calendar)
+    expect(c2.slot == .morning && !c2.weekend && !c2.examSeason, "weekday, no 考试季")
+    expect(GreetingContext(date: date(2027, 1, 10, 9), progress: nil, calendar: calendar).examSeason, "January = 考试季")
+    expect(!GreetingContext(date: date(2027, 2, 1, 9), progress: nil, calendar: calendar).examSeason, "February ≠ 考试季")
+    for context in [c1, c2] {
+        let line = GreetingPicker.line(for: context)
+        for _ in 0..<50 { expect(GreetingPicker.line(for: context) == line, "no flicker") }
+        expect(context.pool.contains(line), "line from its pool")
+        expect(context.seed == context.seed, "stable seed")
+    }
+    expect(GreetingPicker.line(for: GreetingContext(date: sat.addingTimeInterval(3600), progress: .studied, calendar: calendar))
+           == GreetingPicker.line(for: c1), "same slot later that day → same line")
+    expect(c1.pool.contains(GreetingExtras.weekend[.afternoon]![0]) && !c1.pool.contains(GreetingExtras.weekday[.afternoon]![0]), "weekend pool")
+    expect(c1.pool.contains(GreetingExtras.exam[.afternoon]![0]), "考试季 pool in December")
+    expect(c1.pool.contains(GreetingExtras.progress[.afternoon]![0]) && !c1.pool.contains(GreetingExtras.noProgress[.afternoon]![0]), "progress pool")
+    expect(c2.pool.contains(GreetingExtras.noProgress[.morning]![0]) && !c2.pool.contains(GreetingExtras.exam[.morning]![0]), "no-progress pool, no 考试季")
+    expect(c2.pool.contains(GreetingExtras.weekday[.morning]![0]), "weekday pool")
+    for slot in GreetingSlot.allCases {
+        expect(slot.lines.allSatisfy { c1.slot != slot || c1.pool.contains($0) }, "user's own lines stay in the pool")
+    }
     var seen = Set<String>()
-    for hour in [7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 3, 12, 12, 20, 23, 23] {
-        let line = picker2.pick(hour: hour, using: &rng)
-        expect(line != last, "seeded repeat")
-        expect(GreetingSlot.slot(hour: hour).lines.contains(line), "line belongs to its slot (\(hour))")
+    for day in 0..<60 {
+        let d = date(2026, 3, 1, 15).addingTimeInterval(Double(day) * 86_400)
+        let line = GreetingPicker.line(at: d, progress: .nothing, calendar: calendar)
+        expect(GreetingSlot.afternoon.lines.contains(line) || GreetingContext(date: d, progress: .nothing, calendar: calendar).pool.contains(line), "afternoon line")
         seen.insert(line)
-        last = line
     }
-    expect(seen.count > 5, "random lines vary (\(seen.count))")
+    expect(seen.count >= 10, "lines vary from day to day (\(seen.count))")
     expect(GreetingPicker.compose("早上好呀 ☀️", nickname: "") == "早上好呀 ☀️", "blank nickname")
     expect(GreetingPicker.compose("早上好呀 ☀️", nickname: "  小明 ") == "小明，早上好呀 ☀️", "nickname prefix")
 }
@@ -316,7 +350,7 @@ do {
         return mx == 0 ? 0 : (mx - mn) / mx
     }
     func luma(_ hex: UInt32) -> Double { let (r, g, b) = rgb(hex); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
-    expect(BackgroundPreset.allCases.map(\.title) == ["随时间", "薰衣草", "薄荷", "蜜桃", "海盐蓝", "暮灰"], "preset order")
+    expect(BackgroundPreset.allCases.map(\.title) == ["随时间", "每日轮换", "薰衣草", "蜜桃", "日落橙粉", "海盐蓝", "抹茶", "樱花", "柠檬汽水", "极光夜空", "暮灰"], "preset order")
     for preset in BackgroundPreset.allCases {
         for hour in [7, 14, 21] {
             let light = preset.hexes(hour: hour, dark: false)
@@ -399,7 +433,7 @@ do {
     let g4 = GreetingPicker.twoLines("晚上好，", nickname: "")
     expect(g4.first == "晚上好，" && g4.second == nil, "trailing comma → one line")
     for slot in GreetingSlot.allCases {
-        for line in slot.lines {
+        for line in slot.lines + (GreetingExtras.slot[slot] ?? []) {
             let t = GreetingPicker.twoLines(line, nickname: "")
             expect(t.first + (t.second ?? "") == line, "two lines keep the text verbatim: \(line)")
             let n = GreetingPicker.twoLines(line, nickname: "阿柔")
@@ -488,6 +522,130 @@ do {
     }
     expect(LayerTiming.tabSwitchLead > 0 && LayerTiming.tabSwitchLead <= 0.05, "fade starts ≈2 frames after the tab switch")
     expect(LayerTiming.tabSwitchLead + LayerTiming.toWorkspace <= 0.35, "whole entry stays short")
+}
+
+// MARK: Build 18 — 课程 cover rules, palettes, segmented control, wait chips
+
+do {
+    // 「进入课程」 never touches the page and never asks; 倍速 only saves config.
+    for running in [false, true] {
+        expect(!CourseCoverRules.touchesWeb(.enter) && !CourseCoverRules.needsConfirm(.enter, running: running), "进入课程 never touches the web (running \(running))")
+        expect(!CourseCoverRules.touchesWeb(.speed) && !CourseCoverRules.needsConfirm(.speed, running: running), "倍速 never asks (running \(running))")
+    }
+    for action in [CourseWebAction.home, .reload, .back, .forward] {
+        expect(CourseCoverRules.touchesWeb(action), "\(action) touches the web")
+        expect(CourseCoverRules.needsConfirm(action, running: true), "\(action) asks while running")
+        expect(!CourseCoverRules.needsConfirm(action, running: false), "\(action) runs at once when idle")
+        expect(!CourseCoverRules.confirmMessage(action).isEmpty && CourseCoverRules.confirmButton(action).hasPrefix("仍要"), "\(action) wording")
+    }
+    expect(CourseCoverRules.confirmTitle == "AI 正在运行" && CourseCoverRules.cancelTitle == "取消", "dialog title / cancel")
+    expect(CourseCoverRules.confirmMessage(.reload) == "现在刷新网页会中断当前任务，确定要刷新吗？", "reload message")
+    expect(CourseCoverRules.confirmMessage(.home) == "现在回到主页会中断当前任务，确定要回到主页吗？", "home message")
+    expect(CourseCoverRules.confirmButton(.reload) == "仍要刷新", "reload button")
+    expect(CourseWebAction.allCases.filter { CourseCoverRules.touchesWeb($0) }.count == 4, "exactly 4 page-changing actions")
+
+    // Status pill.
+    expect(CourseCoverStatus.of(running: true, loading: true, hasRecord: false) == .running, "运行中 beats 加载中")
+    expect(CourseCoverStatus.of(running: false, loading: true, hasRecord: true) == .loading, "加载中 beats record")
+    expect(CourseCoverStatus.of(running: false, loading: false, hasRecord: true).title == "可以继续", "可以继续")
+    expect(CourseCoverStatus.of(running: false, loading: false, hasRecord: false).title == "还没有记录", "empty state")
+
+    // Position (same choice as 今日学习) and percent.
+    let last = LastPosition(course: "机械制图", chapter: "4.1 任务一", completed: 11, total: 67, updatedAt: Date())
+    let idle = CoverPosition.resolve(running: false, liveCourse: "别的课", liveChapter: "x", liveCompleted: 1, liveTotal: 2, last: last)
+    expect(idle.course == "机械制图" && idle.chapter == "4.1 任务一" && idle.total == 67, "idle → last position")
+    expect(idle.percent == 16 && idle.chapterLine == "章节 11 / 67", "11 / 67 → 16 %")
+    let live = CoverPosition.resolve(running: true, liveCourse: "高数", liveChapter: "1.2", liveCompleted: 3, liveTotal: 10, last: last)
+    expect(live.course == "高数" && live.chapter == "1.2" && live.completed == 3 && live.percent == 30, "running → live tracker")
+    let liveEmpty = CoverPosition.resolve(running: true, liveCourse: nil, liveChapter: "", liveCompleted: 0, liveTotal: 0, last: last)
+    expect(liveEmpty.course == "机械制图" && liveEmpty.total == 67, "running without tracker → last")
+    let none = CoverPosition.resolve(running: false, liveCourse: nil, liveChapter: "", liveCompleted: 0, liveTotal: 0, last: nil)
+    expect(!none.hasRecord && none.percent == 0 && none.fraction == 0, "no record")
+    expect(CoverPosition(course: "a", chapter: "", completed: 67, total: 67).percent == 100, "100 % when done")
+    expect(CoverPosition(course: "a", chapter: "", completed: 66, total: 67).percent == 98, "rounded down below 100")
+    expect(CoverPosition(course: "a", chapter: "", completed: 90, total: 67).fraction == 1, "clamped")
+
+    // Cover state: shown at launch, 进入课程 hides it, the toolbar button shows it.
+    let cover = CourseCoverModel()
+    expect(cover.shown, "cover shown at launch")
+    cover.enter(); expect(!cover.shown, "进入课程 hides it")
+    cover.enter(); expect(!cover.shown, "enter is idempotent")
+    cover.show(); expect(cover.shown, "toolbar shows it again")
+    expect(CourseCoverTiming.fadeOut <= 0.4 && CourseCoverTiming.fadeIn <= 0.4, "short fades")
+
+    // Glass segmented control.
+    let width = 320.0
+    for index in 0..<4 {
+        let c = GlassSegmentMath.center(of: index, width: width, count: 4)
+        expect(GlassSegmentMath.nearest(center: c, width: width, count: 4) == index, "centre \(index) → itself")
+        expect(GlassSegmentMath.index(at: c, width: width, count: 4) == index, "tap \(index)")
+    }
+    expect(GlassSegmentMath.nearest(center: 119, width: width, count: 4) == 1 && GlassSegmentMath.nearest(center: 121, width: width, count: 4) == 1
+           && GlassSegmentMath.nearest(center: 161, width: width, count: 4) == 2, "snap to nearest stop")
+    expect(GlassSegmentMath.nearest(center: -50, width: width, count: 4) == 0 && GlassSegmentMath.nearest(center: 999, width: width, count: 4) == 3, "clamped stops")
+    expect(GlassSegmentMath.index(at: -1, width: width, count: 4) == 0 && GlassSegmentMath.index(at: 320, width: width, count: 4) == 3, "tap clamps")
+    expect(GlassSegmentMath.clampCenter(0, width: width, count: 4) == 40 && GlassSegmentMath.clampCenter(400, width: width, count: 4) == 280, "thumb stays inside")
+    expect(GlassSegmentMath.stretch(velocity: 0) == 0 && GlassSegmentMath.stretch(velocity: -100_000) == 0.22, "stretch bounded")
+    expect(GlassSegmentMath.tapStretch > 0 && GlassSegmentMath.tapStretch < 0.25, "tap kick")
+
+    // 等待时间 chips.
+    expect(CourseOptionStops.waitChips == [0, 1, 3, 5, 10], "chips 0 / 1 / 3 / 5 / 10")
+    expect(CourseOptionStops.waitChips.map(CourseOptionStops.waitChipIndex) == [0, 2, 6, 10, 20], "chip → wheel row")
+    expect(CourseOptionStops.waitChips.map(CourseOptionStops.waitChipLabel) == ["0 秒", "1 秒", "3 秒", "5 秒", "10 秒"], "chip labels")
+    for seconds in CourseOptionStops.waitChips {
+        let stored = CourseOptionStops.wait(atIndex: CourseOptionStops.waitChipIndex(seconds))
+        expect(seconds == 0 ? stored == nil : stored == seconds, "chip \(seconds) stores \(String(describing: stored))")
+    }
+}
+
+do {
+    // Palettes: readable text (WCAG contrast) and an accent that works for buttons and text.
+    func lin(_ v: UInt32) -> Double { let c = Double(v) / 255; return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+    func lum(_ h: UInt32) -> Double { 0.2126 * lin((h >> 16) & 0xFF) + 0.7152 * lin((h >> 8) & 0xFF) + 0.0722 * lin(h & 0xFF) }
+    func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+        let la = lum(a), lb = lum(b); return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+    func blend(_ fg: UInt32, _ bg: UInt32, _ alpha: Double) -> UInt32 {
+        var out: UInt32 = 0
+        for shift: UInt32 in [16, 8, 0] {
+            let f = Double((fg >> shift) & 0xFF), b = Double((bg >> shift) & 0xFF)
+            out |= UInt32((alpha * f + (1 - alpha) * b).rounded()) << shift
+        }
+        return out
+    }
+    for preset in BackgroundPreset.allCases {
+        for hour in [7, 14, 21] {
+            for dark in [false, true] {
+                let hexes = preset.hexes(hour: hour, dark: dark)
+                let colours = [hexes.base] + hexes.blobs
+                let text: UInt32 = dark ? 0xFFFFFF : 0x000000
+                let primary = colours.map { contrast(text, $0) }.min() ?? 0
+                expect(primary >= 7, "\(preset.title) \(dark ? "dark" : "light") \(hour)h: primary text contrast \(primary)")
+                let second = colours.map { contrast(dark ? blend(0xEBEBF5, $0, 0.6) : blend(0x3C3C43, $0, 0.6), $0) }.min() ?? 0
+                expect(second >= 2.5, "\(preset.title) \(dark ? "dark" : "light") \(hour)h: secondary text contrast \(second)")
+                let accent = preset.accentHex(hour: hour, dark: dark)
+                let onBackground = colours.map { contrast(accent, $0) }.min() ?? 0
+                expect(onBackground >= 3, "\(preset.title) \(dark ? "dark" : "light") \(hour)h: accent on background \(onBackground)")
+                expect(contrast(0xFFFFFF, accent) >= (dark ? 2.5 : 3), "\(preset.title) \(dark ? "dark" : "light") \(hour)h: white on accent \(contrast(0xFFFFFF, accent))")
+                expect(Set(hexes.blobs).count == 4, "\(preset.title): four distinct blob colours")
+            }
+        }
+    }
+    let accents = Set(BackgroundPreset.rotation.map { $0.accentHex(hour: 12, dark: false) })
+    expect(accents.count == BackgroundPreset.rotation.count, "each palette has its own accent")
+    expect(BackgroundPreset.rotation.count == 8 && !BackgroundPreset.rotation.contains(.daily) && !BackgroundPreset.rotation.contains(.timeOfDay), "8 palettes rotate")
+    // 每日轮换: same palette all day, the next one the next day, through all eight.
+    var daily: [BackgroundPreset] = []
+    for day in 0..<8 {
+        let morning = date(2026, 12, 20, 0, 5).addingTimeInterval(Double(day) * 86_400)
+        let r = BackgroundPreset.daily.resolved(on: morning, calendar: calendar)
+        expect(r == BackgroundPreset.daily.resolved(on: morning.addingTimeInterval(23 * 3600), calendar: calendar), "daily palette stable all day")
+        expect(r != .daily && r != .timeOfDay, "daily resolves to a palette")
+        daily.append(r)
+    }
+    expect(Set(daily).count == 8, "eight days → eight palettes")
+    expect(BackgroundPreset.sakura.resolved(on: Date(), calendar: calendar) == .sakura, "fixed palette resolves to itself")
+    expect((try? JSONDecoder().decode([BackgroundPreset].self, from: Data("[\"daily\",\"mint\",\"aurora\"]".utf8))) == [.daily, .mint, .aurora], "new raw values decode; old mint kept")
 }
 
 if failures == 0 {

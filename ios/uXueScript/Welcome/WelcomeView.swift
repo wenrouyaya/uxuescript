@@ -355,7 +355,8 @@ struct WelcomeView: View {
                         AccountChip(session: session, number: app.accountNumber(id),
                                     label: app.displayLabel(for: id), menu: true)
                     }
-                    .tint(.primary)
+                    // Build 18: no `.tint(.primary)` here any more — the chip's number badge uses
+                    // the palette tint; every text in the chip sets its own colour.
                     .accessibilityHint("切换账号")
                 } else {
                     AccountChip(session: session, number: app.accountNumber(id),
@@ -443,7 +444,7 @@ struct WelcomeView: View {
             .buttonStyle(.glass)
             .buttonBorderShape(.capsule)
             .controlSize(.large)
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(.tint)
     }
 }
 
@@ -462,7 +463,7 @@ private struct AccountChip: View {
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(width: 24, height: 24)
-                .background(Circle().fill(Color.accentColor))
+                .background(Circle().fill(.tint))
             Text(label)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)

@@ -35,7 +35,7 @@ struct ProgressTabView: View {
                     }
                 }
                 GlassSection(nil, order: app.accounts.count + 1) {
-                    Text("在“课程”页打开学习通课程章节页（studentstudy）后脚本会请求确认开始；作业（dowork）与考试页面会分别弹出答题确认。运行时请保持应用在前台，或在设置中开启后台保活（实验性）。")
+                    Text("在「课程」页点「进入课程」，打开学习通的课程章节后会先确认再开始；作业和考试页面也会分别弹出答题确认。运行时尽量让应用留在前台，或在设置里开启后台保活（实验性）。运行中刷新网页或回主页前会先问你。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -104,7 +104,7 @@ private struct AccountProgressView: View {
                         .lineLimit(2)
                     Text(stateText)
                         .font(.subheadline)
-                        .foregroundStyle(progress.state == .executing ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(progress.state == .executing ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 }
             }
 

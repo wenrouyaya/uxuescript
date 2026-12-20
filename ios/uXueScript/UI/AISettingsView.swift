@@ -26,6 +26,38 @@ struct AISettingsView: View {
     @State private var newModelName = ""
     @State private var editingModel: Int?
     @State private var modelDraft = ""
+    /// Build 18: every destructive action asks first, every time (no 「不再询问」).
+    @State private var pendingDelete: PendingDelete?
+
+    enum PendingDelete: Identifiable {
+        case provider(id: String, name: String)
+        case model(index: Int, name: String)
+        case apiKey(providerID: String)
+
+        var id: String {
+            switch self {
+            case .provider(let id, _): return "provider-\(id)"
+            case .model(let index, _): return "model-\(index)"
+            case .apiKey(let id): return "key-\(id)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .provider(_, let name): return "删除服务商「\(name)」？"
+            case .model(_, let name): return "删除模型「\(name)」？"
+            case .apiKey: return "删除 API Key？"
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .provider: return "它的接口地址、模型列表和 API Key 都会一起删除，无法恢复。"
+            case .model: return "该模型会从这个服务商的列表中移除。"
+            case .apiKey: return "当前服务商将没有 API Key，AI 答题会无法使用，直到重新填写。"
+            }
+        }
+    }
 
     private var provider: LLMProvider? { app.activeProvider }
     private var providerID: String { app.activeProviderID }
@@ -72,7 +104,7 @@ struct AISettingsView: View {
                 Button("取消", role: .cancel) {}
                 Button("新建") { addProvider() }
             } message: {
-                Text("自定义接口需兼容 OpenAI Chat Completions 格式（也可在下方切换协议），并在模型中添加该服务支持的模型。")
+                Text("自定义接口需要兼容 OpenAI Chat Completions 格式（也可以在下面切换协议），建好后在「模型」里添加它支持的模型。")
             }
             .alert("重命名服务商", isPresented: $showingRename) {
                 TextField("名称", text: $renameDraft)
@@ -88,7 +120,14 @@ struct AISettingsView: View {
                 Button("取消", role: .cancel) {}
                 Button("添加") { addModel() }
             } message: {
-                Text("填写服务商控制台中的模型 ID，名称需完全一致。")
+                Text("填服务商控制台里的模型 ID，要一字不差。")
+            }
+            .alert(pendingDelete?.title ?? "", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                   presenting: pendingDelete) { item in
+                Button("取消", role: .cancel) {}
+                Button("删除", role: .destructive) { performDelete(item) }
+            } message: { item in
+                Text(item.message)
             }
             .alert("重命名模型", isPresented: Binding(get: { editingModel != nil }, set: { if !$0 { editingModel = nil } })) {
                 TextField("模型 ID", text: $modelDraft)
@@ -101,7 +140,7 @@ struct AISettingsView: View {
     // MARK: Sections
 
     private var providerSection: some View {
-        GlassSection("服务商", footer: "从列表选择用于 AI 答题的服务商。含图片的题目需要所选模型支持视觉输入。", order: 0) {
+        GlassSection("服务商", footer: "选择 AI 答题用的服务商。带图片的题目需要模型支持识图。", order: 0) {
             MenuPickerRow("服务商", selection: Binding(get: { providerID }, set: { id in
                 run { try app.switchProvider(id) }
             })) {
@@ -122,14 +161,8 @@ struct AISettingsView: View {
                 }
                 .cellButton()
                 Button("删除服务商", role: .destructive) {
-                    // Remove by id (the dictionary key the API key is stored under), not by name.
-                    let id = providerID
-                    run {
-                        if let first = app.sortedProviders.first(where: { $0.id != id }) {
-                            try app.switchProvider(first.id)
-                        }
-                        try app.removeProvider(id)
-                    }
+                    // Build 18: asks first (`performDelete` does the removal on 删除).
+                    pendingDelete = .provider(id: providerID, name: provider.name)
                 }
                 .cellButton()
             }
@@ -144,7 +177,7 @@ struct AISettingsView: View {
     }
 
     private var modelSection: some View {
-        GlassSection("模型", footer: provider?.isCustom == true ? "左滑（或长按）模型可重命名或删除。" : "内置服务商的模型列表随版本更新。", order: 1) {
+        GlassSection("模型", footer: provider?.isCustom == true ? "左滑（或长按）模型可以重命名或删除，删除前会先确认。" : "内置服务商的模型列表随应用更新。", order: 1) {
             if let provider {
                 if provider.models.isEmpty {
                     Text("暂无模型").foregroundStyle(.secondary)
@@ -157,7 +190,7 @@ struct AISettingsView: View {
                             Text(model).foregroundStyle(.primary)
                             Spacer()
                             if provider.chosenModel == index {
-                                Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                                Image(systemName: "checkmark").foregroundStyle(.tint)
                             }
                         }
                     }
@@ -197,7 +230,7 @@ struct AISettingsView: View {
     /// Swipe actions of a custom model row: 删除 at the trailing edge, then 重命名.
     private func modelActions(index: Int, model: String) -> [RowSwipeAction] {
         [
-            RowSwipeAction("删除", role: .destructive) { deleteModel(index) },
+            RowSwipeAction("删除", role: .destructive) { pendingDelete = .model(index: index, name: model) },
             RowSwipeAction("重命名") {
                 modelDraft = model
                 editingModel = index
@@ -206,7 +239,7 @@ struct AISettingsView: View {
     }
 
     private var connectionSection: some View {
-        GlassSection("接口", footer: "Endpoint 填写完整的请求地址。API Key 需至少 12 个 ASCII 字符，输入后点「测试连接」、离开输入框或切换服务商时自动保存；保存在 iOS 钥匙串（签名不支持钥匙串时改存应用内受保护文件）。清空输入框后点「保存 API Key」即清除。", order: 2) {
+        GlassSection("接口", footer: "接口地址填完整的请求地址。API Key 至少 12 个英文字符，点「测试连接」、离开输入框或切换服务商时会自动保存，存在 iOS 钥匙串里（自签安装不支持钥匙串时改存应用内受保护的文件）。想删除 API Key：清空输入框后点「保存 API Key」，确认后删除。", order: 2) {
             if let provider {
                 let editable = provider.isCustom || providerID == "ollama"
                 TextField("https://api.example.com/v1/chat/completions", text: $endpointDraft)
@@ -268,7 +301,7 @@ struct AISettingsView: View {
     }
 
     private var globalSection: some View {
-        GlassSection("全局", footer: "并发：同时发送的答题请求上限，默认 10；遇到限流后本次求解降为串行重试。每批题数默认 5，题目较长或含图片时可减小。修改从下一次求解生效。", order: 3) {
+        GlassSection("全局", footer: "请求并发数：同时发出的答题请求上限，默认 10；遇到限流会自动改为逐个重试。每批题数默认 5，题目长或带图片时可以调小。改完点「保存」或离开输入框即保存，从下一次答题开始生效。", order: 3) {
             LabeledContent("请求并发数") {
                 TextField("10", text: $concurrencyDraft)
                     .keyboardType(.numberPad)
@@ -367,6 +400,15 @@ struct AISettingsView: View {
 
     private func saveKey() {
         let id = keyDraftOwner
+        // Build 18: an empty field over a saved key deletes it — ask first.
+        if keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, app.apiKey(for: id) != nil {
+            pendingDelete = .apiKey(providerID: id)
+            return
+        }
+        commitKey(id)
+    }
+
+    private func commitKey(_ id: String) {
         let wasConfigured = app.apiKey(for: id) != nil
         guard saveKeyDraft(explicit: true, showAlert: true) else { return }
         switch app.apiKeySource(for: id) {
@@ -460,6 +502,26 @@ struct AISettingsView: View {
             try app.updateCustomProvider(id) { provider in
                 if index < provider.models.count { provider.models[index] = name }
             }
+        }
+    }
+
+    /// Runs a destructive action after its confirmation.
+    private func performDelete(_ item: PendingDelete) {
+        switch item {
+        case .provider(let id, _):
+            // Remove by id (the dictionary key the API key is stored under), not by name.
+            run {
+                if let first = app.sortedProviders.first(where: { $0.id != id }) {
+                    try app.switchProvider(first.id)
+                }
+                try app.removeProvider(id)
+            }
+        case .model(let index, _):
+            deleteModel(index)
+        case .apiKey(let id):
+            guard keyDraftOwner == id else { return }
+            keyDraft = ""
+            commitKey(id)
         }
     }
 
