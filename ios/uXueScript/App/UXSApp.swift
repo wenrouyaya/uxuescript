@@ -112,6 +112,7 @@ struct RootView: View {
         .environment(\.systemDark, scheme == .dark)
         .onAppear {
             LayerModel.shared.launch(running: app.anyRunning)
+            DiagHang.start(app: app)
             // Build 14: the web stage enters the window one run-loop turn later, outside this
             // SwiftUI update (inserting into the window re-enters SwiftUI's update; see AppModel).
             DispatchQueue.main.async {
@@ -160,6 +161,43 @@ struct WorkspaceView: View {
         .overlay {
             if let session = app.activeSession {
                 PromptLayer(session: session)
+            }
+        }
+    }
+}
+
+
+/// DIAGNOSTIC ONLY (branch ios-diag-hang, never shipped): simulator repro of the b19 freeze.
+enum DiagHang {
+    static var lastBeat = CFAbsoluteTimeGetCurrent()
+    static var started = false
+    static func say(_ s: String) { FileHandle.standardError.write(("DIAG " + s + "\n").data(using: .utf8)!) }
+    @MainActor static func start(app: AppModel) {
+        guard !started else { return }
+        started = true
+        let env = ProcessInfo.processInfo.environment
+        say("launch env theme=\(env["UXS_THEME"] ?? "-") enter=\(env["UXS_AUTO_ENTER"] ?? "-")")
+        if let raw = env["UXS_THEME"] {
+            var w = app.config.welcome
+            w.background = BackgroundPreset.migrate(raw)
+            app.setWelcome(w)
+            say("theme set \(w.background.rawValue)")
+        }
+        Thread.detachNewThread {
+            var stalled = false
+            while true {
+                Thread.sleep(forTimeInterval: 0.5)
+                DispatchQueue.main.async { lastBeat = CFAbsoluteTimeGetCurrent() }
+                let gap = CFAbsoluteTimeGetCurrent() - lastBeat
+                if gap > 2, !stalled { stalled = true; say("MAIN STALLED gap=\(gap)") }
+                if gap < 1, stalled { stalled = false; say("main recovered") }
+            }
+        }
+        if env["UXS_AUTO_ENTER"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                say("auto enter")
+                LayerModel.shared.enterWorkspace()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { say("main alive 3s after enter") }
             }
         }
     }
