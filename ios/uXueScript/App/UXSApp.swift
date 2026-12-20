@@ -109,7 +109,7 @@ struct RootView: View {
                     .zIndex(1)
             }
         }
-        .environment(\.systemDark, scheme == .dark)
+        .environment(\.systemDark, DiagFlags.noSystemDark ? false : scheme == .dark)
         .onAppear {
             LayerModel.shared.launch(running: app.anyRunning)
             DiagHang.start(app: app)

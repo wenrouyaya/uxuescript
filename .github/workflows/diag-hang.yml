@@ -33,6 +33,7 @@ jobs:
             -derivedDataPath build/DD CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=x86_64 -quiet build
           ls build/DD/Build/Products/Debug-iphonesimulator/
       - name: Run scenarios
+        timeout-minutes: 25
         working-directory: ios
         run: |
           set -x
@@ -50,33 +51,35 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "$APP"
           mkdir -p out
+          to() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           run() {
-            name=$1; appearance=$2; theme=$3
-            xcrun simctl terminate "$UDID" top.wenrouyaya.uxs || true
-            xcrun simctl ui "$UDID" appearance "$appearance"
+            name=$1; appearance=$2; theme=$3; shift 3
+            to 20 xcrun simctl terminate "$UDID" top.wenrouyaya.uxs || true
+            to 20 xcrun simctl ui "$UDID" appearance "$appearance" || true
             sleep 2
-            if [ -n "$theme" ]; then export SIMCTL_CHILD_UXS_THEME=$theme; else unset SIMCTL_CHILD_UXS_THEME; fi
+            for v in UXS_THEME UXS_NO_TOOLBAR UXS_NO_TABSCHEME UXS_NO_PAGESCHEME UXS_NO_TIMELINE UXS_NO_SYSTEMDARK; do unset SIMCTL_CHILD_$v; done
+            if [ -n "$theme" ]; then export SIMCTL_CHILD_UXS_THEME=$theme; fi
+            for f in "$@"; do export SIMCTL_CHILD_$f=1; done
             export SIMCTL_CHILD_UXS_AUTO_ENTER=1
-            xcrun simctl launch --console-pty "$UDID" top.wenrouyaya.uxs > "out/$name.console" 2>&1 &
-            LPID=$!
-            sleep 25
+            to 30 xcrun simctl launch --stdout="$PWD/out/$name.console" --stderr="$PWD/out/$name.console" "$UDID" top.wenrouyaya.uxs || true
+            sleep 24
             PID=$(pgrep -f "uXueScript.app/uXueScript" | head -1)
-            echo "== $name pid=$PID"
-            ps -o pid,%cpu,rss,command -p "$PID" || true
-            xcrun simctl io "$UDID" screenshot "out/$name.png" || true
-            sample "$PID" 4 -file "out/$name.sample.txt" || sudo sample "$PID" 4 -file "out/$name.sample.txt" || true
+            echo "== $name flags=$* pid=$PID"
+            ps -o pid,%cpu,rss -p "$PID" || true
+            to 20 xcrun simctl io "$UDID" screenshot "out/$name.png" || true
+            to 20 sample "$PID" 2 -file "out/$name.sample.txt" >/dev/null 2>&1 || true
             ps -o pid,%cpu -p "$PID" || true
-            kill $LPID 2>/dev/null || true
-            echo "---- console $name"; grep "DIAG" "out/$name.console" || cat "out/$name.console" | tail -40
-            echo "---- sample head $name"
-            if [ -f "out/$name.sample.txt" ]; then sed -n '1,25p' "out/$name.sample.txt"; awk '/Thread_.*DispatchQueue_1: com.apple.main-thread/{f=1} f{print} /^ *[0-9]+ Thread_/{if(f&&n++>0)exit}' "out/$name.sample.txt" | cut -c1-220 | head -250; fi
+            echo "---- console $name"; grep -a "DIAG" "out/$name.console" || true
+            if [ -f "out/$name.sample.txt" ]; then echo "render samples:"; grep -c "ViewGraphRootValueUpdater.render" "out/$name.sample.txt"; grep -m3 "com.apple.main-thread" -A0 "out/$name.sample.txt"; fi
           }
-          run time-light light ""
-          run time-dark dark ""
-          run black-light light black
-          run white-dark dark white
-          run aurora-light light aurora
-          run peach-dark dark peachSoda
+          run A-base light ""
+          run B-notoolbar light "" UXS_NO_TOOLBAR
+          run C-notabscheme light "" UXS_NO_TABSCHEME
+          run D-nopagescheme light "" UXS_NO_PAGESCHEME
+          run E-noschemes light "" UXS_NO_TABSCHEME UXS_NO_PAGESCHEME
+          run F-notimeline light "" UXS_NO_TIMELINE
+          run G-nosystemdark light "" UXS_NO_SYSTEMDARK
+          run H-notimeline-black light black UXS_NO_TIMELINE
       - uses: actions/upload-artifact@v4
         if: always()
         with:

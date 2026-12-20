@@ -370,30 +370,56 @@ struct WelcomeButton: View {
 /// Applied per native page (welcome, 课程 cover, 进度, AI 设置, 设置, 日志, sheets) — NEVER above the
 /// 课程 web view (no tint / colour scheme on the TabView or RootView), so the web page, its hosting
 /// and the tab bar keep the system look.
+enum DiagFlags {
+    static let env = ProcessInfo.processInfo.environment
+    static let noToolbar = env["UXS_NO_TOOLBAR"] != nil
+    static let noTabScheme = env["UXS_NO_TABSCHEME"] != nil
+    static let noPageScheme = env["UXS_NO_PAGESCHEME"] != nil
+    static let noTimeline = env["UXS_NO_TIMELINE"] != nil
+    static let noSystemDark = env["UXS_NO_SYSTEMDARK"] != nil
+}
+
 struct PaletteTint: ViewModifier {
     @EnvironmentObject private var app: AppModel
     @Environment(\.systemDark) private var systemDark
 
     func body(content: Content) -> some View {
-        TimelineView(.everyMinute) { context in
-            let spec = app.theme(at: context.date, systemDark: systemDark)
-            content
-                .tint(TimeTint.color(spec.accent))
+        if DiagFlags.noTimeline {
+            styled(content, app.theme(at: Date(), systemDark: systemDark))
+        } else {
+            TimelineView(.everyMinute) { context in
+                styled(content, app.theme(at: context.date, systemDark: systemDark))
+            }
+        }
+    }
+
+    @ViewBuilder private func styled(_ content: Content, _ spec: ThemeSpec) -> some View {
+        let tinted = content.tint(TimeTint.color(spec.accent))
+        if DiagFlags.noPageScheme {
+            tinted
+        } else if DiagFlags.noToolbar {
+            tinted.environment(\.colorScheme, spec.lightText ? .dark : .light)
+        } else {
+            tinted
                 .environment(\.colorScheme, spec.lightText ? .dark : .light)
                 .toolbarColorScheme(spec.lightText ? .dark : .light, for: .navigationBar)
         }
     }
 }
 
-/// Build 19: only the theme's text appearance (colour scheme), for a tab's NavigationStack so its
-/// navigation bar (large title, toolbar buttons) reads on the theme. Tabs other than 课程 only.
 struct ThemeScheme: ViewModifier {
     @EnvironmentObject private var app: AppModel
     @Environment(\.systemDark) private var systemDark
 
     func body(content: Content) -> some View {
-        TimelineView(.everyMinute) { context in
-            content.environment(\.colorScheme, app.theme(at: context.date, systemDark: systemDark).lightText ? .dark : .light)
+        if DiagFlags.noTabScheme {
+            content
+        } else if DiagFlags.noTimeline {
+            content.environment(\.colorScheme, app.theme(at: Date(), systemDark: systemDark).lightText ? .dark : .light)
+        } else {
+            TimelineView(.everyMinute) { context in
+                content.environment(\.colorScheme, app.theme(at: context.date, systemDark: systemDark).lightText ? .dark : .light)
+            }
         }
     }
 }
