@@ -1,0 +1,68 @@
+name: Diag flow (simulator)
+
+on:
+  push:
+    branches: [ios-diag-b22]
+
+permissions:
+  contents: read
+
+jobs:
+  sim:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare
+        run: |
+          brew install xcodegen
+          ios/tools/prepare.sh > /dev/null
+          cd ios && xcodegen generate
+      - name: Build for simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project uXueScript.xcodeproj -scheme uXueScript -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DD CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=x86_64 -quiet build
+      - name: Welcome flow screenshots
+        timeout-minutes: 12
+        working-directory: ios
+        run: |
+          set -x
+          APP=build/DD/Build/Products/Debug-iphonesimulator/uXueScript.app
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          for rt in sorted(d, reverse=True):
+            if 'iOS' in rt:
+              for dev in d[rt]:
+                if dev['name'].startswith('iPhone'): print(dev['udid']); sys.exit()")
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p out
+          to() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          for appearance in light dark; do
+            to 20 xcrun simctl terminate "$UDID" top.wenrouyaya.uxs || true
+            to 20 xcrun simctl ui "$UDID" appearance "$appearance" || true
+            sleep 2
+            to 30 xcrun simctl launch "$UDID" top.wenrouyaya.uxs || true
+            sleep 14
+            to 20 xcrun simctl io "$UDID" screenshot "out/$appearance-0.png" || true
+            sleep 5
+            to 20 xcrun simctl io "$UDID" screenshot "out/$appearance-5.png" || true
+            sleep 5
+            to 20 xcrun simctl io "$UDID" screenshot "out/$appearance-10.png" || true
+            PID=$(pgrep -f "uXueScript.app/uXueScript" | head -1); ps -o pid,%cpu,rss -p "$PID" || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag-flow
+          path: ios/out
