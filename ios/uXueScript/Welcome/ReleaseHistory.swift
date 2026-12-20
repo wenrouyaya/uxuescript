@@ -4,7 +4,7 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Builds before 1.0 are 2.5.12 (n), 17+ 正式版 1.0 (n).
-/// Pure data, unit-tested (every build 1…20 present, order, dates, commits, sections).
+/// Pure data, unit-tested (every build 1…21 present, order, dates, commits, sections).
 enum ReleaseSectionKind: String, CaseIterable {
     case added, improved, fixed, known
 
@@ -59,6 +59,30 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 21, date: "2026-12-20", commit: "f6ceb9f", notes: [
+            "倍速滑条改为顺滑拖动、松手轻柔吸附，去掉多余震动",
+            "等待时间滚轮加分隔线与逐格震动",
+            "主题配色调柔和、深浅色各自适配、背景流光流动（可关）",
+            "所有页面统一模糊渐入动画",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "24 套柔和配色：浅色柔和 17 套（棉花糖、蜜桃雪葩、薄荷薰衣草、柠檬晴空、海玻璃、奶油腮红、粉雾花瓣、晴日草地、春日果园、序曲、奶茶、亚麻、雪薄荷、雾紫、婴儿蓝、暖砂、晚霞）和深色 7 套（极光、北极光、午夜蓝、暮色、余烬、深海、紫夜），另有纯白、纯黑、随时间、每日轮换和自定义。",
+                "每套配色自动有浅色和深色两个版本：浅色模式是低饱和的柔和浅色，深色模式换成深色底加调暗的色块；不再靠一层灰白薄纱压亮度。",
+                "背景流光流动：当前页面的背景缓缓流动（约 25–40 秒一个来回，幅度很小）；设置 › 欢迎区与外观 › 「背景流动」可关闭。切到课程网页、应用退到后台、低电量模式、系统「减弱动态效果」以及欢迎页与工作区切换时自动暂停。",
+                "关于、版本更新历史、课程封面和封面里的倍速面板也有了与其他页面相同的模糊渐入动画；分组标题和说明文字从模糊中浮现。构建检查会确认每个原生页面都带这个动画（课程网页除外）。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "视频倍速滑条（设置和课程封面）改为连续拖动：滑块跟手移动，经过一档时轻震一次，松手后轻柔地吸附到最近的一档；拖到两端不再反复震动。",
+                "等待时间滚轮：选中框上下各加一条细分隔线；数值变化时轻震一下。",
+                "原来偏艳的配色（西瓜、霓虹赛博、青柠、蜜桃汽水、日落、电光暮色、紫罗兰日落、钴蓝、金玫瑰、海洋微风、丝绸渐变、海湾）已换成柔和版本或合并到最接近的新配色，之前的选择会自动迁移。",
+                "纯白、纯黑标明适用的模式：纯白在深色模式、纯黑在浅色模式下显示系统默认的分组背景色。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "等待时间滚轮是系统滚轮，滚动过程中数值只在某一行停到选中框时才更新，所以震动在每次停下时触发，而不是滚过每一格都震。",
+                "背景流动、新配色和新的入场动画尚未在真机上确认观感和耗电；模拟器上未测 CPU 占用。",
+                "系统滑块在两端是否还有自带的轻震尚未在真机确认。",
+            ]),
+        ]),
         BuildRelease(build: 20, date: "2026-12-20", commit: "c003c0f", notes: [
             "修复：点「进去看看」后应用卡死",
             "文字颜色跟随系统浅色 / 深色模式，配色只在变化时计算一次",
@@ -80,7 +104,7 @@ enum ReleaseHistory {
             ReleaseSection(kind: .known, items: [
                 "深色配色在浅色模式下会被薄纱调亮，看起来比 1.0 (19) 浅；想要深色背景请打开系统深色模式。",
                 "自定义配色里的「文字颜色」选项已移除（文字跟随系统），之前保存的选择保留但不再起作用。",
-                "系统滑块在每档是否自带震动尚未在真机确认。",
+                "系统滑块在每档是否自带震动尚未在真机确认。真机反馈：拖动视频倍速滑块时震动过多（拖到两端还会反复震），吸附生硬；等待时间滚轮没有分隔线、滚动时没有震动；部分配色在浅色模式下太亮太艳。已在 1.0 (21) 改进。",
             ]),
         ]),
         BuildRelease(build: 19, date: "2026-12-20", commit: "5d203aa", notes: [
