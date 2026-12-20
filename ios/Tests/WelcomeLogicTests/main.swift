@@ -671,7 +671,12 @@ do {
     // OKLCH round trip within a step.
     for hex: UInt32 in [0xFFFFFF, 0x000000, 0xFCC5DE, 0x3B4FB8, 0x12304A, 0x808080] {
         let back = OKLCH.hex(OKLCH.of(hex))
-        let diff = [16, 8, 0].map { abs(Int((back >> UInt32($0)) & 0xFF) - Int((hex >> UInt32($0)) & 0xFF)) }.max() ?? 0
+        var diff = 0
+        for shift: UInt32 in [16, 8, 0] {
+            let a = Int((back >> shift) & 0xFF)
+            let b = Int((hex >> shift) & 0xFF)
+            diff = max(diff, abs(a - b))
+        }
         expect(diff <= 1, "OKLCH round trip \(String(hex, radix: 16)) → \(String(back, radix: 16))")
     }
     expect(abs(OKLCH.of(0xFFFFFF).l - 1) < 0.001 && OKLCH.of(0x000000).l < 0.001, "OKLCH lightness ends")

@@ -440,7 +440,7 @@ enum BackgroundPreset: String, Codable, CaseIterable, Identifiable {
     var group: ThemeGroup {
         switch self {
         case .timeOfDay, .daily, .cottonCandy, .seaGlass, .aurora, .deepSea: return .recommended
-        case .aurora, .borealis, .navyNight, .twilight, .ember, .deepSea, .violetSunset: return .deep
+        case .borealis, .navyNight, .twilight, .ember, .violetSunset: return .deep
         case .white, .black: return .solid
         case .custom: return .custom
         default: return .pastel
