@@ -106,6 +106,8 @@ struct AISettingsView: View {
                 Button("保存") { renameModel() }
             }
         }
+        // Build 19: the theme's text appearance for this tab (navigation bar too).
+        .themeScheme()
     }
 
     /// Build 18: the page and its lifecycle hooks, split out of `body` (the added delete

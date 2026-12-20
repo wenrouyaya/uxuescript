@@ -125,6 +125,8 @@ struct WelcomeConfig: Codable, Equatable {
     var animationSpeed: AnimationSpeed = .standard
     /// 「背景配色」 of the welcome area and the non-web pages (build 12; missing or unknown → 随时间).
     var background: BackgroundPreset = .timeOfDay
+    /// Build 19: colours / accent / text of 「自定义」 (used when `background` is `.custom`).
+    var customTheme = CustomTheme()
 
     init() {}
 
@@ -134,6 +136,7 @@ struct WelcomeConfig: Codable, Equatable {
         pageAnimations = (try? c.decodeIfPresent(Bool.self, forKey: .pageAnimations)) ?? true
         animationSpeed = (try? c.decodeIfPresent(AnimationSpeed.self, forKey: .animationSpeed)) ?? .standard
         background = (try? c.decodeIfPresent(BackgroundPreset.self, forKey: .background)) ?? .timeOfDay
+        customTheme = (try? c.decodeIfPresent(CustomTheme.self, forKey: .customTheme)) ?? CustomTheme()
     }
 }
 

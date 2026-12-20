@@ -181,50 +181,55 @@ struct RuledWheel: View {
     }
 }
 
-/// Build 18: one 「背景配色」 choice in 设置: a round swatch of the palette's colours (light or dark
-/// as the system is), a dot of its accent colour, the name underneath; a ring when selected.
-struct PaletteSwatch: View {
+/// Build 19: one 「背景配色」 choice in the expanded row: a rounded mini preview of the theme's real
+/// mesh (still) with a line of sample text in the theme's text colour, the name under it, a ring
+/// and a checkmark when selected. 随时间 / 每日轮换 show the theme they resolve to now, with a
+/// symbol; 自定义 shows the user's colours.
+struct ThemeThumb: View {
     let preset: BackgroundPreset
     let selected: Bool
-    @Environment(\.colorScheme) private var scheme
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.systemDark) private var systemDark
 
     var body: some View {
-        let now = Date()
-        let shown = preset.resolved(on: now)
-        let hour = Calendar.current.component(.hour, from: now)
-        let dark = scheme == .dark
-        let hexes = shown.hexes(hour: hour, dark: dark)
-        let accent = TimeTint.color(shown.accentHex(hour: hour, dark: dark))
+        let spec = preset.spec(on: Date(), systemDark: systemDark, custom: app.config.welcome.customTheme)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         VStack(spacing: 6) {
             ZStack {
-                Circle()
-                    .fill(AngularGradient(colors: (hexes.blobs + [hexes.blobs.first ?? hexes.base]).map(TimeTint.color),
-                                          center: .center))
-                Circle()
-                    .fill(RadialGradient(colors: [TimeTint.color(hexes.base), TimeTint.color(hexes.base).opacity(0)],
-                                         center: .center, startRadius: 0, endRadius: 18))
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(accent)
+                ThemeMesh(spec: spec)
+                VStack(spacing: 4) {
+                    if let symbol {
+                        Image(systemName: symbol)
+                            .font(.system(size: 13, weight: .semibold))
+                    } else {
+                        Text("Aa")
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    }
+                    Capsule()
+                        .fill(TimeTint.color(spec.accent))
+                        .frame(width: 22, height: 5)
                 }
-                Circle()
-                    .fill(accent)
-                    .frame(width: 12, height: 12)
-                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
-                    .offset(x: 16, y: 16)
+                .foregroundStyle(TimeTint.color(spec.textColour))
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, TimeTint.color(spec.accent))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(5)
+                }
             }
-            .frame(width: 48, height: 48)
-            .padding(4)
+            .frame(height: 78)
+            .clipShape(shape)
             .overlay {
-                Circle()
-                    .stroke(selected ? accent : Color.primary.opacity(0.12), lineWidth: selected ? 2.5 : 1)
+                shape.strokeBorder(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.14)),
+                                   lineWidth: selected ? 2.5 : 1)
             }
             Text(preset.title)
                 .font(.caption2.weight(selected ? .semibold : .regular))
                 .foregroundStyle(selected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
@@ -238,32 +243,26 @@ struct PaletteSwatch: View {
         switch preset {
         case .timeOfDay: return "clock"
         case .daily: return "shuffle"
+        case .custom: return "paintbrush.pointed"
         default: return nil
         }
     }
 }
 
-/// Build 19: the small swatch on the collapsed 「背景配色」 row (same colours as `PaletteSwatch`).
-struct PaletteDot: View {
-    let preset: BackgroundPreset
+/// Build 19: the small swatch on the collapsed 「背景配色」 row (the current theme's mesh).
+struct ThemeDot: View {
     var size: CGFloat = 22
-    @Environment(\.colorScheme) private var scheme
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.systemDark) private var systemDark
 
     var body: some View {
-        let now = Date()
-        let shown = preset.resolved(on: now)
-        let hour = Calendar.current.component(.hour, from: now)
-        let hexes = shown.hexes(hour: hour, dark: scheme == .dark)
-        ZStack {
-            Circle()
-                .fill(AngularGradient(colors: (hexes.blobs + [hexes.blobs.first ?? hexes.base]).map(TimeTint.color),
-                                      center: .center))
-            Circle()
-                .fill(RadialGradient(colors: [TimeTint.color(hexes.base), TimeTint.color(hexes.base).opacity(0)],
-                                     center: .center, startRadius: 0, endRadius: size * 0.38))
+        TimelineView(.everyMinute) { context in
+            ThemeMesh(spec: app.theme(at: context.date, systemDark: systemDark))
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+                .overlay { Circle().stroke(Color.primary.opacity(0.14), lineWidth: 1) }
         }
         .frame(width: size, height: size)
-        .overlay { Circle().stroke(Color.primary.opacity(0.12), lineWidth: 1) }
         .accessibilityHidden(true)
     }
 }

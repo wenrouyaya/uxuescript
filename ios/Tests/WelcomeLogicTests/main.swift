@@ -343,32 +343,9 @@ do {
     expect((try? JSONDecoder().decode([AnimationSpeed].self, from: Data("[\"turbo\"]".utf8))) == nil, "unknown raw value fails (config falls back to 标准)")
     expect(AnimationSpeed.allCases.map(\.title) == ["快", "标准", "柔和"], "menu order 快 / 标准 / 柔和")
 
-    // 「背景配色」 (build 12): light variants visibly coloured, dark variants deep but not black.
-    func rgb(_ hex: UInt32) -> (Double, Double, Double) {
-        (Double((hex >> 16) & 0xFF) / 255, Double((hex >> 8) & 0xFF) / 255, Double(hex & 0xFF) / 255)
-    }
-    func saturation(_ hex: UInt32) -> Double {
-        let (r, g, b) = rgb(hex); let mx = max(r, g, b), mn = min(r, g, b)
-        return mx == 0 ? 0 : (mx - mn) / mx
-    }
-    func luma(_ hex: UInt32) -> Double { let (r, g, b) = rgb(hex); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
-    expect(BackgroundPreset.allCases.map(\.title) == ["随时间", "每日轮换", "薰衣草", "蜜桃", "日落橙粉", "海盐蓝", "抹茶", "樱花", "柠檬汽水", "极光夜空", "暮灰"], "preset order")
-    for preset in BackgroundPreset.allCases {
-        for hour in [7, 14, 21] {
-            let light = preset.hexes(hour: hour, dark: false)
-            let dark = preset.hexes(hour: hour, dark: true)
-            expect(light.blobs.count == 4 && dark.blobs.count == 4, "\(preset.title) has 4 blobs")
-            let lightSat = light.blobs.map(saturation).max() ?? 0
-            expect(preset == .dusk ? lightSat >= 0.09 : lightSat >= 0.2, "\(preset.title) light is visibly coloured (\(lightSat))")
-            expect(light.blobs.allSatisfy { luma($0) >= 0.7 } && luma(light.base) >= 0.8, "\(preset.title) light stays pastel (dark text readable)")
-            expect(dark.blobs.allSatisfy { luma($0) <= 0.35 } && luma(dark.base) <= 0.2, "\(preset.title) dark stays deep (light text readable)")
-            expect(luma(dark.base) > 0.02, "\(preset.title) dark is not pure black")
-        }
-    }
-    expect(BackgroundPreset.timeOfDay.hexes(hour: 7, dark: false) != BackgroundPreset.timeOfDay.hexes(hour: 21, dark: false), "随时间 follows the hour")
+    // 「背景配色」: build 19 themes are tested in their own block below.
+    expect(BackgroundPreset.allCases.first == .timeOfDay && BackgroundPreset.allCases.last == .custom, "theme order")
     expect(DayPeriod.of(hour: 5) == .morning && DayPeriod.of(hour: 11) == .afternoon && DayPeriod.of(hour: 17) == .night && DayPeriod.of(hour: 0) == .night, "day periods")
-    expect((try? JSONDecoder().decode([BackgroundPreset].self, from: Data("[\"time\",\"seaSalt\"]".utf8))) == [.timeOfDay, .seaSalt], "presets decode by raw value")
-    expect((try? JSONDecoder().decode([BackgroundPreset].self, from: Data("[\"neon\"]".utf8))) == nil, "unknown preset fails (config falls back to 随时间)")
     var ordered = true
     for row in 0..<12 where PageRevealTiming.rowDelay(section: 0, row: row + 1) < PageRevealTiming.rowDelay(section: 0, row: row) {
         ordered = false
@@ -630,53 +607,85 @@ do {
 }
 
 do {
-    // Palettes: readable text (WCAG contrast) and an accent that works for buttons and text.
-    func lin(_ v: UInt32) -> Double { let c = Double(v) / 255; return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
-    func lum(_ h: UInt32) -> Double { 0.2126 * lin((h >> 16) & 0xFF) + 0.7152 * lin((h >> 8) & 0xFF) + 0.0722 * lin(h & 0xFF) }
-    func contrast(_ a: UInt32, _ b: UInt32) -> Double {
-        let la = lum(a), lb = lum(b); return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-    }
-    func blend(_ fg: UInt32, _ bg: UInt32, _ alpha: Double) -> UInt32 {
-        var out: UInt32 = 0
-        for shift: UInt32 in [16, 8, 0] {
-            let f = Double((fg >> shift) & 0xFF), b = Double((bg >> shift) & 0xFF)
-            out |= UInt32((alpha * f + (1 - alpha) * b).rounded()) << shift
-        }
-        return out
-    }
-    for preset in BackgroundPreset.allCases {
-        for hour in [7, 14, 21] {
-            for dark in [false, true] {
-                let hexes = preset.hexes(hour: hour, dark: dark)
-                let colours = [hexes.base] + hexes.blobs
-                let text: UInt32 = dark ? 0xFFFFFF : 0x000000
-                let primary = colours.map { contrast(text, $0) }.min() ?? 0
-                expect(primary >= 7, "\(preset.title) \(dark ? "dark" : "light") \(hour)h: primary text contrast \(primary)")
-                let second = colours.map { contrast(dark ? blend(0xEBEBF5, $0, 0.6) : blend(0x3C3C43, $0, 0.6), $0) }.min() ?? 0
-                expect(second >= 2.5, "\(preset.title) \(dark ? "dark" : "light") \(hour)h: secondary text contrast \(second)")
-                let accent = preset.accentHex(hour: hour, dark: dark)
-                let onBackground = colours.map { contrast(accent, $0) }.min() ?? 0
-                expect(onBackground >= 3, "\(preset.title) \(dark ? "dark" : "light") \(hour)h: accent on background \(onBackground)")
-                expect(contrast(0xFFFFFF, accent) >= (dark ? 2.5 : 3), "\(preset.title) \(dark ? "dark" : "light") \(hour)h: white on accent \(contrast(0xFFFFFF, accent))")
-                expect(Set(hexes.blobs).count == 4, "\(preset.title): four distinct blob colours")
+    // Build 19: 「背景配色」 themes — readable text on every mesh colour (under the veil), a readable
+    // accent on the glass card, migration of the build-18 palette ids, 随时间 / 每日轮换 / 自定义.
+    let fixed = BackgroundPreset.allCases.filter { $0.fixedSpec != nil }
+    expect(fixed.count == 20, "20 built-in themes (\(fixed.count))")
+    for preset in BackgroundPreset.allCases where preset != .custom {
+        for hour in [3, 7, 14, 21] {
+            for systemDark in [false, true] {
+                let spec = preset.spec(on: date(2026, 12, 20, hour, 0), systemDark: systemDark, custom: CustomTheme(), calendar: calendar)
+                let name = "\(preset.title) \(hour)h \(systemDark ? "dark" : "light")"
+                let text = spec.veiledColours.map { ThemeMath.contrast(spec.textColour, $0) }.min() ?? 0
+                expect(text >= 3, "\(name): text on mesh \(text)")
+                expect(ThemeMath.contrast(spec.textColour, spec.card) >= 4.5, "\(name): text on card \(ThemeMath.contrast(spec.textColour, spec.card))")
+                expect(ThemeMath.contrast(spec.accent, spec.card) >= 3, "\(name): accent on card \(ThemeMath.contrast(spec.accent, spec.card))")
+                expect(spec.blobs.count == 4, "\(name): four blobs")
+                expect(spec.veil >= 0 && spec.veil <= 0.6, "\(name): veil bounded")
+                if !spec.solid { expect(Set(spec.meshColours).count >= 3, "\(name): a real gradient") }
             }
         }
     }
-    let accents = Set(BackgroundPreset.rotation.map { $0.accentHex(hour: 12, dark: false) })
-    expect(accents.count == BackgroundPreset.rotation.count, "each palette has its own accent")
-    expect(BackgroundPreset.rotation.count == 8 && !BackgroundPreset.rotation.contains(.daily) && !BackgroundPreset.rotation.contains(.timeOfDay), "8 palettes rotate")
-    // 每日轮换: same palette all day, the next one the next day, through all eight.
+    let white = BackgroundPreset.white.fixedSpec!, black = BackgroundPreset.black.fixedSpec!
+    expect(white.solid && white.base == 0xFFFFFF && !white.lightText && white.veil == 0, "纯白")
+    expect(black.solid && black.base == 0x000000 && black.lightText && black.veil == 0, "纯黑")
+    expect(white.adjusted(systemDark: true) == white && black.adjusted(systemDark: true) == black, "纯白 / 纯黑 fixed in dark mode")
+    let aurora = BackgroundPreset.aurora.fixedSpec!
+    expect(aurora.lightText && aurora.adjusted(systemDark: true).veil > aurora.veil, "white-text gradients dim a little in dark mode")
+    expect(!BackgroundPreset.lime.fixedSpec!.lightText && BackgroundPreset.sunset.fixedSpec!.lightText, "text colours per theme")
+    expect(Set(BackgroundPreset.rotation.map { $0.fixedSpec!.accent }).count == BackgroundPreset.rotation.count, "each theme has its own accent")
+
+    // Groups: every choice in exactly one group.
+    expect(ThemeGroup.allCases.flatMap(\.presets).count == BackgroundPreset.allCases.count, "groups cover every choice once")
+    expect(ThemeGroup.recommended.presets == [.timeOfDay, .daily, .aurora, .sunset, .lagoon, .lime], "推荐")
+    expect(ThemeGroup.solid.presets == [.white, .black] && ThemeGroup.custom.presets == [.custom], "纯色 / 自定义")
+
+    // 随时间 / 每日轮换.
+    expect(BackgroundPreset.timeOfDay.resolved(on: date(2026, 12, 20, 7, 0), calendar: calendar) == .peachSoda, "随时间 morning")
+    expect(BackgroundPreset.timeOfDay.resolved(on: date(2026, 12, 20, 14, 0), calendar: calendar) == .oceanBreeze, "随时间 afternoon")
+    expect(BackgroundPreset.timeOfDay.resolved(on: date(2026, 12, 20, 21, 0), calendar: calendar) == .aurora, "随时间 night")
+    expect(BackgroundPreset.timeOfDay.resolved(on: date(2026, 12, 20, 3, 0), calendar: calendar) == .aurora, "随时间 small hours")
+    let rotation = BackgroundPreset.rotation
+    expect(rotation.count == 18 && !rotation.contains(where: { [.timeOfDay, .daily, .white, .black, .custom].contains($0) }), "18 gradients rotate")
     var daily: [BackgroundPreset] = []
-    for day in 0..<8 {
+    for day in 0..<rotation.count {
         let morning = date(2026, 12, 20, 0, 5).addingTimeInterval(Double(day) * 86_400)
         let r = BackgroundPreset.daily.resolved(on: morning, calendar: calendar)
-        expect(r == BackgroundPreset.daily.resolved(on: morning.addingTimeInterval(23 * 3600), calendar: calendar), "daily palette stable all day")
-        expect(r != .daily && r != .timeOfDay, "daily resolves to a palette")
+        expect(r == BackgroundPreset.daily.resolved(on: morning.addingTimeInterval(23 * 3600), calendar: calendar), "daily theme stable all day")
         daily.append(r)
     }
-    expect(Set(daily).count == 8, "eight days → eight palettes")
-    expect(BackgroundPreset.sakura.resolved(on: Date(), calendar: calendar) == .sakura, "fixed palette resolves to itself")
-    expect((try? JSONDecoder().decode([BackgroundPreset].self, from: Data("[\"daily\",\"mint\",\"aurora\"]".utf8))) == [.daily, .mint, .aurora], "new raw values decode; old mint kept")
+    expect(Set(daily).count == rotation.count, "\(rotation.count) days → \(rotation.count) themes")
+    expect(BackgroundPreset.neon.resolved(on: Date(), calendar: calendar) == .neon, "fixed theme resolves to itself")
+
+    // Build-18 ids → nearest new theme; unknown → 随时间; round trip.
+    let old = "[\"peach\",\"seaSalt\",\"mint\",\"lemonSoda\",\"sakura\",\"dusk\",\"lavender\",\"aurora\",\"sunset\",\"bogus\",\"time\",\"daily\",\"custom\"]"
+    let decoded = try? JSONDecoder().decode([BackgroundPreset].self, from: Data(old.utf8))
+    expect(decoded == [.peachSoda, .oceanBreeze, .lime, .lime, .goldRose, .warmGrit, .lavender, .aurora, .sunset, .timeOfDay, .timeOfDay, .daily, .custom],
+           "old palette ids migrate: \(String(describing: decoded))")
+    let all = BackgroundPreset.allCases
+    let again = try? JSONDecoder().decode([BackgroundPreset].self, from: JSONEncoder().encode(all))
+    expect(again == all, "every theme round-trips")
+
+    // 自定义.
+    expect(CustomTheme(colours: []).normalized == Array(CustomTheme.defaultColours.prefix(2)), "custom: at least two colours")
+    expect(CustomTheme(colours: [1, 2, 3, 4, 5, 6]).normalized.count == 4, "custom: at most four colours")
+    expect(!CustomTheme(colours: [0xFFFFFF, 0xFFF59D]).spec.lightText, "custom auto: dark text on light colours")
+    expect(CustomTheme(colours: [0x000000, 0x101040]).spec.lightText, "custom auto: white text on dark colours")
+    expect(CustomTheme(colours: [0xFFFFFF, 0xEEEEEE], text: .light).spec.lightText, "custom: forced 浅色字")
+    expect(CustomTheme(colours: [0xFF0000, 0x00FF00], accent: 0x123456).spec.accent != 0, "custom accent kept (made readable)")
+    expect((try? JSONDecoder().decode(CustomTheme.self, from: Data("{}".utf8))) == CustomTheme(), "custom decodes leniently")
+    var seed: UInt32 = 0x2545F491
+    func next() -> UInt32 { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed & 0xFFFFFF }
+    for _ in 0..<300 {
+        let count = 2 + Int(next() % 3)
+        let colours = (0..<count).map { _ in next() }
+        for text in ThemeText.allCases {
+            let spec = CustomTheme(colours: colours, accent: next() % 2 == 0 ? nil : next(), text: text).spec
+            let min = spec.veiledColours.map { ThemeMath.contrast(spec.textColour, $0) }.min() ?? 0
+            expect(min >= 3, "custom \(colours.map { String($0, radix: 16) }) \(text): text \(min)")
+            expect(ThemeMath.contrast(spec.accent, spec.card) >= 3, "custom accent on card")
+        }
+    }
 }
 
 if failures == 0 {

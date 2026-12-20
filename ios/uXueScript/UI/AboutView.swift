@@ -126,7 +126,7 @@ enum AboutContent {
         Feature(symbol: "bolt", title: "后台保活（实验性）",
                 detail: "尽量让网页在后台和锁屏时继续运行，iOS 不保证一定有效。"),
         Feature(symbol: "paintpalette", title: "配色",
-                detail: "8 套背景配色，外加「随时间」和「每日轮换」，按钮和进度条的颜色也会跟着变。"),
+                detail: "20 套壁纸风格的渐变配色（含纯白、纯黑），外加「随时间」「每日轮换」和「自定义」，文字、按钮和进度条的颜色都会跟着变。"),
     ]
 }
 

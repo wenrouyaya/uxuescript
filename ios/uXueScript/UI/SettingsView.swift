@@ -129,6 +129,8 @@ struct SettingsView: View {
                 }
             }
         }
+        // Build 19: the theme's text appearance for this tab (navigation bar too).
+        .themeScheme()
     }
 
     private var courseSection: some View {
@@ -267,7 +269,7 @@ struct SettingsView: View {
     }
 
     private var welcomeSection: some View {
-        GlassSection("欢迎区与外观", footer: "称呼会加在欢迎语前面，比如「小明，早上好呀」，只存在本机。「页面入场动画」让欢迎页和进度、AI 设置、设置、日志页的卡片依次浮现，「动画速度」调快慢（「欢迎回来」开场不受影响；系统开启「减弱动态效果」时不播放）。轻点「背景配色」展开选择，它同时决定背景和按钮、进度条的颜色：「随时间」随早晚变化，「每日轮换」每天换一套。课程网页本身不会变色。", order: 2) {
+        GlassSection("欢迎区与外观", footer: "称呼会加在欢迎语前面，比如「小明，早上好呀 ☀️」，只存在本机。「页面入场动画」让欢迎页和进度、AI 设置、设置、日志页的卡片依次浮现，「动画速度」调快慢（「欢迎回来」开场不受影响；系统开启「减弱动态效果」时不播放）。轻点「背景配色」展开选择：推荐、渐变、纯白 / 纯黑，或者用「自定义」挑 2–4 个颜色；配色同时决定背景、文字和按钮、进度条的颜色，「随时间」早中晚自动换，「每日轮换」每天换一套。课程网页本身不会变色。", order: 2) {
             LabeledContent {
                 TextField("留空不显示", text: $nicknameDraft)
                     .multilineTextAlignment(.trailing)
@@ -301,31 +303,17 @@ struct SettingsView: View {
             .iconRow()
             .disabled(!app.config.welcome.pageAnimations)
             .opacity(app.config.welcome.pageAnimations ? 1 : 0.5)
-            // Build 19: one row (name + small swatch); tap → the swatch grid opens inline under it.
-            // A pick applies at once and the grid stays open (like an inline picker) until the row
-            // is tapped again or another row opens.
+            // Build 19: one row (name + small swatch); tap → the grouped theme previews open inline
+            // under it (推荐 / 渐变 / 纯色 / 自定义). A pick applies at once and the panel stays open
+            // (like an inline picker) until the row is tapped again or another row opens.
             expandRow(.palette, title: "背景配色", symbol: "paintpalette.fill", color: .pink,
                       value: app.config.welcome.background.title) {
-                PaletteDot(preset: app.config.welcome.background)
+                ThemeDot()
                     .animation(.smooth(duration: 0.35), value: app.config.welcome.background)
             }
             if openWheel == .palette {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 12) {
-                    ForEach(BackgroundPreset.allCases) { preset in
-                        Button {
-                            var welcome = app.config.welcome
-                            guard welcome.background != preset else { return }
-                            welcome.background = preset
-                            withAnimation(.smooth(duration: 0.35)) { app.setWelcome(welcome) }
-                        } label: {
-                            PaletteSwatch(preset: preset, selected: app.config.welcome.background == preset)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 4)
-                .sensoryFeedback(.selection, trigger: app.config.welcome.background)
-                .transition(.opacity)
+                ThemePickerPanel()
+                    .transition(.opacity)
             }
         }
     }

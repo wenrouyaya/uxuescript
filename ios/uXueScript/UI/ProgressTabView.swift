@@ -47,6 +47,8 @@ struct ProgressTabView: View {
                 ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
             }
         }
+        // Build 19: the theme's text appearance for this tab (navigation bar too).
+        .themeScheme()
     }
 }
 

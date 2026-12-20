@@ -11,32 +11,40 @@ enum Motion {
     static let toWelcome = Animation.easeInOut(duration: LayerTiming.toWelcome)
 }
 
-/// Colours of the ambient background (「背景配色」, `BackgroundPreset`): 随时间 = morning warm,
-/// afternoon light blue, evening/night blue-purple; or a fixed preset. Light variants are clearly
-/// coloured pastels, dark variants deep and desaturated.
-struct TimeTint: Equatable {
+/// Colour helpers for the 「背景配色」 themes (`ThemeSpec`, Welcome/Themes.swift).
+enum TimeTint {
     static func color(_ hex: UInt32) -> Color {
         Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
+}
 
-    var base: Color
-    var blobs: [Color]
+/// Build 19: the SYSTEM colour scheme, set once at RootView (outside every theme override), so
+/// themed subtrees that force light / dark text still know whether the system is in dark mode.
+private struct SystemDarkKey: EnvironmentKey {
+    static let defaultValue = false
+}
 
-    static func palette(hour: Int, dark: Bool, preset: BackgroundPreset = .timeOfDay) -> TimeTint {
-        func c(_ hex: UInt32) -> Color {
-            Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
-        }
-        let hexes = preset.hexes(hour: hour, dark: dark)
-        return TimeTint(base: c(hexes.base), blobs: hexes.blobs.map(c))
+extension EnvironmentValues {
+    var systemDark: Bool {
+        get { self[SystemDarkKey.self] }
+        set { self[SystemDarkKey.self] = newValue }
     }
 }
 
-/// Slow-drifting blurred colour blobs (MeshGradient). Opaque, so it fully covers what is behind
-/// it. Static when `animated` is false (the workspace pages), Reduce Motion is on or the scene is not
-/// active — then it only follows the hour's tint; a solid system background with Reduce Transparency.
+extension AppModel {
+    /// The 「背景配色」 theme shown at `date`.
+    func theme(at date: Date, systemDark: Bool) -> ThemeSpec {
+        config.welcome.background.spec(on: date, systemDark: systemDark, custom: config.welcome.customTheme)
+    }
+}
+
+/// The theme's mesh background (build 19: saturated iOS-wallpaper-style mesh + a veil that keeps
+/// text readable; 纯白 / 纯黑 flat). Opaque, so it fully covers what is behind it. Static when
+/// `animated` is false (the workspace pages), Reduce Motion is on or the scene is not active;
+/// a solid system background with Reduce Transparency.
 struct AmbientBackground: View {
     var animated: Bool = false
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.systemDark) private var systemDark
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
@@ -50,15 +58,19 @@ struct AmbientBackground: View {
     var body: some View {
         Group {
             if reduceTransparency {
-                Color(.systemGroupedBackground)
+                TimelineView(.everyMinute) { context in
+                    let spec = app.theme(at: context.date, systemDark: systemDark)
+                    TimeTint.color(ThemeMath.blend(spec.veilColour, over: spec.base, max(spec.veil, 0.5)))
+                }
             } else if drifting {
                 TimelineView(.animation(minimumInterval: 1.0 / 15, paused: leaving)) { context in
-                    BlobField(time: context.date.timeIntervalSinceReferenceDate, tint: tint(at: context.date))
+                    ThemeMesh(spec: app.theme(at: context.date, systemDark: systemDark),
+                              time: context.date.timeIntervalSinceReferenceDate)
                 }
             } else {
-                // Static: re-rendered once a minute at most (the tint changes with the hour).
+                // Static: re-rendered once a minute at most (随时间 / 每日轮换 change with the clock).
                 TimelineView(.everyMinute) { context in
-                    BlobField(time: 0, tint: tint(at: context.date))
+                    ThemeMesh(spec: app.theme(at: context.date, systemDark: systemDark), time: 0)
                 }
             }
         }
@@ -66,40 +78,38 @@ struct AmbientBackground: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
-
-    private func tint(at date: Date) -> TimeTint {
-        TimeTint.palette(hour: Calendar.current.component(.hour, from: date), dark: scheme == .dark,
-                         preset: app.config.welcome.background.resolved(on: date))
-    }
 }
 
-private struct BlobField: View {
-    let time: TimeInterval
-    let tint: TimeTint
+/// A theme's 3 × 3 mesh (four blobs around the base) under its veil; flat for 纯白 / 纯黑. Also the
+/// thumbnails of the 「背景配色」 picker (time 0 = still).
+struct ThemeMesh: View {
+    let spec: ThemeSpec
+    var time: TimeInterval = 0
 
     private func wave(_ speed: Double, _ phase: Double) -> Float {
         Float(sin(time * speed + phase))
     }
 
     var body: some View {
-        let b = tint.blobs
-        let topX: Float = 0.5 + 0.12 * wave(0.11, 0)
-        let leftY: Float = 0.5 + 0.1 * wave(0.09, 1)
-        let midX: Float = 0.5 + 0.15 * wave(0.07, 2)
-        let midY: Float = 0.5 + 0.12 * wave(0.08, 3)
-        let rightY: Float = 0.5 + 0.1 * wave(0.1, 4)
-        let bottomX: Float = 0.5 + 0.12 * wave(0.12, 5)
-        let points: [SIMD2<Float>] = [
-            SIMD2<Float>(0, 0), SIMD2<Float>(topX, 0), SIMD2<Float>(1, 0),
-            SIMD2<Float>(0, leftY), SIMD2<Float>(midX, midY), SIMD2<Float>(1, rightY),
-            SIMD2<Float>(0, 1), SIMD2<Float>(bottomX, 1), SIMD2<Float>(1, 1),
-        ]
-        // Build 18: four distinct blob colours around a base-coloured centre (richer than build 12's
-        // base-heavy grid; every colour keeps the readable-luma limits, unit-tested).
-        let colors: [Color] = [b[0], b[3], b[1], b[2], tint.base, b[0], b[1], b[2], b[3]]
-        return MeshGradient(width: 3, height: 3, points: points, colors: colors, smoothsColors: true)
-            // Light veil only (build 11's 25 % base veil washed the light palettes out to white).
-            .overlay(Rectangle().fill(tint.base.opacity(0.08)))
+        if spec.solid {
+            TimeTint.color(spec.base)
+        } else {
+            let b = spec.blobs.map(TimeTint.color)
+            let topX: Float = 0.5 + 0.12 * wave(0.11, 0)
+            let leftY: Float = 0.5 + 0.1 * wave(0.09, 1)
+            let midX: Float = 0.5 + 0.15 * wave(0.07, 2)
+            let midY: Float = 0.5 + 0.12 * wave(0.08, 3)
+            let rightY: Float = 0.5 + 0.1 * wave(0.1, 4)
+            let bottomX: Float = 0.5 + 0.12 * wave(0.12, 5)
+            let points: [SIMD2<Float>] = [
+                SIMD2<Float>(0, 0), SIMD2<Float>(topX, 0), SIMD2<Float>(1, 0),
+                SIMD2<Float>(0, leftY), SIMD2<Float>(midX, midY), SIMD2<Float>(1, rightY),
+                SIMD2<Float>(0, 1), SIMD2<Float>(bottomX, 1), SIMD2<Float>(1, 1),
+            ]
+            let colors: [Color] = [b[0], b[3], b[1], b[2], TimeTint.color(spec.base), b[0], b[1], b[2], b[3]]
+            MeshGradient(width: 3, height: 3, points: points, colors: colors, smoothsColors: true)
+                .overlay(Rectangle().fill(TimeTint.color(spec.veilColour).opacity(spec.veil)))
+        }
     }
 }
 
@@ -354,27 +364,41 @@ struct WelcomeButton: View {
     }
 }
 
-/// Build 18: the 「背景配色」 palette's accent colour as the view's tint (buttons, toggles, pills,
-/// progress bars, `.tint` shape styles). Applied per native page (welcome, 课程 cover, 进度,
-/// AI 设置, 设置, 日志) and to the 课程 cover — NEVER above the 课程 web view (no tint on the
-/// TabView or RootView), so the web page and its hosting keep their own tint.
+/// Build 18: the 「背景配色」 accent as the view's tint (buttons, toggles, pills, progress bars,
+/// `.tint` shape styles). Build 19: also the theme's text appearance — white text on dark themes
+/// (dark colour scheme), dark text on light ones — for this subtree only, plus the navigation bar.
+/// Applied per native page (welcome, 课程 cover, 进度, AI 设置, 设置, 日志, sheets) — NEVER above the
+/// 课程 web view (no tint / colour scheme on the TabView or RootView), so the web page, its hosting
+/// and the tab bar keep the system look.
 struct PaletteTint: ViewModifier {
     @EnvironmentObject private var app: AppModel
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.systemDark) private var systemDark
 
     func body(content: Content) -> some View {
         TimelineView(.everyMinute) { context in
-            content.tint(accent(at: context.date))
+            let spec = app.theme(at: context.date, systemDark: systemDark)
+            content
+                .tint(TimeTint.color(spec.accent))
+                .environment(\.colorScheme, spec.lightText ? .dark : .light)
+                .toolbarColorScheme(spec.lightText ? .dark : .light, for: .navigationBar)
         }
     }
+}
 
-    private func accent(at date: Date) -> Color {
-        let preset = app.config.welcome.background.resolved(on: date)
-        let hour = Calendar.current.component(.hour, from: date)
-        return TimeTint.color(preset.accentHex(hour: hour, dark: scheme == .dark))
+/// Build 19: only the theme's text appearance (colour scheme), for a tab's NavigationStack so its
+/// navigation bar (large title, toolbar buttons) reads on the theme. Tabs other than 课程 only.
+struct ThemeScheme: ViewModifier {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.systemDark) private var systemDark
+
+    func body(content: Content) -> some View {
+        TimelineView(.everyMinute) { context in
+            content.environment(\.colorScheme, app.theme(at: context.date, systemDark: systemDark).lightText ? .dark : .light)
+        }
     }
 }
 
 extension View {
+    func themeScheme() -> some View { modifier(ThemeScheme()) }
     func paletteTint() -> some View { modifier(PaletteTint()) }
 }

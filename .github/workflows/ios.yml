@@ -90,7 +90,7 @@ jobs:
           xcrun --sdk macosx swiftc -swift-version 5 \
             ios/uXueScript/Welcome/Greetings.swift ios/uXueScript/Welcome/DailyStats.swift \
             ios/uXueScript/Welcome/AppLayer.swift ios/uXueScript/Welcome/CourseCover.swift \
-            ios/uXueScript/Welcome/ReleaseHistory.swift \
+            ios/uXueScript/Welcome/ReleaseHistory.swift ios/uXueScript/Welcome/Themes.swift \
             ios/Tests/WelcomeLogicTests/main.swift \
             -o "$RUNNER_TEMP/welcome-logic-tests"
           "$RUNNER_TEMP/welcome-logic-tests"

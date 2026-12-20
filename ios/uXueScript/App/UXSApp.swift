@@ -69,6 +69,9 @@ struct RootView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var layer = LayerModel.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Build 19: the system colour scheme, handed down as `systemDark` (themes force their own
+    /// scheme on their own pages only; this view and the TabView keep the system's).
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let welcome = layer.layer == .welcome
@@ -106,6 +109,7 @@ struct RootView: View {
                     .zIndex(1)
             }
         }
+        .environment(\.systemDark, scheme == .dark)
         .onAppear {
             LayerModel.shared.launch(running: app.anyRunning)
             // Build 14: the web stage enters the window one run-loop turn later, outside this
