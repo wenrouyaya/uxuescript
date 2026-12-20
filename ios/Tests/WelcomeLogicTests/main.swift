@@ -554,7 +554,7 @@ do {
 }
 
 do {
-    // Build 19: 倍速 = native Slider over the four stops; 等待时间 = ruled wheel.
+    // Build 19: 倍速 = native Slider over the four stops (build 21: continuous, settles on release).
     expect(SpeedSliderMath.range == 0...3, "slider range 0…3")
     for index in 0...3 { expect(SpeedSliderMath.index(Double(index)) == index, "slider \(index)") }
     expect(SpeedSliderMath.index(1.4) == 1 && SpeedSliderMath.index(1.6) == 2, "slider rounds to a stop")
@@ -565,6 +565,28 @@ do {
         expect(CourseOptionStops.speedIndex(CourseOptionStops.speed(at: SpeedSliderMath.index(Double(index)))) == index, "slider round trip \(index)")
     }
 
+    // Build 21: continuous slider — nearest-stop rounding, settle on release, one tick per stop change.
+    expect(SpeedSliderMath.index(0.49) == 0 && SpeedSliderMath.index(0.51) == 1 && SpeedSliderMath.index(2.6) == 3, "nearest stop rounding")
+    expect(SpeedSliderMath.index(-0.3) == 0 && SpeedSliderMath.index(3.4) == 3 && SpeedSliderMath.index(.infinity) == 0, "rounding clamps")
+    expect(SpeedSliderMath.snapped(1.62) == 2 && SpeedSliderMath.snapped(-5) == 0 && SpeedSliderMath.snapped(7) == 3, "snapped value")
+    expect(SpeedSliderMath.isStop(2) && !SpeedSliderMath.isStop(2.01) && !SpeedSliderMath.isStop(.nan), "isStop")
+    expect(SpeedSliderMath.nearest(0.55, current: 0) == 0 && SpeedSliderMath.nearest(0.61, current: 0) == 1, "hysteresis past half-way")
+    expect(SpeedSliderMath.nearest(1.45, current: 1) == 1 && SpeedSliderMath.nearest(2.7, current: 1) == 3, "nearest jumps on a fast drag")
+    expect(SpeedSliderMath.nearest(9, current: 3) == 3 && SpeedSliderMath.nearest(-4, current: 0) == 0 && SpeedSliderMath.nearest(.nan, current: 2) == 2, "nearest clamps at the ends")
+    var drag = SpeedSliderDrag(start: 0)
+    var haptics = 0
+    for value in [0.1, 0.3, 0.5, 0.55, 0.5, 0.59, 0.62, 0.7, 1.0, 1.4, 1.5, 1.6, 1.62, 1.55, 1.45, 2.0, 2.9, 3.0, 3.0, 3.0] {
+        if drag.move(to: value) { haptics += 1 }
+    }
+    expect(drag.nearest == 3 && haptics == 3 && drag.ticks == 3, "one tick per stop change while dragging (got \(haptics))")
+    for _ in 0..<30 { if drag.move(to: 3.0) { haptics += 1 } }
+    expect(haptics == 3, "no repeated ticks held at the end")
+    if drag.move(to: 2.35) { haptics += 1 }
+    expect(drag.nearest == 2 && haptics == 4, "back from the end ticks once")
+    expect(drag.release(at: 2.35) == 2 && drag.release(at: 2.51) == 3 && drag.release(at: 0.49) == 0, "release settles on the nearest stop")
+    expect(SpeedSliderDrag(start: 9).nearest == 3 && SpeedSliderDrag(start: -1).nearest == 0, "drag start clamps")
+    expect(WaitWheelLines.offsets == [-16, 16] && WaitWheelLines.rowHeight == 32, "wheel hairlines at the band edges")
+
     let rows = CourseOptionStops.waitMaxIndex + 1
     expect(rows == 21, "wheel 21 rows")
     expect(CourseOptionStops.waitIndex(25) == 20 && CourseOptionStops.waitIndex(nil) == 0 && CourseOptionStops.waitIndex(1) == 2, "wait clamp / default")
@@ -573,13 +595,13 @@ do {
 }
 
 do {
-    // Build 19: 版本更新历史. Build 20: detailed record for every build 1…20.
+    // Build 19: 版本更新历史. Build 20: detailed record for every build 1…20 (build 21: …21).
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...20).reversed()), "every build 20 → 1, newest first")
-    for build in 1...20 {
+    expect(all.map(\.build) == Array((1...21).reversed()), "every build 21 → 1, newest first")
+    for build in 1...21 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 20 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 21 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 6, "build \(release.build) has 2–6 summary lines")
@@ -609,7 +631,7 @@ do {
     // Build 19: 「背景配色」 themes — readable text on every mesh colour (under the veil), a readable
     // accent on the glass card, migration of the build-18 palette ids, 随时间 / 每日轮换 / 自定义.
     let fixed = BackgroundPreset.allCases.filter { $0.fixedSpec != nil }
-    expect(fixed.count == 20, "20 built-in themes (\(fixed.count))")
+    expect(fixed.count == 26, "26 built-in themes (\(fixed.count))")
     for preset in BackgroundPreset.allCases where preset != .custom {
         for hour in [3, 7, 14, 21] {
             for systemDark in [false, true] {
@@ -620,32 +642,53 @@ do {
                 expect(ThemeMath.contrast(spec.textColour, spec.card) >= 4.5, "\(name): text on card \(ThemeMath.contrast(spec.textColour, spec.card))")
                 expect(ThemeMath.contrast(spec.accent, spec.card) >= 3, "\(name): accent on card \(ThemeMath.contrast(spec.accent, spec.card))")
                 expect(spec.blobs.count == 4, "\(name): four blobs")
-                expect(spec.veil >= 0 && spec.veil <= 0.6, "\(name): veil bounded")
-                if !spec.solid { expect(Set(spec.meshColours).count >= 3, "\(name): a real gradient") }
+                expect(spec.veil >= 0 && spec.veil <= ThemeVariant.veilCap, "\(name): veil capped (no grey milk) \(spec.veil)")
+                expect(spec.lightText == systemDark, "\(name): text follows the system")
+                if !spec.solid {
+                    expect(Set(spec.meshColours).count >= 3, "\(name): a real gradient")
+                    // Build 21 soft variants: pastel in light mode, deep in dark mode.
+                    for colour in spec.meshColours {
+                        let l = OKLCH.of(colour).l
+                        if systemDark {
+                            expect(l <= 0.6, "\(name): deep colour (L \(l))")
+                        } else {
+                            expect(l >= 0.85, "\(name): pastel colour (L \(l))")
+                            expect(OKLCH.of(colour).c <= 0.09, "\(name): low chroma \(OKLCH.of(colour).c)")
+                        }
+                    }
+                }
             }
         }
     }
     let white = BackgroundPreset.white.fixedSpec!, black = BackgroundPreset.black.fixedSpec!
     expect(white.solid && white.base == 0xFFFFFF && !white.lightText && white.veil == 0, "纯白")
     expect(black.solid && black.base == 0x000000 && black.lightText && black.veil == 0, "纯黑")
-    expect(white.adjusted(systemDark: true) == white && black.adjusted(systemDark: true) == black, "纯白 / 纯黑 fixed in dark mode")
-    let aurora = BackgroundPreset.aurora.fixedSpec!
-    expect(aurora.lightText && aurora.adjusted(systemDark: true).veil > aurora.veil, "white-text gradients dim a little in dark mode")
-    expect(!BackgroundPreset.lime.fixedSpec!.lightText && BackgroundPreset.sunset.fixedSpec!.lightText, "text colours per theme")
+    expect(white.forSystem(dark: false).base == 0xFFFFFF && black.forSystem(dark: true).base == 0x000000, "纯白 light / 纯黑 dark as designed")
+    expect(white.forSystem(dark: true).base == 0x1C1C1E && black.forSystem(dark: false).base == 0xF2F2F7, "纯白 dark / 纯黑 light → system grouped colour")
+    expect(BackgroundPreset.white.title.contains("浅色模式") && BackgroundPreset.black.title.contains("深色模式"), "纯白 / 纯黑 say their mode")
+    expect(!BackgroundPreset.cottonCandy.fixedSpec!.lightText && BackgroundPreset.aurora.fixedSpec!.lightText, "pastel designed light, deep designed dark")
+    expect(ThemeGroup.pastel.presets.count == 15 && ThemeGroup.deep.presets.count == 5, "浅色柔和 / 深色 groups (+ 推荐)")
+    // OKLCH round trip within a step.
+    for hex: UInt32 in [0xFFFFFF, 0x000000, 0xFCC5DE, 0x3B4FB8, 0x12304A, 0x808080] {
+        let back = OKLCH.hex(OKLCH.of(hex))
+        let diff = [16, 8, 0].map { abs(Int((back >> UInt32($0)) & 0xFF) - Int((hex >> UInt32($0)) & 0xFF)) }.max() ?? 0
+        expect(diff <= 1, "OKLCH round trip \(String(hex, radix: 16)) → \(String(back, radix: 16))")
+    }
+    expect(abs(OKLCH.of(0xFFFFFF).l - 1) < 0.001 && OKLCH.of(0x000000).l < 0.001, "OKLCH lightness ends")
     expect(Set(BackgroundPreset.rotation.map { $0.fixedSpec!.accent }).count == BackgroundPreset.rotation.count, "each theme has its own accent")
 
     // Groups: every choice in exactly one group.
     expect(ThemeGroup.allCases.flatMap(\.presets).count == BackgroundPreset.allCases.count, "groups cover every choice once")
-    expect(ThemeGroup.recommended.presets == [.timeOfDay, .daily, .aurora, .sunset, .lagoon, .lime], "推荐")
+    expect(ThemeGroup.recommended.presets == [.timeOfDay, .daily, .cottonCandy, .seaGlass, .aurora, .deepSea], "推荐")
     expect(ThemeGroup.solid.presets == [.white, .black] && ThemeGroup.custom.presets == [.custom], "纯色 / 自定义")
 
     // 随时间 / 每日轮换.
-    expect(BackgroundPreset.timeOfDay.resolved(on: date(2026, 12, 20, 7, 0), calendar: calendar) == .peachSoda, "随时间 morning")
-    expect(BackgroundPreset.timeOfDay.resolved(on: date(2026, 12, 20, 14, 0), calendar: calendar) == .oceanBreeze, "随时间 afternoon")
+    expect(BackgroundPreset.timeOfDay.resolved(on: date(2026, 12, 20, 7, 0), calendar: calendar) == .peachSorbet, "随时间 morning")
+    expect(BackgroundPreset.timeOfDay.resolved(on: date(2026, 12, 20, 14, 0), calendar: calendar) == .seaGlass, "随时间 afternoon")
     expect(BackgroundPreset.timeOfDay.resolved(on: date(2026, 12, 20, 21, 0), calendar: calendar) == .aurora, "随时间 night")
     expect(BackgroundPreset.timeOfDay.resolved(on: date(2026, 12, 20, 3, 0), calendar: calendar) == .aurora, "随时间 small hours")
     let rotation = BackgroundPreset.rotation
-    expect(rotation.count == 18 && !rotation.contains(where: { [.timeOfDay, .daily, .white, .black, .custom].contains($0) }), "18 gradients rotate")
+    expect(rotation.count == 24 && !rotation.contains(where: { [.timeOfDay, .daily, .white, .black, .custom].contains($0) }), "24 gradients rotate")
     var daily: [BackgroundPreset] = []
     for day in 0..<rotation.count {
         let morning = date(2026, 12, 20, 0, 5).addingTimeInterval(Double(day) * 86_400)
@@ -654,12 +697,13 @@ do {
         daily.append(r)
     }
     expect(Set(daily).count == rotation.count, "\(rotation.count) days → \(rotation.count) themes")
-    expect(BackgroundPreset.neon.resolved(on: Date(), calendar: calendar) == .neon, "fixed theme resolves to itself")
+    expect(BackgroundPreset.prelude.resolved(on: Date(), calendar: calendar) == .prelude, "fixed theme resolves to itself")
 
     // Build-18 ids → nearest new theme; unknown → 随时间; round trip.
-    let old = "[\"peach\",\"seaSalt\",\"mint\",\"lemonSoda\",\"sakura\",\"dusk\",\"lavender\",\"aurora\",\"sunset\",\"bogus\",\"time\",\"daily\",\"custom\"]"
+    let old = "[\"peach\",\"seaSalt\",\"mint\",\"lemonSoda\",\"sakura\",\"dusk\",\"lavender\",\"aurora\",\"sunset\",\"bogus\",\"time\",\"daily\",\"custom\",\"lagoon\",\"lime\",\"oceanBreeze\",\"peachSoda\",\"silk\",\"neon\",\"cobalt\",\"goldRose\",\"watermelon\",\"twilight\",\"violetSunset\"]"
     let decoded = try? JSONDecoder().decode([BackgroundPreset].self, from: Data(old.utf8))
-    expect(decoded == [.peachSoda, .oceanBreeze, .lime, .lime, .goldRose, .warmGrit, .lavender, .aurora, .sunset, .timeOfDay, .timeOfDay, .daily, .custom],
+    expect(decoded == [.peachSorbet, .seaGlass, .snowyMint, .lemonSky, .cottonCandy, .warmGrit, .lavender, .aurora, .sunset, .timeOfDay, .timeOfDay, .daily, .custom,
+                       .deepSea, .lemonSky, .seaGlass, .peachSorbet, .sunset, .twilight, .navyNight, .blushButter, .blushButter, .twilight, .violetSunset],
            "old palette ids migrate: \(String(describing: decoded))")
     let all = BackgroundPreset.allCases
     let again = try? JSONDecoder().decode([BackgroundPreset].self, from: JSONEncoder().encode(all))
@@ -750,6 +794,32 @@ do {
             }
         }
     }
+    // Build 21: 「背景流动」 gate and drift.
+    let gate = FlowGate()
+    expect(gate.allows(onScreen: true, reduceMotion: false, sceneActive: true), "flows on the page in front")
+    expect(!gate.allows(onScreen: false, reduceMotion: false, sceneActive: true), "pages not in front (incl. 课程) stay still")
+    expect(!gate.allows(onScreen: true, reduceMotion: true, sceneActive: true), "Reduce Motion stops the flow")
+    expect(!gate.allows(onScreen: true, reduceMotion: false, sceneActive: false), "inactive / background stops the flow")
+    for (enabled, lowPower, transitioning) in [(false, false, false), (true, true, false), (true, false, true)] {
+        let g = FlowGate(enabled: enabled, lowPower: lowPower, transitioning: transitioning)
+        expect(!g.allows(onScreen: true, reduceMotion: false, sceneActive: true), "setting off / Low Power / cross-fade stop the flow")
+    }
+    expect(FlowMotion.periods.allSatisfy { $0 >= 25 && $0 <= 40 } && FlowMotion.periods.count == FlowMotion.phases.count, "25–40 s periods")
+    var maxShift = 0.0, maxStep = 0.0
+    for index in 0..<6 {
+        var last = FlowMotion.offset(index, time: 0)
+        for frame in 1...(40 * 30) {
+            let value = FlowMotion.offset(index, time: Double(frame) / 30)
+            maxShift = max(maxShift, abs(value))
+            maxStep = max(maxStep, abs(value - last))
+            last = value
+        }
+    }
+    expect(maxShift <= 0.05 + 1e-9, "drift ≤ 5 % (\(maxShift))")
+    expect(maxStep < 0.001, "drift moves < 0.1 % per frame (\(maxStep))")
+    expect(FlowMotion.offset(0, time: .nan) == 0 && FlowMotion.offset(-1, time: 3) == FlowMotion.offset(5, time: 3), "drift guards")
+    expect(abs(FlowMotion.offset(2, time: 7) - FlowMotion.offset(2, time: 7 + FlowMotion.periods[2])) < 1e-9, "drift is periodic")
+
     let elapsed = Date().timeIntervalSince(start)
     expect(elapsed < 60, "\(resolutions) theme resolutions finished in \(elapsed) s (bounded loops)")
     print("theme resolutions: \(resolutions) in \(String(format: "%.2f", elapsed)) s")

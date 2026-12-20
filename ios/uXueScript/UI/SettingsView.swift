@@ -161,6 +161,10 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 180)
                 .clipped()
+                // Build 21: hairlines at the selection band edges and a light tick when the value
+                // changes (SwiftUI updates the binding when a row settles in the band).
+                .overlay { WaitWheelHairlines() }
+                .sensoryFeedback(.selection, trigger: waitIndex)
                 .transition(.opacity)
             }
             Toggle(isOn: Binding(get: { app.config.options.muteWebview }, set: { value in
@@ -276,7 +280,7 @@ struct SettingsView: View {
     }
 
     private var welcomeSection: some View {
-        GlassSection("欢迎区与外观", footer: "称呼会加在欢迎语前面，比如「小明，早上好呀 ☀️」，只存在本机。「页面入场动画」让欢迎页和进度、AI 设置、设置、日志页的卡片依次浮现，「动画速度」调快慢（「欢迎回来」开场不受影响；系统开启「减弱动态效果」时不播放）。轻点「背景配色」展开选择：推荐、渐变、纯白 / 纯黑，或者用「自定义」挑 2–4 个颜色；配色决定背景和按钮、进度条的颜色，文字跟随系统浅色 / 深色模式，「随时间」早中晚自动换，「每日轮换」每天换一套。课程网页本身不会变色。", order: 2) {
+        GlassSection("欢迎区与外观", footer: "称呼会加在欢迎语前面，比如「小明，早上好呀 ☀️」，只存在本机。「页面入场动画」让欢迎页和进度、AI 设置、设置、日志页的卡片依次浮现，「动画速度」调快慢（「欢迎回来」开场不受影响；系统开启「减弱动态效果」时不播放）。「背景流动」让当前页面的背景缓缓流动（低电量模式、减弱动态效果或在课程网页时自动暂停）。轻点「背景配色」展开选择：推荐、浅色柔和、深色、纯白 / 纯黑，或者用「自定义」挑 2–4 个颜色；每套配色在浅色模式显示柔和浅色、深色模式自动换成深色版本，按钮和进度条跟着变色，「随时间」早中晚自动换，「每日轮换」每天换一套。课程网页本身不会变色。", order: 2) {
             LabeledContent {
                 TextField("留空不显示", text: $nicknameDraft)
                     .multilineTextAlignment(.trailing)
@@ -310,6 +314,15 @@ struct SettingsView: View {
             .iconRow()
             .disabled(!app.config.welcome.pageAnimations)
             .opacity(app.config.welcome.pageAnimations ? 1 : 0.5)
+            // Build 21: 「背景流动」 — the background mesh drifts slowly on the page in front.
+            Toggle(isOn: Binding(get: { app.config.welcome.backgroundFlow }, set: { value in
+                var welcome = app.config.welcome
+                welcome.backgroundFlow = value
+                app.setWelcome(welcome)
+            })) {
+                SettingsIcon("背景流动", symbol: "water.waves", color: .cyan)
+            }
+            .iconRow()
             // Build 19: one row (name + small swatch); tap → the grouped theme previews open inline
             // under it (推荐 / 渐变 / 纯色 / 自定义). A pick applies at once and the panel stays open
             // (like an inline picker) until the row is tapped again or another row opens.

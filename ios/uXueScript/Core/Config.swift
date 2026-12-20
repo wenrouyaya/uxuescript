@@ -127,6 +127,8 @@ struct WelcomeConfig: Codable, Equatable {
     var background: BackgroundPreset = .timeOfDay
     /// Build 19: colours / accent / text of 「自定义」 (used when `background` is `.custom`).
     var customTheme = CustomTheme()
+    /// Build 21: 「背景流动」 — the background mesh drifts slowly on the page in front (default on).
+    var backgroundFlow: Bool = true
 
     init() {}
 
@@ -137,6 +139,7 @@ struct WelcomeConfig: Codable, Equatable {
         animationSpeed = (try? c.decodeIfPresent(AnimationSpeed.self, forKey: .animationSpeed)) ?? .standard
         background = (try? c.decodeIfPresent(BackgroundPreset.self, forKey: .background)) ?? .timeOfDay
         customTheme = (try? c.decodeIfPresent(CustomTheme.self, forKey: .customTheme)) ?? CustomTheme()
+        backgroundFlow = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundFlow)) ?? true
     }
 }
 

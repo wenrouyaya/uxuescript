@@ -135,8 +135,8 @@ enum CourseCoverTiming {
     static let fadeIn: TimeInterval = 0.28
 }
 
-/// Build 19: 设置 → 视频倍速 is the native SwiftUI `Slider` over the four stops (step 1). The slider
-/// works on a Double; this maps it back to a stop index.
+/// Build 19: 设置 → 视频倍速 is the native SwiftUI `Slider` over the four stops. The slider
+/// works on a Double; this maps it back to a stop index. Build 21: continuous slider + settle on release.
 enum SpeedSliderMath {
     static var range: ClosedRange<Double> { 0...Double(CourseOptionStops.speedMaxIndex) }
 
@@ -145,11 +145,69 @@ enum SpeedSliderMath {
         return min(max(Int(value.rounded()), 0), CourseOptionStops.speedMaxIndex)
     }
 
+    /// Build 21: the slider is continuous (no `step:`); the thumb follows the finger and settles on
+    /// this stop when released.
+    static func snapped(_ value: Double) -> Double { Double(index(value)) }
+
+    /// True when the value sits exactly on a stop (nothing to settle).
+    static func isStop(_ value: Double) -> Bool { value.isFinite && value == snapped(value) }
+
+    /// How far past half-way (in stops) the thumb must go before the nearest stop changes while
+    /// dragging, so a finger resting near the middle between two stops does not tick back and forth.
+    static let hysteresis = 0.1
+
+    /// Nearest stop while dragging: keeps `current` until the thumb is clearly closer to another
+    /// stop (half a stop + hysteresis away). Past the ends the value is clamped, so it never changes there.
+    static func nearest(_ value: Double, current: Int) -> Int {
+        let last = CourseOptionStops.speedMaxIndex
+        let current = min(max(current, 0), last)
+        guard value.isFinite else { return current }
+        let clamped = min(max(value, 0), Double(last))
+        let rounded = index(clamped)
+        guard rounded != current else { return current }
+        return abs(clamped - Double(current)) >= 0.5 + hysteresis ? rounded : current
+    }
+
     /// Horizontal fraction (0…1) of a stop's tick along the track, for the labels under it.
     static func fraction(of index: Int) -> Double {
         let count = CourseOptionStops.speedMaxIndex
         guard count > 0 else { return 0 }
         return Double(min(max(index, 0), count)) / Double(count)
     }
+}
+
+/// Build 21: one drag of the 倍速 slider. Tracks the nearest stop (for the label highlight) and counts
+/// stop changes — the view gives one light selection haptic per change, never per value change and
+/// never again while the thumb is held past an end.
+struct SpeedSliderDrag: Equatable {
+    private(set) var nearest: Int
+    private(set) var ticks = 0
+
+    init(start: Int) {
+        nearest = min(max(start, 0), CourseOptionStops.speedMaxIndex)
+    }
+
+    /// Returns true when the nearest stop changed (one haptic).
+    @discardableResult
+    mutating func move(to value: Double) -> Bool {
+        let next = SpeedSliderMath.nearest(value, current: nearest)
+        guard next != nearest else { return false }
+        nearest = next
+        ticks += 1
+        return true
+    }
+
+    /// Stop the thumb settles on when the finger lifts (plain rounding of where it is).
+    func release(at value: Double) -> Int { SpeedSliderMath.index(value) }
+}
+
+/// Build 21: hairlines over the native 等待时间 wheel Picker. A static overlay cannot follow the rows
+/// while they scroll on the wheel's curve, so the lines mark the top and bottom edges of the centre
+/// selection band only (row pitch of the iOS 26 wheel ≈ 32 pt).
+enum WaitWheelLines {
+    static let rowHeight = 32.0
+
+    /// Vertical offsets of the lines from the wheel's centre.
+    static var offsets: [Double] { [-rowHeight / 2, rowHeight / 2] }
 }
 

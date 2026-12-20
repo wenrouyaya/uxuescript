@@ -97,7 +97,7 @@ private struct CustomThemeEditor: View {
                 ColorPicker("强调色", selection: accentBinding, supportsOpacity: false)
                     .labelsHidden()
             }
-            Text("文字颜色跟随系统的浅色 / 深色模式，会自动加一层薄纱让文字看得清；强调色太浅或太深时会自动微调。")
+            Text("浅色模式下自动调成柔和浅色、深色模式下换成深色版本，文字始终看得清；强调色太浅或太深时会自动微调。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

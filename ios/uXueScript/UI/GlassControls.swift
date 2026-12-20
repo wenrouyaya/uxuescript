@@ -1,25 +1,84 @@
 import SwiftUI
 
 /// Build 19: 设置 → 视频倍速 and the 课程 cover's 倍速 sheet. The NATIVE SwiftUI `Slider` (iOS 26:
-/// Liquid Glass thumb that lifts on press, tick marks drawn by the system for a stepped slider)
-/// over the four stops 不调整 / 1.0× / 1.5× / 2.0× (index 0…3, step 1, snaps). Nothing drawn over
-/// it and no gesture modifiers on it; the four labels sit under the track. Tint comes from the
-/// page's palette (`.paletteTint()` on the page). Build 20: no haptic of our own — the stepped system
-/// slider gives its own feedback (native components only, user preference 2026-12-20).
+/// Liquid Glass thumb that lifts on press) over the four stops 不调整 / 1.0× / 1.5× / 2.0× (index 0…3).
+/// Nothing drawn over it and no input modifiers on it; the four labels sit under the track. Tint comes
+/// from the page's palette (`.paletteTint()` on the page).
+/// Build 21: continuous, not stepped — b20's `step: 1` made the thumb jump between stops (felt hard)
+/// and the system fired its own ticks, also repeatedly at the ends. Now the thumb follows the finger
+/// (`position`, 0…3), the nearest stop (with a little hysteresis) highlights its label and gives ONE
+/// light selection haptic when it changes, and on release the thumb settles on the nearest stop with
+/// a soft spring, then the selection is committed. A continuous system slider gives no per-step
+/// ticks, so ours is the only one (not verified on device whether it ticks at the ends).
+/// State is only written in callbacks, and only when the value differs.
 struct SpeedStopSlider: View {
     @Binding var selection: Int
+    @State private var position: Double
+    @State private var drag: SpeedSliderDrag?
+    @State private var ticks = 0
+
+    private static let settle = Animation.spring(response: 0.35, dampingFraction: 0.85)
+
+    init(selection: Binding<Int>) {
+        _selection = selection
+        _position = State(initialValue: SpeedSliderMath.snapped(Double(selection.wrappedValue)))
+    }
 
     var body: some View {
         VStack(spacing: 4) {
-            Slider(value: Binding(get: { Double(selection) }, set: { value in
-                let index = SpeedSliderMath.index(value)
-                if index != selection { selection = index }
-            }), in: SpeedSliderMath.range, step: 1)
-            .accessibilityLabel("视频倍速")
-            .accessibilityValue(CourseOptionStops.speedLabel(selection))
+            Slider(value: $position, in: SpeedSliderMath.range, onEditingChanged: editingChanged)
+                .sensoryFeedback(.selection, trigger: ticks)
+                .accessibilityLabel("视频倍速")
+                .accessibilityValue(CourseOptionStops.speedLabel(selection))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: settle(on: min(selection + 1, CourseOptionStops.speedMaxIndex))
+                    case .decrement: settle(on: max(selection - 1, 0))
+                    @unknown default: break
+                    }
+                }
             stopLabels
                 .accessibilityHidden(true)
         }
+        .onAppear { follow(selection) }
+        .onChange(of: position) { _, value in moved(to: value) }
+        .onChange(of: selection) { _, value in follow(value) }
+    }
+
+    private func editingChanged(_ editing: Bool) {
+        if editing {
+            if drag == nil { drag = SpeedSliderDrag(start: selection) }
+        } else {
+            drag = nil
+            settle(on: SpeedSliderMath.index(position))
+        }
+    }
+
+    /// While dragging: highlight + one haptic per nearest-stop change. A change with no drag
+    /// (e.g. a tap on the track) that leaves the thumb between stops settles at once.
+    private func moved(to value: Double) {
+        if var current = drag {
+            guard current.move(to: value) else { return }
+            drag = current
+            ticks += 1
+            if selection != current.nearest { selection = current.nearest }
+        } else if !SpeedSliderMath.isStop(value) {
+            settle(on: SpeedSliderMath.index(value))
+        }
+    }
+
+    /// Thumb to the stop (soft spring), then commit.
+    private func settle(on index: Int) {
+        let target = Double(index)
+        if position != target { withAnimation(Self.settle) { position = target } }
+        if selection != index { selection = index }
+    }
+
+    /// External selection change (load / save elsewhere): move the thumb, never during a drag.
+    private func follow(_ value: Int) {
+        guard drag == nil else { return }
+        let target = SpeedSliderMath.snapped(Double(value))
+        if position != target { withAnimation(Self.settle) { position = target } }
     }
 
     /// 不调整 at the leading end, 2.0× at the trailing end, the middle stops under their ticks.
@@ -106,7 +165,8 @@ struct ThemeThumb: View {
             Text(preset.title)
                 .font(.caption2.weight(selected ? .semibold : .regular))
                 .foregroundStyle(selected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .lineLimit(1)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
                 .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity)
@@ -140,5 +200,31 @@ struct ThemeDot: View {
             .overlay { Circle().stroke(Color.primary.opacity(0.14), lineWidth: 1) }
             .frame(width: size, height: size)
             .accessibilityHidden(true)
+    }
+}
+
+/// Build 21: hairlines over the native 等待时间 wheel Picker (non-interactive overlay) at the top and
+/// bottom edges of its centre selection band, fading out toward the sides. A fixed overlay cannot follow
+/// rows scrolling on the wheel's curve, so only the band edges are marked (`WaitWheelLines`).
+struct WaitWheelHairlines: View {
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        let line = 1 / max(displayScale, 1)
+        ZStack {
+            ForEach(WaitWheelLines.offsets, id: \.self) { offset in
+                Rectangle()
+                    .fill(Color.secondary.opacity(0.25))
+                    .frame(height: line)
+                    .offset(y: offset)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.18),
+                                     .init(color: .black, location: 0.82), .init(color: .clear, location: 1)],
+                             startPoint: .leading, endPoint: .trailing))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

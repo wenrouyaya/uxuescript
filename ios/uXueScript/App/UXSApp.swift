@@ -116,6 +116,7 @@ struct RootView: View {
             // Build 20: the theme is resolved here, once per change, from the SYSTEM scheme (this
             // view is above every themed subtree and nothing sets a colour scheme anywhere).
             ThemeStore.shared.update(welcome: app.config.welcome, systemDark: scheme == .dark)
+            BackgroundFlow.shared.set(enabled: app.config.welcome.backgroundFlow)
             LayerModel.shared.launch(running: app.anyRunning)
             // Build 14: the web stage enters the window one run-loop turn later, outside this
             // SwiftUI update (inserting into the window re-enters SwiftUI's update; see AppModel).
@@ -130,6 +131,8 @@ struct RootView: View {
         }
         .onChange(of: layer.layer) { _, value in
             app.webTabMaybeShown(layer: value)
+            // Build 21: backgrounds hold still during the cross-fade.
+            BackgroundFlow.shared.layerChanged()
         }
         .onChange(of: app.selectedTab) { _, _ in
             app.webTabMaybeShown(layer: layer.layer)
@@ -137,6 +140,7 @@ struct RootView: View {
         .onChange(of: app.config.tabs.active) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
         .onChange(of: app.config.welcome) { _, welcome in
             ThemeStore.shared.update(welcome: welcome, systemDark: scheme == .dark)
+            BackgroundFlow.shared.set(enabled: welcome.backgroundFlow)
         }
         .onChange(of: scheme) { _, value in
             ThemeStore.shared.update(welcome: app.config.welcome, systemDark: value == .dark)

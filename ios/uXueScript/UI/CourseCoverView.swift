@@ -10,6 +10,7 @@ import SwiftUI
 /// (`CourseCoverRules`); 倍速 only saves the option, so it never asks.
 struct CourseCoverView: View {
     @EnvironmentObject private var app: AppModel
+    @ObservedObject private var layer = LayerModel.shared
 
     var body: some View {
         ZStack {
@@ -24,6 +25,9 @@ struct CourseCoverView: View {
         }
         .contentShape(Rectangle())
         .paletteTint()
+        // Build 21: the cover's own items float in like every native page, each time the cover is in
+        // front (课程 selected in the workspace). Only the cover — the web page below is untouched.
+        .pageEntrance(active: layer.layer == .workspace && app.selectedTab == .course)
     }
 }
 
@@ -41,15 +45,20 @@ private struct CourseCoverContent: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 16) {
                     header
+                        .revealItem(.text, delay: 0)
                     hero
+                        .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 1))
                     today(now: context.date)
+                        .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 2))
                     tiles
+                        .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 3))
                     Text("网页在后台照常加载，点「进入课程」直接接着学")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 4)
+                        .revealItem(.text, delay: PageRevealTiming.cardDelay(section: 4))
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
@@ -415,15 +424,21 @@ struct CourseSpeedSheet: View {
                         .contentTransition(.numericText())
                         .animation(.snappy, value: index)
                 }
+                .revealItem(.text, delay: 0)
                 SpeedStopSlider(selection: $index)
+                    // Glass thumb: fades / rises without blur (like the glass cards).
+                    .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 1))
                 Text("左右拖动滑块选择；「不调整」按网页原来的速度。保存后下次打开课程页面时生效，正在播放的视频不受影响。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .revealItem(.text, delay: PageRevealTiming.cardDelay(section: 2))
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
+            // Build 21: same entrance as every native page.
+            .pageEntrance()
             .navigationTitle("视频倍速")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

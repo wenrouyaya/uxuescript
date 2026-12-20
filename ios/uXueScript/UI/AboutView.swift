@@ -8,6 +8,7 @@ struct AboutView: View {
     var body: some View {
         GlassPageStack {
             header
+                .revealItem(.text, delay: 0)
             GlassSection("功能介绍", order: 1) {
                 ForEach(AboutContent.features, id: \.title) { item in
                     AboutRow(symbol: item.symbol, title: item.title, detail: item.detail)
@@ -52,6 +53,8 @@ struct AboutView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background { AmbientBackground(animated: false) }
         .paletteTint()
+        // Build 21: the same staggered blur-in entrance as the workspace pages.
+        .pageEntrance()
         .navigationTitle("关于 uXueScript")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -126,7 +129,7 @@ enum AboutContent {
         Feature(symbol: "bolt", title: "后台保活（实验性）",
                 detail: "尽量让网页在后台和锁屏时继续运行，iOS 不保证一定有效。"),
         Feature(symbol: "paintpalette", title: "配色",
-                detail: "20 套壁纸风格的渐变配色（含纯白、纯黑），外加「随时间」「每日轮换」和「自定义」，按钮和进度条跟着变色，文字跟随系统浅色 / 深色模式。"),
+                detail: "24 套柔和渐变配色（浅色柔和、深色），浅色模式显示柔和浅色、深色模式自动换成深色版本；还有纯白、纯黑、「随时间」「每日轮换」和「自定义」。背景会缓缓流动（可在设置里关闭），按钮和进度条跟着变色。"),
     ]
 }
 
@@ -211,6 +214,7 @@ struct ReleaseHistoryView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background { AmbientBackground(animated: false) }
         .paletteTint()
+        .pageEntrance()
         .navigationTitle("版本更新历史")
         .navigationBarTitleDisplayMode(.inline)
     }

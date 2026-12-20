@@ -63,6 +63,7 @@ struct RevealItem: ViewModifier {
             content
                 .opacity(hidden ? 0 : 1)
                 .offset(y: hidden ? PageRevealTiming.cardOffset : 0)
+                .blur(radius: hidden ? PageRevealTiming.textBlur : 0)
                 .animation(animation, value: reveal.shown)
         }
     }
@@ -106,7 +107,8 @@ private struct WorkspacePage: ViewModifier {
         content
             .scrollDismissesKeyboard(.interactively)
             .scrollEdgeEffectStyle(.soft, for: .top)
-            .background { AmbientBackground(animated: false) }
+            // Build 21: the background flows while this page is in front (`FlowGate`).
+            .background { AmbientBackground(animated: front) }
             // Build 18: the 「背景配色」 accent on the native pages (never on the 课程 web view).
             .paletteTint()
             .environment(\.pageReveal, PageRevealState(enabled: enabled, shown: shown, token: token,
@@ -171,6 +173,59 @@ private struct WorkspacePage: ViewModifier {
 
 extension View {
     func workspacePage(_ tab: AppTab) -> some View { modifier(WorkspacePage(tab: tab)) }
+
+    /// Build 21: the same entrance for every other native page (关于, 版本更新历史, the 课程 cover,
+    /// the cover's 倍速 sheet): its `GlassSection`s / `revealItem`s float in (cards rise and fade,
+    /// text sharpens from a blur) each time the page appears or `active` turns true. Never on the
+    /// 课程 web view. Off with 「页面入场动画」 off or Reduce Motion.
+    func pageEntrance(active: Bool = true) -> some View { modifier(NativePageEntrance(active: active)) }
+}
+
+/// Build 21 (user rule 2026-12-20: every native page gets the blur-in staggered entrance). Pages
+/// that are not workspace tabs: hidden start state on appearance, revealed one run-loop turn later
+/// (after the first layout, so the start state is drawn), reset instantly when the page goes away.
+/// State is written only in appearance / change callbacks.
+private struct NativePageEntrance: ViewModifier {
+    var active: Bool
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+    @State private var token = 0
+
+    private var enabled: Bool { app.config.welcome.pageAnimations && !reduceMotion }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.pageReveal, PageRevealState(enabled: enabled, shown: shown, token: token, baseDelay: 0,
+                                                       speed: app.config.welcome.animationSpeed.scale))
+            .onAppear { if active { enter() } }
+            .onDisappear(perform: leave)
+            .onChange(of: active) { _, isActive in
+                if isActive { enter() } else { leave() }
+            }
+    }
+
+    private func enter() {
+        token += 1
+        let expected = token
+        if shown { hide() }
+        DispatchQueue.main.async {
+            guard expected == token, !shown else { return }
+            shown = true
+        }
+    }
+
+    private func leave() {
+        token += 1
+        hide()
+    }
+
+    private func hide() {
+        guard shown else { return }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { shown = false }
+    }
 }
 
 // MARK: Glass sections

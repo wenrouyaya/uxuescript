@@ -79,6 +79,18 @@ jobs:
           if grep -rnE "environment\(\\\.colorScheme|toolbarColorScheme|preferredColorScheme|themeScheme\(" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "^[^:]+:[0-9]+: *///?"; then
             echo "colour-scheme overrides are not allowed (build 19 freeze)"; exit 1; fi
           if grep -nE "TimelineView" ios/uXueScript/Welcome/Ambient.swift | grep -v "animation(minimumInterval" | grep -vE "^[0-9]+: *///?"; then exit 1; fi
+          # Build 21 (user rule): every native page has the shared staggered blur-in entrance —
+          # workspace tabs `workspacePage(`, every other page / sheet `pageEntrance(`, the welcome its
+          # WelcomeFloat. The 课程 web page (CourseTabView, Web/) never gets one.
+          for f in $(grep -rl "navigationTitle(" ios/uXueScript/UI ios/uXueScript/Welcome); do
+            case "$f" in */CourseTabView.swift) continue;; esac
+            if ! grep -qE "workspacePage\(|pageEntrance\(" "$f"; then echo "$f: native page without entrance"; exit 1; fi
+          done
+          test "$(grep -c "\.pageEntrance(" ios/uXueScript/UI/AboutView.swift)" -ge 2
+          test "$(grep -c "\.pageEntrance(" ios/uXueScript/UI/CourseCoverView.swift)" -ge 2
+          grep -q "WelcomeFloat(" ios/uXueScript/Welcome/WelcomeView.swift
+          if grep -rnE "pageEntrance|revealItem|workspacePage|AmbientBackground" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
+            echo "the 课程 web page gets no entrance / background"; exit 1; fi
           echo "guards ok"
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)

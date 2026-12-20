@@ -1,6 +1,7 @@
 import Foundation
 
-/// Build 19: 「背景配色」 themes — saturated iOS-wallpaper-style mesh gradients plus 纯白 / 纯黑,
+/// Build 19: 「背景配色」 themes — mesh gradients plus 纯白 / 纯黑 (build 21: soft pastel / deep set,
+/// each with an automatic light and dark variant),
 /// 随时间, 每日轮换 and 自定义. Pure data + colour maths (Foundation only, unit-tested). Used for the
 /// welcome area, the 课程 cover and the native workspace pages — NEVER for the 课程 web page or its
 /// hosting (no tint / colour scheme on the TabView or RootView).
@@ -37,19 +38,18 @@ enum ThemeMath {
     static let minTextContrast = 3.0
     /// Minimum contrast of the accent with a glass card on the theme (non-text UI, WCAG 3:1).
     static let minAccentContrast = 3.0
-    /// Extra black veil on white-text gradient themes when the system is in dark mode.
-    static let darkModeDim = 0.1
 
     /// Smallest veil (black under white text, white under dark text; 0…0.6 in 0.01 steps) that
     /// gives every colour at least `minTextContrast` with the text.
-    static func veil(for colours: [UInt32], lightText: Bool) -> Double {
+    static func veil(for colours: [UInt32], lightText: Bool, cap: Double = 0.6) -> Double {
         let text = lightText ? Self.lightText : darkText
         let veilColour: UInt32 = lightText ? 0x000000 : 0xFFFFFF
-        for step in 0...60 {
+        let last = Int((min(max(cap, 0), 0.6) * 100).rounded())
+        for step in 0...last {
             let v = Double(step) / 100
             if colours.allSatisfy({ contrast(text, blend(veilColour, over: $0, v)) >= minTextContrast }) { return v }
         }
-        return 0.6
+        return Double(last) / 100
     }
 
     /// 自动 text: the choice that needs the lighter veil (ties → white text on darker bases).
@@ -76,6 +76,147 @@ enum ThemeMath {
             if contrast(candidate, card) >= minAccentContrast { return candidate }
         }
         return target
+    }
+}
+
+/// Build 21: OKLab / OKLCH (Björn Ottosson's matrices) on 0xRRGGBB, for the soft theme variants.
+/// Hue in radians. Out-of-gamut results lose chroma (0.005 steps, bounded) until they fit sRGB.
+enum OKLCH {
+    struct Value: Equatable {
+        var l: Double
+        var c: Double
+        var h: Double
+    }
+
+    private static func lin(_ v: Double) -> Double {
+        let c = v / 255
+        return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+
+    private static func gamma(_ x: Double) -> Double {
+        x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1 / 2.4) - 0.055
+    }
+
+    static func of(_ hex: UInt32) -> Value {
+        let r = lin(ThemeMath.channel(hex, 16)), g = lin(ThemeMath.channel(hex, 8)), b = lin(ThemeMath.channel(hex, 0))
+        let l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+        let m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+        let s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+        let lightness = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+        let a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+        let bb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+        return Value(l: lightness, c: (a * a + bb * bb).squareRoot(), h: atan2(bb, a))
+    }
+
+    private static func linear(_ lightness: Double, _ chroma: Double, _ hue: Double) -> [Double] {
+        let a = chroma * cos(hue), b = chroma * sin(hue)
+        let l1 = lightness + 0.3963377774 * a + 0.2158037573 * b
+        let m1 = lightness - 0.1055613458 * a - 0.0638541728 * b
+        let s1 = lightness - 0.0894841775 * a - 1.2914855480 * b
+        let l = l1 * l1 * l1, m = m1 * m1 * m1, s = s1 * s1 * s1
+        return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s]
+    }
+
+    static func hex(_ value: Value) -> UInt32 {
+        let lightness = min(max(value.l, 0), 1)
+        var chroma = max(value.c, 0)
+        for _ in 0..<60 {
+            if linear(lightness, chroma, value.h).allSatisfy({ $0 >= -1e-4 && $0 <= 1 + 1e-4 }) { break }
+            chroma = max(chroma - 0.005, 0)
+        }
+        var out: UInt32 = 0
+        for (index, x) in linear(lightness, chroma, value.h).enumerated() {
+            let byte = min(max((gamma(min(max(x, 0), 1)) * 255).rounded(), 0), 255)
+            out |= UInt32(byte) << UInt32(16 - 8 * index)
+        }
+        return out
+    }
+}
+
+/// Build 21: every theme's automatic light and dark variant (user, 2026-12-20: 「做柔和一些」 — b20's
+/// saturated meshes under a veil looked neon / milky). The system appearance picks the variant:
+/// - light (dark text): pastel — blobs at OKLCH L 0.86–0.95, chroma ≤ 0.08; base L ≥ 0.965, chroma ≤ 0.025;
+/// - dark (white text): deep — base L ≤ 0.17, chroma ≤ 0.035; blobs at L 0.36–0.54 (light colours mapped
+///   down into that band), chroma ≤ 0.12, laid over the base at 60 % (dimmed spots, deep base);
+/// - every colour then nudged toward white / black until the text has ≥ 3.2:1 on it, so the veil
+///   (capped at 0.25) is 0 in practice — no grey milk;
+/// - accent: the designed hue at L 0.56 (light) / 0.78 (dark), chroma 0.08–0.16, then made readable
+///   on the glass card (≥ 3:1).
+/// 纯白 / 纯黑: flat; in the other appearance they show the system grouped background colour.
+enum ThemeVariant {
+    static let lightLightness = 0.86...0.95
+    static let lightChroma = 0.08
+    static let lightBaseLightness = 0.965
+    static let lightBaseChroma = 0.025
+    static let darkLightness = 0.36...0.54
+    static let darkChroma = 0.12
+    static let darkBaseLightness = 0.17
+    static let darkBaseChroma = 0.035
+    static let darkSpotOpacity = 0.6
+    static let minContrast = 3.2
+    static let veilCap = 0.25
+
+    static func lightBlob(_ colour: UInt32) -> UInt32 {
+        let v = OKLCH.of(colour)
+        return OKLCH.hex(.init(l: min(max(v.l, lightLightness.lowerBound), lightLightness.upperBound),
+                               c: min(v.c, lightChroma), h: v.h))
+    }
+
+    static func darkBlob(_ colour: UInt32) -> UInt32 {
+        let v = OKLCH.of(colour)
+        let low = darkLightness.lowerBound, high = darkLightness.upperBound
+        let l = v.l <= 0.6 ? min(max(v.l, low), high) : low + (v.l - 0.6) / 0.4 * (high - low)
+        return OKLCH.hex(.init(l: l, c: min(v.c, darkChroma), h: v.h))
+    }
+
+    static func lightBase(_ colour: UInt32) -> UInt32 {
+        let v = OKLCH.of(colour)
+        return OKLCH.hex(.init(l: max(v.l, lightBaseLightness), c: min(v.c, lightBaseChroma), h: v.h))
+    }
+
+    static func darkBase(_ colour: UInt32) -> UInt32 {
+        let v = OKLCH.of(colour)
+        return OKLCH.hex(.init(l: min(v.l, darkBaseLightness), c: min(v.c, darkBaseChroma), h: v.h))
+    }
+
+    /// The colour moved toward white (dark text) / black (white text) until the text reaches `minContrast`.
+    static func readable(_ colour: UInt32, dark: Bool) -> UInt32 {
+        let text = dark ? ThemeMath.lightText : ThemeMath.darkText
+        let target: UInt32 = dark ? 0x000000 : 0xFFFFFF
+        for step in 0...50 {
+            let candidate = ThemeMath.blend(target, over: colour, Double(step * 2) / 100)
+            if ThemeMath.contrast(text, candidate) >= minContrast { return candidate }
+        }
+        return target
+    }
+
+    static func accent(_ colour: UInt32, dark: Bool) -> UInt32 {
+        let v = OKLCH.of(colour)
+        return OKLCH.hex(.init(l: dark ? 0.78 : 0.56, c: min(max(v.c, 0.08), 0.16), h: v.h))
+    }
+
+    /// The designed theme as shown in the system appearance (`dark` = system dark mode, white text).
+    static func spec(_ designed: ThemeSpec, dark: Bool) -> ThemeSpec {
+        if designed.solid {
+            let light = ThemeMath.luminance(designed.base) > 0.5
+            let flat: UInt32 = dark ? (light ? 0x1C1C1E : designed.base) : (light ? designed.base : 0xF2F2F7)
+            return ThemeSpec(base: flat, blobs: Array(repeating: flat, count: 4), accent: designed.rawAccent,
+                             lightText: dark, solid: true, veil: 0)
+        }
+        let base: UInt32
+        let blobs: [UInt32]
+        if dark {
+            base = readable(darkBase(designed.base), dark: true)
+            blobs = designed.blobs.map { readable(ThemeMath.blend(darkBlob($0), over: base, darkSpotOpacity), dark: true) }
+        } else {
+            base = readable(lightBase(designed.base), dark: false)
+            blobs = designed.blobs.map { readable(lightBlob($0), dark: false) }
+        }
+        let veil = ThemeMath.veil(for: [base] + blobs, lightText: dark, cap: veilCap)
+        return ThemeSpec(base: base, blobs: blobs, accent: accent(designed.rawAccent, dark: dark),
+                         lightText: dark, veil: veil)
     }
 }
 
@@ -179,24 +320,9 @@ struct ThemeSpec: Equatable {
     var veiledColours: [UInt32] { meshColours.map { ThemeMath.blend(veilColour, over: $0, veil) } }
 
     /// Build 20: the theme as the app shows it — text follows the SYSTEM appearance (white in dark
-    /// mode, dark in light mode; nothing overrides the colour scheme any more), and the veil /
-    /// accent are re-derived for that text colour so every mesh colour stays readable (≥3:1).
-    /// A theme designed for the system's text colour is returned as designed (plus the dark-mode dim).
-    func forSystem(dark: Bool) -> ThemeSpec {
-        if lightText == dark { return adjusted(systemDark: dark) }
-        return ThemeSpec(base: base, blobs: blobs, accent: rawAccent, lightText: dark, solid: solid)
-    }
-
-    /// System dark mode: white-text gradient themes are dimmed a little; everything else as is.
-    func adjusted(systemDark: Bool) -> ThemeSpec {
-        guard systemDark, lightText, !solid else { return self }
-        var copy = self
-        copy.veil = min(0.6, veil + ThemeMath.darkModeDim)
-        // Build 20: the card under the accent got darker with the veil — re-check the accent on it
-        // (an accent darker than the card could otherwise drop below 3:1; found by the b20 tests).
-        copy.accent = ThemeMath.readableAccent(rawAccent, card: copy.card, lightText: lightText)
-        return copy
-    }
+    /// mode, dark in light mode; nothing overrides the colour scheme). Build 21: always the theme's
+    /// automatic soft variant for that appearance (`ThemeVariant`: pastel light / deep dark).
+    func forSystem(dark: Bool) -> ThemeSpec { ThemeVariant.spec(self, dark: dark) }
 }
 
 /// Time of day of 随时间.
@@ -212,14 +338,15 @@ enum DayPeriod: Equatable {
     }
 }
 
-/// Groups in the expanded 「背景配色」 row.
+/// Groups in the expanded 「背景配色」 row. Build 21: 推荐 / 浅色柔和 / 深色 / 纯色 / 自定义.
 enum ThemeGroup: String, CaseIterable, Identifiable {
-    case recommended, gradient, solid, custom
+    case recommended, pastel, deep, solid, custom
     var id: String { rawValue }
     var title: String {
         switch self {
         case .recommended: return "推荐"
-        case .gradient: return "渐变"
+        case .pastel: return "浅色柔和"
+        case .deep: return "深色"
         case .solid: return "纯色"
         case .custom: return "自定义"
         }
@@ -227,13 +354,16 @@ enum ThemeGroup: String, CaseIterable, Identifiable {
     var presets: [BackgroundPreset] { BackgroundPreset.allCases.filter { $0.group == self } }
 }
 
-/// 「背景配色」 choice (设置 → 欢迎区与外观). Stored by raw value; build-18 pale palettes decode as
-/// the nearest new theme, unknown values as 随时间 (unit-tested).
+/// 「背景配色」 choice (设置 → 欢迎区与外观). Stored by raw value; removed ids (build-18 palettes,
+/// build-19/20 neon themes) decode as the nearest soft theme, unknown values as 随时间 (unit-tested).
+/// Build 21: soft set (user, 2026-12-20: 「做柔和一些，多做一点，把不好看的颜色都优化」) — 17 pastel +
+/// 7 deep gradients; each shows a pastel variant in light mode and a deep one in dark mode.
 enum BackgroundPreset: String, Codable, CaseIterable, Identifiable {
     case timeOfDay = "time", daily
-    case aurora, sunset, lagoon, lime
-    case twilight, violetSunset, oceanBreeze, peachSoda, orchard, silk, lavender, neon, ember, borealis,
-         warmGrit, cobalt, goldRose, watermelon
+    case cottonCandy, peachSorbet, mintLavender, lemonSky, seaGlass, blushButter
+    case powderPetal, sunnyMeadow, orchard, prelude, protege, flax
+    case snowyMint, lavender, babyBlue, warmGrit, sunset
+    case aurora, borealis, navyNight, twilight, ember, deepSea, violetSunset
     case white, black
     case custom
 
@@ -249,15 +379,26 @@ enum BackgroundPreset: String, Codable, CaseIterable, Identifiable {
         try c.encode(rawValue)
     }
 
-    /// Build 18 palette ids → nearest build-19 theme; unknown → 随时间.
+    /// Removed ids → nearest soft theme; unknown → 随时间.
     static func migrate(_ raw: String) -> BackgroundPreset {
         if let value = BackgroundPreset(rawValue: raw) { return value }
         switch raw {
-        case "peach": return .peachSoda
-        case "seaSalt": return .oceanBreeze
-        case "mint", "lemonSoda": return .lime
-        case "sakura": return .goldRose
+        // build 18 palettes
+        case "peach": return .peachSorbet
+        case "seaSalt": return .seaGlass
+        case "mint": return .snowyMint
+        case "lemonSoda": return .lemonSky
+        case "sakura": return .cottonCandy
         case "dusk": return .warmGrit
+        // build 19/20 neon themes (dropped in build 21)
+        case "lagoon": return .deepSea
+        case "lime": return .lemonSky
+        case "oceanBreeze": return .seaGlass
+        case "peachSoda": return .peachSorbet
+        case "silk": return .sunset
+        case "neon": return .twilight
+        case "cobalt": return .navyNight
+        case "goldRose", "watermelon": return .blushButter
         default: return .timeOfDay
         }
     }
@@ -266,50 +407,56 @@ enum BackgroundPreset: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .timeOfDay: return "随时间"
         case .daily: return "每日轮换"
-        case .aurora: return "极光"
-        case .sunset: return "日落"
-        case .lagoon: return "海湾"
-        case .lime: return "青柠"
-        case .twilight: return "电光暮色"
-        case .violetSunset: return "紫罗兰日落"
-        case .oceanBreeze: return "海洋微风"
-        case .peachSoda: return "蜜桃汽水"
+        case .cottonCandy: return "棉花糖"
+        case .peachSorbet: return "蜜桃雪葩"
+        case .mintLavender: return "薄荷薰衣草"
+        case .lemonSky: return "柠檬晴空"
+        case .seaGlass: return "海玻璃"
+        case .blushButter: return "奶油腮红"
+        case .powderPetal: return "粉雾花瓣"
+        case .sunnyMeadow: return "晴日草地"
         case .orchard: return "春日果园"
-        case .silk: return "丝绸渐变"
-        case .lavender: return "数码薰衣草"
-        case .neon: return "霓虹赛博"
-        case .ember: return "余烬"
-        case .borealis: return "北极光"
+        case .prelude: return "序曲"
+        case .protege: return "奶茶"
+        case .flax: return "亚麻"
+        case .snowyMint: return "雪薄荷"
+        case .lavender: return "雾紫"
+        case .babyBlue: return "婴儿蓝"
         case .warmGrit: return "暖砂"
-        case .cobalt: return "钴蓝"
-        case .goldRose: return "金玫瑰"
-        case .watermelon: return "西瓜"
-        case .white: return "纯白"
-        case .black: return "纯黑"
+        case .sunset: return "晚霞"
+        case .aurora: return "极光"
+        case .borealis: return "北极光"
+        case .navyNight: return "午夜蓝"
+        case .twilight: return "暮色"
+        case .ember: return "余烬"
+        case .deepSea: return "深海"
+        case .violetSunset: return "紫夜"
+        case .white: return "纯白（浅色模式）"
+        case .black: return "纯黑（深色模式）"
         case .custom: return "自定义"
         }
     }
 
     var group: ThemeGroup {
         switch self {
-        case .timeOfDay, .daily, .aurora, .sunset, .lagoon, .lime: return .recommended
+        case .timeOfDay, .daily, .cottonCandy, .seaGlass, .aurora, .deepSea: return .recommended
+        case .aurora, .borealis, .navyNight, .twilight, .ember, .deepSea, .violetSunset: return .deep
         case .white, .black: return .solid
         case .custom: return .custom
-        default: return .gradient
+        default: return .pastel
         }
     }
 
     /// Fixed gradient themes (每日轮换 cycles through these; 纯白 / 纯黑 / 自定义 excluded).
     static let rotation: [BackgroundPreset] = [
-        .aurora, .sunset, .lagoon, .lime, .twilight, .violetSunset, .oceanBreeze, .peachSoda, .orchard,
-        .silk, .lavender, .neon, .ember, .borealis, .warmGrit, .cobalt, .goldRose, .watermelon,
+        .cottonCandy, .peachSorbet, .mintLavender, .lemonSky, .seaGlass, .blushButter, .powderPetal, .sunnyMeadow, .orchard, .prelude, .protege, .flax, .snowyMint, .lavender, .babyBlue, .warmGrit, .sunset, .aurora, .borealis, .navyNight, .twilight, .ember, .deepSea, .violetSunset,
     ]
 
-    /// 随时间: morning 蜜桃汽水, afternoon 海洋微风, evening / night 极光.
+    /// 随时间: morning 蜜桃雪葩, afternoon 海玻璃, evening / night 极光.
     static func timeOfDayTheme(hour: Int) -> BackgroundPreset {
         switch DayPeriod.of(hour: hour) {
-        case .morning: return .peachSoda
-        case .afternoon: return .oceanBreeze
+        case .morning: return .peachSorbet
+        case .afternoon: return .seaGlass
         case .night: return .aurora
         }
     }
@@ -334,14 +481,16 @@ enum BackgroundPreset: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// The theme shown at `date` (system dark mode dims white-text gradients a little).
+    /// The theme shown at `date` in the system appearance (its automatic soft variant).
     func spec(on date: Date, systemDark: Bool, custom: CustomTheme, calendar: Calendar = .current) -> ThemeSpec {
         let shown = resolved(on: date, calendar: calendar)
         let base = shown == .custom ? custom.spec : (shown.fixedSpec ?? BackgroundPreset.aurora.fixedSpec!)
-        return base.adjusted(systemDark: systemDark)
+        return base.forSystem(dark: systemDark)
     }
 
-    /// The built-in themes (nil for 随时间 / 每日轮换 / 自定义, which resolve to another).
+    /// The built-in themes as designed (nil for 随时间 / 每日轮换 / 自定义, which resolve to another).
+    /// Pastel themes are designed light (dark text), deep ones dark (white text); `forSystem` derives
+    /// the variant actually shown.
     var fixedSpec: ThemeSpec? { BackgroundPreset.specs[self] }
 
     private static let specs: [BackgroundPreset: ThemeSpec] = {
@@ -349,24 +498,30 @@ enum BackgroundPreset: String, Codable, CaseIterable, Identifiable {
             ThemeSpec(base: base, blobs: blobs, accent: accent, lightText: light)
         }
         return [
-            .aurora: g(0x141E5A, [0x3C5AFF, 0xAA46FF, 0x28C8FF, 0xFF5AC8], 0x7896FF, light: true),
-            .sunset: g(0xFF965A, [0xFF5A46, 0xFF3C8C, 0xFFBE3C, 0xC83CC8], 0xFF7838, light: true),
-            .lagoon: g(0x0A5A82, [0x00C8C8, 0x146EFF, 0x00E6AA, 0x0B4F78], 0x00C8D2, light: true),
-            .lime: g(0xE6FAC8, [0xAAF05A, 0x5ADCB4, 0xFFE65A, 0xD8F5B0], 0x28AA50, light: false),
-            .twilight: g(0x1B1F3A, [0x3A2A7A, 0x6D42C7, 0x22D3EE, 0xFF4FA3], 0x22D3EE, light: true),
-            .violetSunset: g(0x6D5DFC, [0xA855F7, 0xEC4899, 0xFFB86C, 0x7C6CFF], 0xA855F7, light: true),
-            .oceanBreeze: g(0x0EA5E9, [0x0093E9, 0x80D0C7, 0xA5F3FC, 0x38BDF8], 0x0093E9, light: false),
-            .peachSoda: g(0xFFD2BD, [0xFF5C34, 0xFFB23F, 0xF79AC0, 0x7A5CFF], 0xFF5C34, light: false),
+            .cottonCandy: g(0xFEE2EF, [0xFCC5DE, 0xDDCBF5, 0xB2DFFA, 0xF3D6EC], 0xD0679C, light: false),
+            .peachSorbet: g(0xFFE8D9, [0xFED0B2, 0xFCBFC2, 0xF0BCD8, 0xFDE2C8], 0xE07A4F, light: false),
+            .mintLavender: g(0xDEF7EB, [0xBDEFD7, 0xB7DEF3, 0xD7C9F3, 0xD2F3E4], 0x3F9A7C, light: false),
+            .lemonSky: g(0xFBF6DB, [0xF6EDB7, 0xC6ECD6, 0xB2DFFA, 0xFAF3CF], 0x3D8FC4, light: false),
+            .seaGlass: g(0xE1F8F1, [0xC3F0E3, 0xB5E4ED, 0xBECDF6, 0xD4F5EC], 0x2F8F9D, light: false),
+            .blushButter: g(0xFDF7E1, [0xFBEFC2, 0xFDD0B8, 0xF8BBC3, 0xFDE4C4], 0xD9677A, light: false),
+            .powderPetal: g(0xF4F3CB, [0xEAC0CB, 0xE6CEF3, 0xD3E4F0, 0xC5EECD], 0xB45F8A, light: false),
+            .sunnyMeadow: g(0xE9A7B3, [0xF5DF90, 0xB3D8EB, 0xDAC0E8, 0xA4D494], 0x5A9A4A, light: false),
             .orchard: g(0xF7E68F, [0xB6DFEA, 0xDBCCEE, 0x9ADB8A, 0xEAB1C0], 0x4E9F5E, light: false),
-            .silk: g(0xFFF4E0, [0xFFB36B, 0xB9A6FF, 0x533AFD, 0xE1306C], 0x533AFD, light: false),
-            .lavender: g(0xE6E0FF, [0xB8A6FF, 0x8B5CF6, 0xE0F7FA, 0xD4C8FF], 0x7C4DFF, light: false),
-            .neon: g(0x0F172A, [0x2563EB, 0x06B6D4, 0xEC4899, 0x1E1B4B], 0xEC4899, light: true),
-            .ember: g(0x1A1414, [0x7A2E1E, 0xE4572E, 0xFFB23F, 0x3A1A14], 0xFF7A2F, light: true),
-            .borealis: g(0x06121F, [0x0F5C4D, 0x10B981, 0x8B5CF6, 0x0B2A3A], 0x10B981, light: true),
-            .warmGrit: g(0xF5EDE3, [0xC9734A, 0x8A8F5B, 0xEBC2B3, 0xE8D9C6], 0xC9734A, light: false),
-            .cobalt: g(0x0A1E5E, [0x1F4BFF, 0x4FA3FF, 0xCFE3FF, 0x12307A], 0x4FA3FF, light: true),
-            .goldRose: g(0xEDD8DF, [0xEBA328, 0xF3E3E8, 0xAB6937, 0xE6C4CF], 0xAB6937, light: false),
-            .watermelon: g(0xE4005B, [0xFF7A59, 0xC6F432, 0xFF4D7E, 0xB8004A], 0xE4005B, light: true),
+            .prelude: g(0xE9EDFC, [0xD3DAF8, 0xD8C4E6, 0xC0E3F3, 0xE3E7FB], 0x6A70C8, light: false),
+            .protege: g(0xF3EEF8, [0xE7DDF0, 0xF2E4D8, 0xD6C7DD, 0xEFE6E0], 0x9A6F8A, light: false),
+            .flax: g(0xF6F2E8, [0xEDE4D0, 0xD4C9AD, 0xC1D0C2, 0xE8DFCB], 0x8A7A4A, light: false),
+            .snowyMint: g(0xEAFBF4, [0xD3F1E7, 0xC8E8DB, 0xEAFBF4, 0xBFE6D6], 0x3A9A7A, light: false),
+            .lavender: g(0xF6F4FF, [0xEDE9FE, 0xC4B5FD, 0xDDD6FE, 0xD8CFFC], 0x7C5CD6, light: false),
+            .babyBlue: g(0xF0F7FF, [0xCFE6FF, 0xA5CCFF, 0xDBEAFE, 0xBCD9FF], 0x3B7DD8, light: false),
+            .warmGrit: g(0xF5EDE3, [0xE3B9A0, 0xC9CDB0, 0xEBC2B3, 0xE8D9C6], 0xB8704A, light: false),
+            .sunset: g(0xFEEADA, [0xFCD5B5, 0xF9BFC6, 0xE2C8F0, 0xFBE3B8], 0xE0704F, light: false),
+            .aurora: g(0x0B0D1A, [0x3B4FB8, 0x7C5BC9, 0x2B8FA8, 0x4B3F9E], 0x8FA2FF, light: true),
+            .borealis: g(0x06121F, [0x0F5C4D, 0x1F8F6B, 0x5B4BA8, 0x14705C], 0x3FCF9A, light: true),
+            .navyNight: g(0x01040D, [0x040F2B, 0x0B2463, 0x1E4FD8, 0x0E2A6E], 0x6F9BFF, light: true),
+            .twilight: g(0x0B0D1A, [0x2A2560, 0x4A3A8A, 0x1E6F86, 0x3A2F78], 0x9A8CFF, light: true),
+            .ember: g(0x1A1414, [0x5A2A20, 0xA2502E, 0xC88A3A, 0x6E3424], 0xFF9A5A, light: true),
+            .deepSea: g(0x020617, [0x12304A, 0x1F6F78, 0x3358D5, 0x16405E], 0x4FC3D0, light: true),
+            .violetSunset: g(0x120E24, [0x5B3F9E, 0x8A4F9E, 0x3A4F9E, 0x6B3F8A], 0xC79BFF, light: true),
             .white: ThemeSpec(base: 0xFFFFFF, blobs: [0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF], accent: 0x0A6EFF,
                               lightText: false, solid: true),
             .black: ThemeSpec(base: 0x000000, blobs: [0x000000, 0x000000, 0x000000, 0x000000], accent: 0x0A84FF,
@@ -407,5 +562,37 @@ enum ThemeResolver {
         let start = calendar.dateInterval(of: .hour, for: date)?.start ?? date
         let next = calendar.date(byAdding: .hour, value: 1, to: start) ?? date.addingTimeInterval(3600)
         return next > date ? next : date.addingTimeInterval(3600)
+    }
+}
+
+/// Build 21: 「背景流动」 — when the mesh may drift (pure, unit-tested). Only the page in front
+/// (the welcome, or the selected native workspace tab — never 课程, whose web page is in front)
+/// flows, and only with the setting on, the scene active, Low Power Mode and Reduce Motion off and
+/// no welcome ↔ workspace cross-fade running.
+struct FlowGate: Equatable {
+    var enabled = true
+    var lowPower = false
+    var transitioning = false
+
+    func allows(onScreen: Bool, reduceMotion: Bool, sceneActive: Bool) -> Bool {
+        enabled && onScreen && !reduceMotion && sceneActive && !lowPower && !transitioning
+    }
+}
+
+/// Build 21: the drift itself — each moving mesh point follows its own slow sine (25–40 s period,
+/// at most 4.5 % of the screen), so the background flows almost subliminally and never repeats
+/// visibly. Static pages and thumbnails draw time 0.
+enum FlowMotion {
+    static let periods: [Double] = [26, 33, 38, 29, 35, 40]
+    static let phases: [Double] = [0, 1.1, 2.3, 3.4, 4.6, 5.7]
+    static let amplitude = 0.045
+    /// Drawing rate of the flowing mesh.
+    static let frameInterval = 1.0 / 30
+
+    /// Offset (fraction of the screen) of moving point `index` at `time` seconds.
+    static func offset(_ index: Int, time: Double) -> Double {
+        let i = ((index % periods.count) + periods.count) % periods.count
+        guard time.isFinite else { return 0 }
+        return amplitude * sin(2 * Double.pi * time / periods[i] + phases[i])
     }
 }

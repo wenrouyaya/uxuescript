@@ -123,6 +123,9 @@ enum PageRevealTiming {
     static let cardOffset: CGFloat = 14
     static let cardScale: CGFloat = 0.985
     static let rowOffset: CGFloat = 6
+    /// Build 21: text outside the glass cards (headers, footers, page titles) sharpens from this blur
+    /// (the welcome's float-in style); glass cards themselves never blur (offscreen rendering).
+    static let textBlur: CGFloat = 6
 
     static func cardDelay(section: Int) -> TimeInterval {
         min(Double(max(0, section)) * cardStep, maxDelay)

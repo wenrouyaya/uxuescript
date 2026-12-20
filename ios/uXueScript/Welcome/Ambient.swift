@@ -86,13 +86,59 @@ final class ThemeStore: ObservableObject {
     }
 }
 
-/// The theme's mesh background (build 19: saturated iOS-wallpaper-style mesh + a veil that keeps
-/// text readable; 纯白 / 纯黑 flat). Opaque, so it fully covers what is behind it. Static when
-/// `animated` is false (the workspace pages), Reduce Motion is on or the scene is not active;
-/// a solid system background with Reduce Transparency.
+/// Build 21: inputs of 「背景流动」 that are not view environment (the setting, Low Power Mode, the
+/// welcome ↔ workspace cross-fade). Written only from RootView callbacks / notifications, and only
+/// when a value changes.
+@MainActor
+final class BackgroundFlow: ObservableObject {
+    static let shared = BackgroundFlow()
+
+    @Published private(set) var gate = FlowGate()
+    private var settle: DispatchWorkItem?
+
+    private init() {
+        gate.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                BackgroundFlow.shared.set(lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+            }
+        }
+    }
+
+    func set(enabled: Bool) {
+        if gate.enabled != enabled { gate.enabled = enabled }
+    }
+
+    func set(lowPower: Bool) {
+        if gate.lowPower != lowPower { gate.lowPower = lowPower }
+    }
+
+    /// The layer changed: hold every drift still until the cross-fade is over.
+    func layerChanged() {
+        if !gate.transitioning { gate.transitioning = true }
+        settle?.cancel()
+        let item = DispatchWorkItem {
+            MainActor.assumeIsolated {
+                let flow = BackgroundFlow.shared
+                if flow.gate.transitioning { flow.gate.transitioning = false }
+            }
+        }
+        settle = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(LayerTiming.toWorkspace, LayerTiming.toWelcome) + 0.15,
+                                      execute: item)
+    }
+}
+
+/// The theme's mesh background (build 21: soft pastel / deep variant of the theme for the system
+/// appearance; 纯白 / 纯黑 flat). Opaque, so it fully covers what is behind it. `animated` = this
+/// background is on the page in front (the welcome or the selected native tab); it then flows
+/// (「背景流动」, `FlowGate`: setting on, scene active, no Low Power Mode / Reduce Motion, no layer
+/// cross-fade) at 30 fps, and holds its last frame while paused. A solid colour with Reduce
+/// Transparency. Never placed over or inside the 课程 web view.
 struct AmbientBackground: View {
     var animated: Bool = false
     @ObservedObject private var theme = ThemeStore.shared
+    @ObservedObject private var flow = BackgroundFlow.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
@@ -100,16 +146,16 @@ struct AmbientBackground: View {
     /// still (same timeline, no jump), so no mesh re-render lands in the fade's frames.
     @Environment(\.welcomeLeaving) private var leaving
 
-    private var drifting: Bool { animated && !reduceMotion && scenePhase == .active }
-
     var body: some View {
         let spec = theme.spec
+        let flowing = flow.gate.allows(onScreen: animated, reduceMotion: reduceMotion, sceneActive: scenePhase == .active)
         Group {
             if reduceTransparency {
                 TimeTint.color(ThemeMath.blend(spec.veilColour, over: spec.base, max(spec.veil, 0.5)))
-            } else if drifting {
-                // Motion only: the colours come from the store (resolved once per change).
-                TimelineView(.animation(minimumInterval: 1.0 / 15, paused: leaving)) { context in
+            } else if animated && !reduceMotion && !spec.solid && flow.gate.enabled {
+                // Motion only: the colours come from the store (resolved once per change). Paused =
+                // the last frame stays (no jump back to the rest position).
+                TimelineView(.animation(minimumInterval: FlowMotion.frameInterval, paused: !flowing || leaving)) { context in
                     ThemeMesh(spec: spec, time: context.date.timeIntervalSinceReferenceDate)
                 }
             } else {
@@ -123,13 +169,13 @@ struct AmbientBackground: View {
 }
 
 /// A theme's 3 × 3 mesh (four blobs around the base) under its veil; flat for 纯白 / 纯黑. Also the
-/// thumbnails of the 「背景配色」 picker (time 0 = still).
+/// thumbnails of the 「背景配色」 picker (time 0 = still). Build 21: slow flow (`FlowMotion`).
 struct ThemeMesh: View {
     let spec: ThemeSpec
     var time: TimeInterval = 0
 
-    private func wave(_ speed: Double, _ phase: Double) -> Float {
-        Float(sin(time * speed + phase))
+    private func drift(_ index: Int) -> Float {
+        Float(FlowMotion.offset(index, time: time))
     }
 
     var body: some View {
@@ -137,12 +183,12 @@ struct ThemeMesh: View {
             TimeTint.color(ThemeMath.blend(spec.veilColour, over: spec.base, spec.veil))
         } else {
             let b = spec.blobs.map(TimeTint.color)
-            let topX: Float = 0.5 + 0.12 * wave(0.11, 0)
-            let leftY: Float = 0.5 + 0.1 * wave(0.09, 1)
-            let midX: Float = 0.5 + 0.15 * wave(0.07, 2)
-            let midY: Float = 0.5 + 0.12 * wave(0.08, 3)
-            let rightY: Float = 0.5 + 0.1 * wave(0.1, 4)
-            let bottomX: Float = 0.5 + 0.12 * wave(0.12, 5)
+            let topX: Float = 0.5 + drift(0)
+            let leftY: Float = 0.5 + drift(1)
+            let midX: Float = 0.5 + drift(2)
+            let midY: Float = 0.5 + drift(3)
+            let rightY: Float = 0.5 + drift(4)
+            let bottomX: Float = 0.5 + drift(5)
             let points: [SIMD2<Float>] = [
                 SIMD2<Float>(0, 0), SIMD2<Float>(topX, 0), SIMD2<Float>(1, 0),
                 SIMD2<Float>(0, leftY), SIMD2<Float>(midX, midY), SIMD2<Float>(1, rightY),
