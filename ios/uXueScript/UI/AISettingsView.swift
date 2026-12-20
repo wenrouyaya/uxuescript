@@ -64,36 +64,7 @@ struct AISettingsView: View {
 
     var body: some View {
         NavigationStack {
-            GlassPageStack {
-                providerSection
-                modelSection
-                connectionSection
-                globalSection
-            }
-            .workspacePage(.ai)
-            .navigationTitle("AI 设置")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
-                KeyboardDoneToolbar(visible: keyFocused || fieldFocus != nil) {
-                    keyFocused = false
-                    fieldFocus = nil
-                }
-            }
-            .onChange(of: fieldFocus) { old, new in
-                // Number pads have no return key: leaving 并发数 / 每批题数 saves them.
-                if (old == .concurrency || old == .batch) && new != .concurrency && new != .batch {
-                    saveGeneralIfChanged()
-                }
-            }
-            .onAppear(perform: reloadDrafts)
-            .onDisappear { _ = saveKeyDraft(explicit: false, showAlert: false) }
-            .onChange(of: app.activeProviderID) { _, _ in reloadDrafts() }
-            .onChange(of: keyFocused) { _, focused in
-                if !focused { saveKeyDraft(explicit: false, showAlert: true) }
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase != .active { saveKeyDraft(explicit: false, showAlert: false) }
-            }
+            page
             .alert(message?.title ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("确定", role: .cancel) {}
             } message: {
@@ -134,6 +105,41 @@ struct AISettingsView: View {
                 Button("取消", role: .cancel) {}
                 Button("保存") { renameModel() }
             }
+        }
+    }
+
+    /// Build 18: the page and its lifecycle hooks, split out of `body` (the added delete
+    /// confirmation made the single expression too slow to type-check).
+    private var page: some View {
+        GlassPageStack {
+            providerSection
+            modelSection
+            connectionSection
+            globalSection
+        }
+        .workspacePage(.ai)
+        .navigationTitle("AI 设置")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
+            KeyboardDoneToolbar(visible: keyFocused || fieldFocus != nil) {
+                keyFocused = false
+                fieldFocus = nil
+            }
+        }
+        .onChange(of: fieldFocus) { old, new in
+            // Number pads have no return key: leaving 并发数 / 每批题数 saves them.
+            if (old == .concurrency || old == .batch) && new != .concurrency && new != .batch {
+                saveGeneralIfChanged()
+            }
+        }
+        .onAppear(perform: reloadDrafts)
+        .onDisappear { _ = saveKeyDraft(explicit: false, showAlert: false) }
+        .onChange(of: app.activeProviderID) { _, _ in reloadDrafts() }
+        .onChange(of: keyFocused) { _, focused in
+            if !focused { saveKeyDraft(explicit: false, showAlert: true) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { saveKeyDraft(explicit: false, showAlert: false) }
         }
     }
 
