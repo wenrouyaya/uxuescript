@@ -129,8 +129,6 @@ struct SettingsView: View {
                 }
             }
         }
-        // Build 19: the theme's text appearance for this tab (navigation bar too).
-        .themeScheme()
     }
 
     private var courseSection: some View {
@@ -151,9 +149,18 @@ struct SettingsView: View {
             expandRow(.wait, title: "等待时间", symbol: "timer", color: .orange,
                       value: CourseOptionStops.waitLabel(atIndex: waitIndex))
             if openWheel == .wait {
-                RuledWheel("等待时间", count: CourseOptionStops.waitMaxIndex + 1, selection: $waitIndex) { index in
-                    CourseOptionStops.waitLabel(atIndex: index)
+                // Build 20: the native wheel picker again (system haptics, selection band, rows) —
+                // replaces build 19's custom ruled ScrollView wheel (user preference: native controls).
+                Picker("等待时间", selection: $waitIndex) {
+                    ForEach(0...CourseOptionStops.waitMaxIndex, id: \.self) { index in
+                        Text(CourseOptionStops.waitLabel(atIndex: index)).tag(index)
+                    }
                 }
+                .pickerStyle(.wheel)
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
+                .frame(height: 180)
+                .clipped()
                 .transition(.opacity)
             }
             Toggle(isOn: Binding(get: { app.config.options.muteWebview }, set: { value in

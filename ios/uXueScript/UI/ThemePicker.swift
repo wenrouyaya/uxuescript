@@ -48,6 +48,7 @@ struct ThemePickerPanel: View {
 /// after the last change and when the editor goes away.
 private struct CustomThemeEditor: View {
     @EnvironmentObject private var app: AppModel
+    @Environment(\.systemDark) private var systemDark
     @State private var draft = CustomTheme()
     @State private var loaded = false
     @State private var saveToken = 0
@@ -84,12 +85,8 @@ private struct CustomThemeEditor: View {
                 .accessibilityLabel("增加一个颜色")
             }
             .font(.title3)
-            Picker("文字颜色", selection: $draft.text) {
-                ForEach(ThemeText.allCases) { text in
-                    Text(text.title).tag(text)
-                }
-            }
-            .pickerStyle(.segmented)
+            // Build 20: no 「文字颜色」 control — page text follows the system light / dark appearance
+            // (the saved `text` value is kept for compatibility and no longer changes anything).
             HStack {
                 Text("强调色")
                 Spacer(minLength: 8)
@@ -100,7 +97,7 @@ private struct CustomThemeEditor: View {
                 ColorPicker("强调色", selection: accentBinding, supportsOpacity: false)
                     .labelsHidden()
             }
-            Text("文字颜色选「自动」会按背景深浅自动选择，并自动加一层薄纱让文字看得清；强调色太浅或太深时会自动微调。")
+            Text("文字颜色跟随系统的浅色 / 深色模式，会自动加一层薄纱让文字看得清；强调色太浅或太深时会自动微调。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -118,7 +115,8 @@ private struct CustomThemeEditor: View {
 
     /// Live preview: the draft's mesh with sample text and an accent button.
     private var preview: some View {
-        let spec = draft.spec
+        // Build 20: as the pages show it — text follows the system light / dark appearance.
+        let spec = draft.spec.forSystem(dark: systemDark)
         let text = TimeTint.color(spec.textColour)
         return ZStack {
             ThemeMesh(spec: spec)

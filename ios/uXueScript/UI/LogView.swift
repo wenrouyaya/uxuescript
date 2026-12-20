@@ -73,8 +73,6 @@ struct LogView: View {
                 Text("所有日志都会被删除，无法恢复；需要的话先用分享导出。")
             }
         }
-        // Build 19: the theme's text appearance for this tab (navigation bar too).
-        .themeScheme()
     }
 
     /// Shares what the current filter shows (e.g. only the keep-alive lines after a test).

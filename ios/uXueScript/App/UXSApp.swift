@@ -47,6 +47,8 @@ struct UXSApp: App {
                 LayerModel.shared.didEnterBackground()
             case .active:
                 app.appDidBecomeActive()
+                // Build 20: 随时间 / 每日轮换 may have moved on while the app was away.
+                ThemeStore.shared.refresh()
                 app.refreshRunningState()
                 // A run that became 运行中 while backgrounded gets its Live Activity now.
                 RunActivityController.shared.applicationDidBecomeActive()
@@ -69,8 +71,8 @@ struct RootView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var layer = LayerModel.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Build 19: the system colour scheme, handed down as `systemDark` (themes force their own
-    /// scheme on their own pages only; this view and the TabView keep the system's).
+    /// Build 19: the system colour scheme, handed down as `systemDark`. Build 20: nothing in the app
+    /// sets a colour scheme any more, so this is always the system's; it feeds `ThemeStore`.
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -111,6 +113,9 @@ struct RootView: View {
         }
         .environment(\.systemDark, scheme == .dark)
         .onAppear {
+            // Build 20: the theme is resolved here, once per change, from the SYSTEM scheme (this
+            // view is above every themed subtree and nothing sets a colour scheme anywhere).
+            ThemeStore.shared.update(welcome: app.config.welcome, systemDark: scheme == .dark)
             LayerModel.shared.launch(running: app.anyRunning)
             // Build 14: the web stage enters the window one run-loop turn later, outside this
             // SwiftUI update (inserting into the window re-enters SwiftUI's update; see AppModel).
@@ -130,6 +135,12 @@ struct RootView: View {
             app.webTabMaybeShown(layer: layer.layer)
         }
         .onChange(of: app.config.tabs.active) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
+        .onChange(of: app.config.welcome) { _, welcome in
+            ThemeStore.shared.update(welcome: welcome, systemDark: scheme == .dark)
+        }
+        .onChange(of: scheme) { _, value in
+            ThemeStore.shared.update(welcome: app.config.welcome, systemDark: value == .dark)
+        }
     }
 }
 

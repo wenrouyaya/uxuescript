@@ -567,21 +567,6 @@ do {
 
     let rows = CourseOptionStops.waitMaxIndex + 1
     expect(rows == 21, "wheel 21 rows")
-    expect(RuledWheelMath.rowHeight >= 36 && RuledWheelMath.rowHeight <= 40, "row height 36–40")
-    expect(RuledWheelMath.visibleRows == 5 && RuledWheelMath.height == RuledWheelMath.rowHeight * 5, "five rows visible")
-    expect(RuledWheelMath.margin == RuledWheelMath.rowHeight * 2, "first / last row reach the centre")
-    expect(RuledWheelMath.distance(midY: RuledWheelMath.height / 2) == 0, "centre row distance 0")
-    expect(RuledWheelMath.distance(midY: RuledWheelMath.height / 2 - RuledWheelMath.rowHeight) == -1, "row above = -1")
-    expect(RuledWheelMath.scale(distance: 0) == 1 && RuledWheelMath.opacity(distance: 0) == 1, "selected row full size")
-    expect(RuledWheelMath.scale(distance: 2) < RuledWheelMath.scale(distance: 1) && RuledWheelMath.scale(distance: -2) == RuledWheelMath.scale(distance: 2), "scale toward edges")
-    expect(RuledWheelMath.opacity(distance: 2) < RuledWheelMath.opacity(distance: 1) && RuledWheelMath.opacity(distance: 99) >= 0.25, "fade toward edges, bounded")
-    for index in 0..<rows {
-        let mid = Double(index) * RuledWheelMath.rowHeight + RuledWheelMath.rowHeight / 2
-        expect(RuledWheelMath.centeredIndex(centerY: mid, count: rows) == index, "centre → row \(index)")
-        expect(RuledWheelMath.centeredIndex(centerY: mid + RuledWheelMath.rowHeight * 0.4, count: rows) == index, "near centre → row \(index)")
-    }
-    expect(RuledWheelMath.centeredIndex(centerY: -500, count: rows) == 0 && RuledWheelMath.centeredIndex(centerY: 99_999, count: rows) == 20, "overscroll clamps")
-    expect(RuledWheelMath.clamp(-3, count: rows) == 0 && RuledWheelMath.clamp(25, count: rows) == 20 && RuledWheelMath.clamp(0, count: 0) == 0, "index clamp")
     expect(CourseOptionStops.waitIndex(25) == 20 && CourseOptionStops.waitIndex(nil) == 0 && CourseOptionStops.waitIndex(1) == 2, "wait clamp / default")
     let labels = (0..<rows).map { CourseOptionStops.waitLabel(atIndex: $0) }
     expect(Set(labels).count == rows && labels.first == "不等待" && labels.last == "10 秒", "wheel labels")
@@ -686,6 +671,74 @@ do {
             expect(ThemeMath.contrast(spec.accent, spec.card) >= 3, "custom accent on card")
         }
     }
+}
+
+do {
+    // Build 20: the 进去看看 freeze (b19). The theme is resolved once per change by ThemeResolver
+    // (key → spec), text follows the SYSTEM appearance, every loop is bounded and the result is
+    // stable (equal keys → equal specs, so ThemeStore never republishes the same theme).
+    let start = Date()
+    var resolutions = 0
+    for preset in BackgroundPreset.allCases {
+        for hour in [0, 3, 5, 7, 11, 14, 17, 21, 23] {
+            for systemDark in [false, true] {
+                let when = date(2026, 12, 20, hour, 30)
+                let key = ThemeResolver.key(preset: preset, custom: CustomTheme(), systemDark: systemDark, date: when, calendar: calendar)
+                let spec = ThemeResolver.spec(for: key)
+                resolutions += 1
+                let name = "\(preset.title) \(hour)h \(systemDark ? "dark" : "light")"
+                expect(spec == ThemeResolver.spec(for: key), "\(name): same key → same spec")
+                expect(key == ThemeResolver.key(preset: preset, custom: CustomTheme(), systemDark: systemDark,
+                                                date: when.addingTimeInterval(25 * 60), calendar: calendar), "\(name): key stable within the hour")
+                expect(spec.lightText == systemDark, "\(name): text follows the system appearance")
+                let text = spec.veiledColours.map { ThemeMath.contrast(spec.textColour, $0) }.min() ?? 0
+                expect(text >= 3, "\(name): system text on mesh \(text)")
+                expect(ThemeMath.contrast(spec.textColour, spec.card) >= 4.5, "\(name): text on card")
+                expect(ThemeMath.contrast(spec.accent, spec.card) >= 3, "\(name): accent on card")
+                expect(spec.veil >= 0 && spec.veil <= 0.6, "\(name): veil bounded")
+            }
+        }
+    }
+    // A key ignores 自定义 colours unless 自定义 is shown (editing them never re-resolves other themes).
+    let otherCustom = CustomTheme(colours: [0x112233, 0x445566])
+    expect(ThemeResolver.key(preset: .aurora, custom: CustomTheme(), systemDark: false, date: start)
+           == ThemeResolver.key(preset: .aurora, custom: otherCustom, systemDark: false, date: start), "custom colours only matter for 自定义")
+    expect(ThemeResolver.key(preset: .custom, custom: CustomTheme(), systemDark: false, date: start)
+           != ThemeResolver.key(preset: .custom, custom: otherCustom, systemDark: false, date: start), "自定义 follows its colours")
+    // Next boundary: always in the future, at most one hour away, on a full hour.
+    for minute in [0, 1, 29, 59] {
+        let when = date(2026, 12, 20, 13, minute, 7)
+        let next = ThemeResolver.nextBoundary(after: when, calendar: calendar)
+        expect(next > when && next.timeIntervalSince(when) <= 3600, "next boundary after 13:\(minute)")
+        expect(calendar.component(.minute, from: next) == 0 && calendar.component(.hour, from: next) == 14, "boundary on the full hour")
+    }
+    // 1000 random 自定义 themes × 3 text modes × light / dark × 4 hours: bounded colour maths (the veil
+    // search is ≤ 61 steps, the accent search ≤ 101), readable results, stable specs, fast.
+    var seed: UInt32 = 0x9E3779B9
+    func next() -> UInt32 { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed & 0xFFFFFF }
+    for _ in 0..<1000 {
+        let colours = (0..<(2 + Int(next() % 3))).map { _ in next() }
+        let accent: UInt32? = next() % 2 == 0 ? nil : next()
+        for text in ThemeText.allCases {
+            let custom = CustomTheme(colours: colours, accent: accent, text: text)
+            for systemDark in [false, true] {
+                for hour in [3, 9, 15, 21] {
+                    let key = ThemeResolver.key(preset: .custom, custom: custom, systemDark: systemDark,
+                                                date: date(2026, 12, 20, hour, 0), calendar: calendar)
+                    let spec = ThemeResolver.spec(for: key)
+                    resolutions += 1
+                    let min = spec.veiledColours.map { ThemeMath.contrast(spec.textColour, $0) }.min() ?? 0
+                    if min < 3 || spec.veil > 0.6 || ThemeMath.contrast(spec.accent, spec.card) < 3 || spec.lightText != systemDark {
+                        expect(false, "custom \(colours.map { String($0, radix: 16) }) \(text) dark=\(systemDark): text \(min) veil \(spec.veil)")
+                    }
+                    if hour == 3 { expect(spec == ThemeResolver.spec(for: key), "custom spec stable") }
+                }
+            }
+        }
+    }
+    let elapsed = Date().timeIntervalSince(start)
+    expect(elapsed < 60, "\(resolutions) theme resolutions finished in \(elapsed) s (bounded loops)")
+    print("theme resolutions: \(resolutions) in \(String(format: "%.2f", elapsed)) s")
 }
 
 if failures == 0 {

@@ -151,13 +151,18 @@ struct ThemeSpec: Equatable {
     var veil: Double
     /// 纯白 / 纯黑: a flat colour, no mesh.
     var solid: Bool
+    /// Build 20: the accent as designed (before `readableAccent`), so `forSystem` can re-derive it.
+    var rawAccent: UInt32
 
     init(base: UInt32, blobs: [UInt32], accent: UInt32, lightText: Bool, solid: Bool = false, veil: Double? = nil) {
         self.base = base
         self.blobs = blobs
         self.lightText = lightText
         self.solid = solid
-        let v = veil ?? (solid ? 0 : ThemeMath.veil(for: [base] + blobs, lightText: lightText))
+        rawAccent = accent
+        // Build 20: solids get a veil too (0 for their natural text colour; needed when the system
+        // appearance asks for the other one, e.g. 纯白 in dark mode).
+        let v = veil ?? ThemeMath.veil(for: [base] + blobs, lightText: lightText)
         self.veil = v
         let card = solid ? (lightText ? 0x1C1C1E : 0xF2F2F7) : ThemeMath.card(base: base, veil: v, lightText: lightText)
         self.accent = ThemeMath.readableAccent(accent, card: card, lightText: lightText)
@@ -172,6 +177,15 @@ struct ThemeSpec: Equatable {
 
     /// The colours actually seen under the text (mesh colours under the veil).
     var veiledColours: [UInt32] { meshColours.map { ThemeMath.blend(veilColour, over: $0, veil) } }
+
+    /// Build 20: the theme as the app shows it — text follows the SYSTEM appearance (white in dark
+    /// mode, dark in light mode; nothing overrides the colour scheme any more), and the veil /
+    /// accent are re-derived for that text colour so every mesh colour stays readable (≥3:1).
+    /// A theme designed for the system's text colour is returned as designed (plus the dark-mode dim).
+    func forSystem(dark: Bool) -> ThemeSpec {
+        if lightText == dark { return adjusted(systemDark: dark) }
+        return ThemeSpec(base: base, blobs: blobs, accent: rawAccent, lightText: dark, solid: solid)
+    }
 
     /// System dark mode: white-text gradient themes are dimmed a little; everything else as is.
     func adjusted(systemDark: Bool) -> ThemeSpec {
@@ -356,4 +370,39 @@ enum BackgroundPreset: String, Codable, CaseIterable, Identifiable {
                               lightText: true, solid: true),
         ]
     }()
+}
+
+/// Build 20: everything the shown theme depends on. Two equal keys always give the same spec, so
+/// the theme is resolved ONCE per real change (preset, 自定义 colours, system dark mode, the hour of
+/// 随时间 / the day of 每日轮换) and never per frame or per view update (build 19's freeze: every
+/// themed page re-resolved it inside a TimelineView and forced its own colour scheme on the tab's
+/// navigation stack).
+struct ThemeKey: Equatable {
+    /// The theme actually shown (随时间 / 每日轮换 already resolved for the date).
+    var shown: BackgroundPreset
+    /// 自定义's settings; nil for every other theme (so editing them does not touch other themes).
+    var custom: CustomTheme?
+    var systemDark: Bool
+}
+
+enum ThemeResolver {
+    static func key(preset: BackgroundPreset, custom: CustomTheme, systemDark: Bool, date: Date,
+                    calendar: Calendar = .current) -> ThemeKey {
+        let shown = preset.resolved(on: date, calendar: calendar)
+        return ThemeKey(shown: shown, custom: shown == .custom ? custom : nil, systemDark: systemDark)
+    }
+
+    static func spec(for key: ThemeKey) -> ThemeSpec {
+        let base = key.shown == .custom
+            ? (key.custom ?? CustomTheme()).spec
+            : (key.shown.fixedSpec ?? BackgroundPreset.aurora.fixedSpec!)
+        return base.forSystem(dark: key.systemDark)
+    }
+
+    /// When 随时间 / 每日轮换 can next change: the next full hour (always in the future, ≤ 1 h).
+    static func nextBoundary(after date: Date, calendar: Calendar = .current) -> Date {
+        let start = calendar.dateInterval(of: .hour, for: date)?.start ?? date
+        let next = calendar.date(byAdding: .hour, value: 1, to: start) ?? date.addingTimeInterval(3600)
+        return next > date ? next : date.addingTimeInterval(3600)
+    }
 }

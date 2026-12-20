@@ -71,7 +71,14 @@ jobs:
           if grep -nE "evaluateJavaScript|webView|WebStage|scrollView|Gesture" ios/uXueScript/UI/CourseCoverView.swift | grep -vE "^[0-9]+: *//"; then exit 1; fi
           grep -q "CourseTabContainer()" ios/uXueScript/App/UXSApp.swift
           if grep -rln "DragGesture" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "ios/uXueScript/UI/GlassPage.swift"; then exit 1; fi
-          if grep -nE "Gesture|GlassSegmentedControl|pickerStyle\(\.wheel\)" ios/uXueScript/UI/GlassControls.swift ios/uXueScript/UI/SettingsView.swift | grep -vE "^[^:]+:[0-9]+: *//"; then exit 1; fi
+          # Build 20: 等待时间 is the native Picker(.wheel) again (custom ruled wheel removed).
+          if grep -nE "Gesture|GlassSegmentedControl|RuledWheel" ios/uXueScript/UI/GlassControls.swift ios/uXueScript/UI/SettingsView.swift | grep -vE "^[^:]+:[0-9]+: *//"; then exit 1; fi
+          # Build 20 (b19 freeze on 进去看看): nothing in the app overrides the colour scheme — no forced
+          # colorScheme environment, toolbarColorScheme or preferredColorScheme anywhere; the theme only
+          # reads the system scheme at RootView and is resolved by ThemeStore, not inside a TimelineView.
+          if grep -rnE "environment\(\\\.colorScheme|toolbarColorScheme|preferredColorScheme|themeScheme\(" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "^[^:]+:[0-9]+: *///?"; then
+            echo "colour-scheme overrides are not allowed (build 19 freeze)"; exit 1; fi
+          if grep -nE "TimelineView" ios/uXueScript/Welcome/Ambient.swift | grep -v "animation(minimumInterval" | grep -vE "^[0-9]+: *///?"; then exit 1; fi
           echo "guards ok"
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)

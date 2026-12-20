@@ -31,10 +31,58 @@ extension EnvironmentValues {
     }
 }
 
-extension AppModel {
-    /// The 「背景配色」 theme shown at `date`.
-    func theme(at date: Date, systemDark: Bool) -> ThemeSpec {
-        config.welcome.background.spec(on: date, systemDark: systemDark, custom: config.welcome.customTheme)
+/// Build 20: the ONE place the shown 「背景配色」 theme is resolved. Inputs are pushed in from
+/// outside any view update (RootView `.onAppear` / `.onChange`, scene activation, a timer at the next
+/// full hour for 随时间 / 每日轮换); `spec` is republished only when its `ThemeKey` really changes.
+/// Views only read it — no view resolves a theme in its body, inside a TimelineView or per frame
+/// (build 19 did, on every themed page, which together with the forced colour scheme on the tab
+/// navigation stacks froze the app on 「进去看看」).
+@MainActor
+final class ThemeStore: ObservableObject {
+    static let shared = ThemeStore()
+
+    @Published private(set) var spec: ThemeSpec
+    private(set) var key: ThemeKey
+    private var preset: BackgroundPreset = .timeOfDay
+    private var custom = CustomTheme()
+    private var systemDark = false
+    private var timer: Timer?
+
+    private init() {
+        let key = ThemeResolver.key(preset: .timeOfDay, custom: CustomTheme(), systemDark: false, date: Date())
+        self.key = key
+        spec = ThemeResolver.spec(for: key)
+    }
+
+    /// New settings or system appearance (called from RootView's onAppear / onChange, never from a body).
+    func update(welcome: WelcomeConfig, systemDark: Bool) {
+        preset = welcome.background
+        custom = welcome.customTheme
+        self.systemDark = systemDark
+        refresh()
+    }
+
+    /// Re-resolves for the current time; publishes only on a real change.
+    func refresh(now: Date = Date()) {
+        let next = ThemeResolver.key(preset: preset, custom: custom, systemDark: systemDark, date: now)
+        if next != key {
+            key = next
+            spec = ThemeResolver.spec(for: next)
+        }
+        schedule(after: now)
+    }
+
+    /// 随时间 / 每日轮换 change with the clock: one timer at the next full hour (+1 s), nothing else.
+    private func schedule(after now: Date) {
+        timer?.invalidate()
+        timer = nil
+        guard preset == .timeOfDay || preset == .daily else { return }
+        let fire = ThemeResolver.nextBoundary(after: now).addingTimeInterval(1)
+        let timer = Timer(fire: fire, interval: 0, repeats: false) { _ in
+            MainActor.assumeIsolated { ThemeStore.shared.refresh() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 }
 
@@ -44,34 +92,28 @@ extension AppModel {
 /// a solid system background with Reduce Transparency.
 struct AmbientBackground: View {
     var animated: Bool = false
-    @Environment(\.systemDark) private var systemDark
+    @ObservedObject private var theme = ThemeStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
     /// Build 17: the welcome layer is cross-fading (`WelcomeLayerTransition`) — the drift holds
     /// still (same timeline, no jump), so no mesh re-render lands in the fade's frames.
     @Environment(\.welcomeLeaving) private var leaving
-    @EnvironmentObject private var app: AppModel
 
     private var drifting: Bool { animated && !reduceMotion && scenePhase == .active }
 
     var body: some View {
+        let spec = theme.spec
         Group {
             if reduceTransparency {
-                TimelineView(.everyMinute) { context in
-                    let spec = app.theme(at: context.date, systemDark: systemDark)
-                    TimeTint.color(ThemeMath.blend(spec.veilColour, over: spec.base, max(spec.veil, 0.5)))
-                }
+                TimeTint.color(ThemeMath.blend(spec.veilColour, over: spec.base, max(spec.veil, 0.5)))
             } else if drifting {
+                // Motion only: the colours come from the store (resolved once per change).
                 TimelineView(.animation(minimumInterval: 1.0 / 15, paused: leaving)) { context in
-                    ThemeMesh(spec: app.theme(at: context.date, systemDark: systemDark),
-                              time: context.date.timeIntervalSinceReferenceDate)
+                    ThemeMesh(spec: spec, time: context.date.timeIntervalSinceReferenceDate)
                 }
             } else {
-                // Static: re-rendered once a minute at most (随时间 / 每日轮换 change with the clock).
-                TimelineView(.everyMinute) { context in
-                    ThemeMesh(spec: app.theme(at: context.date, systemDark: systemDark), time: 0)
-                }
+                ThemeMesh(spec: spec, time: 0)
             }
         }
         .ignoresSafeArea()
@@ -92,7 +134,7 @@ struct ThemeMesh: View {
 
     var body: some View {
         if spec.solid {
-            TimeTint.color(spec.base)
+            TimeTint.color(ThemeMath.blend(spec.veilColour, over: spec.base, spec.veil))
         } else {
             let b = spec.blobs.map(TimeTint.color)
             let topX: Float = 0.5 + 0.12 * wave(0.11, 0)
@@ -365,40 +407,27 @@ struct WelcomeButton: View {
 }
 
 /// Build 18: the 「背景配色」 accent as the view's tint (buttons, toggles, pills, progress bars,
-/// `.tint` shape styles). Build 19: also the theme's text appearance — white text on dark themes
-/// (dark colour scheme), dark text on light ones — for this subtree only, plus the navigation bar.
-/// Applied per native page (welcome, 课程 cover, 进度, AI 设置, 设置, 日志, sheets) — NEVER above the
-/// 课程 web view (no tint / colour scheme on the TabView or RootView), so the web page, its hosting
-/// and the tab bar keep the system look.
+/// `.tint` shape styles). Build 20: plus the theme's text colour as the default foreground style
+/// (`.secondary` / `.tertiary` derive from it). It NEVER sets the colour scheme or the navigation
+/// bar's scheme: build 19 forced `.environment(\.colorScheme)` + `.toolbarColorScheme` (inside a
+/// per-minute TimelineView) on the tab navigation stacks, and the navigation controller and the page
+/// kept re-laying each other out → the main thread looped forever in SwiftUI's render on 「进去看看」
+/// (watchdog 0x8BADF00D). The theme comes from `ThemeStore` (resolved once per change).
+/// The system light / dark appearance drives everything else (glass, bars, system colours) —
+/// user preference 2026-12-20: native appearance, no colour-scheme overrides anywhere.
+/// Applied per native page (welcome layer, 课程 cover, 进度, AI 设置, 设置, 日志, sheets, 关于) —
+/// never above the 课程 web view (no tint / style on the TabView or RootView).
 struct PaletteTint: ViewModifier {
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.systemDark) private var systemDark
+    @ObservedObject private var theme = ThemeStore.shared
 
     func body(content: Content) -> some View {
-        TimelineView(.everyMinute) { context in
-            let spec = app.theme(at: context.date, systemDark: systemDark)
-            content
-                .tint(TimeTint.color(spec.accent))
-                .environment(\.colorScheme, spec.lightText ? .dark : .light)
-                .toolbarColorScheme(spec.lightText ? .dark : .light, for: .navigationBar)
-        }
-    }
-}
-
-/// Build 19: only the theme's text appearance (colour scheme), for a tab's NavigationStack so its
-/// navigation bar (large title, toolbar buttons) reads on the theme. Tabs other than 课程 only.
-struct ThemeScheme: ViewModifier {
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.systemDark) private var systemDark
-
-    func body(content: Content) -> some View {
-        TimelineView(.everyMinute) { context in
-            content.environment(\.colorScheme, app.theme(at: context.date, systemDark: systemDark).lightText ? .dark : .light)
-        }
+        let spec = theme.spec
+        content
+            .tint(TimeTint.color(spec.accent))
+            .foregroundStyle(TimeTint.color(spec.textColour))
     }
 }
 
 extension View {
-    func themeScheme() -> some View { modifier(ThemeScheme()) }
     func paletteTint() -> some View { modifier(PaletteTint()) }
 }

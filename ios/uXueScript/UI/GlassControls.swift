@@ -4,7 +4,8 @@ import SwiftUI
 /// Liquid Glass thumb that lifts on press, tick marks drawn by the system for a stepped slider)
 /// over the four stops 不调整 / 1.0× / 1.5× / 2.0× (index 0…3, step 1, snaps). Nothing drawn over
 /// it and no gesture modifiers on it; the four labels sit under the track. Tint comes from the
-/// page's palette (`.paletteTint()` on the page). Selection haptic on every stop change.
+/// page's palette (`.paletteTint()` on the page). Build 20: no haptic of our own — the stepped system
+/// slider gives its own feedback (native components only, user preference 2026-12-20).
 struct SpeedStopSlider: View {
     @Binding var selection: Int
 
@@ -19,7 +20,6 @@ struct SpeedStopSlider: View {
             stopLabels
                 .accessibilityHidden(true)
         }
-        .sensoryFeedback(.selection, trigger: selection)
     }
 
     /// 不调整 at the leading end, 2.0× at the trailing end, the middle stops under their ticks.
@@ -57,130 +57,6 @@ struct SpeedStopSlider: View {
     }
 }
 
-/// Build 19: the 等待时间 wheel (设置 → 课程), opened under its row. A plain SwiftUI vertical
-/// ScrollView (view-aligned paging, scroll position by id): fixed-height rows, five visible, a
-/// centred selection band, hairlines between every two rows, rows shrink and fade toward the
-/// edges. A tap on a row scrolls it to the centre. Selection haptic on every value change.
-/// No UIKit, no gesture modifiers.
-struct RuledWheel: View {
-    let title: String
-    let count: Int
-    let label: (Int) -> String
-    @Binding var selection: Int
-
-    @State private var position: Int?
-    /// The last value this wheel wrote from its own scrolling (not echoed back as a programmatic
-    /// scroll, so a live update never fights the finger).
-    @State private var scrolled: Int?
-    /// Live updates start once the wheel has reached its initial row (the first layout can report
-    /// offset 0 before the initial scroll position is applied — that must not become 不等待).
-    @State private var settled = false
-    @Environment(\.displayScale) private var displayScale
-
-    init(_ title: String, count: Int, selection: Binding<Int>, label: @escaping (Int) -> String) {
-        self.title = title
-        self.count = count
-        self.label = label
-        _selection = selection
-        _position = State(initialValue: RuledWheelMath.clamp(selection.wrappedValue, count: count))
-    }
-
-    var body: some View {
-        let rowHeight = CGFloat(RuledWheelMath.rowHeight)
-        ScrollView(.vertical) {
-            LazyVStack(spacing: 0) {
-                ForEach(0..<count, id: \.self) { index in
-                    row(index, rowHeight: rowHeight)
-                }
-            }
-            .scrollTargetLayout()
-        }
-        .contentMargins(.vertical, CGFloat(RuledWheelMath.margin), for: .scrollContent)
-        .scrollTargetBehavior(.viewAligned)
-        .scrollPosition(id: $position, anchor: .center)
-        .scrollIndicators(.hidden)
-        // Live value while the finger / deceleration moves the wheel: every 0.5 s row that crosses
-        // the centre band updates the value (and plays the selection haptic), not only on stop.
-        .onScrollGeometryChange(for: Int.self) { geometry in
-            RuledWheelMath.centeredIndex(centerY: Double(geometry.visibleRect.midY), count: count)
-        } action: { _, new in
-            guard settled else {
-                if new == RuledWheelMath.clamp(selection, count: count) { settled = true }
-                return
-            }
-            if new != selection {
-                scrolled = new
-                selection = new
-            }
-        }
-        .frame(height: CGFloat(RuledWheelMath.height))
-        .frame(maxWidth: .infinity)
-        .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.primary.opacity(0.07))
-                .frame(height: rowHeight)
-        }
-        .clipped()
-        .onChange(of: position) { _, new in
-            guard let new else { return }
-            let index = RuledWheelMath.clamp(new, count: count)
-            settled = true
-            if index != selection {
-                scrolled = index
-                selection = index
-            }
-        }
-        .onChange(of: selection) { _, new in
-            // Only a change from outside (VoiceOver, a reload) scrolls the wheel.
-            if new == scrolled { return }
-            if position != new { withAnimation(.snappy) { position = new } }
-        }
-        .sensoryFeedback(.selection, trigger: selection)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(label(selection))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: scrolled = nil; selection = RuledWheelMath.clamp(selection + 1, count: count)
-            case .decrement: scrolled = nil; selection = RuledWheelMath.clamp(selection - 1, count: count)
-            @unknown default: break
-            }
-        }
-    }
-
-    private func row(_ index: Int, rowHeight: CGFloat) -> some View {
-        let current = index == selection
-        return Button {
-            scrolled = nil
-            withAnimation(.snappy) { position = index }
-        } label: {
-            Text(label(index))
-                .font(.title3.weight(current ? .semibold : .regular))
-                .monospacedDigit()
-                .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                .frame(maxWidth: .infinity)
-                .frame(height: rowHeight)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .visualEffect { content, proxy in
-            let distance = RuledWheelMath.distance(midY: Double(proxy.frame(in: .scrollView(axis: .vertical)).midY))
-            return content
-                .scaleEffect(RuledWheelMath.scale(distance: distance))
-                .opacity(RuledWheelMath.opacity(distance: distance))
-        }
-        .overlay(alignment: .bottom) {
-            if index < count - 1 {
-                Rectangle()
-                    .fill(.separator)
-                    .frame(height: 1 / max(displayScale, 1))
-                    .padding(.horizontal, 28)
-            }
-        }
-        .id(index)
-    }
-}
-
 /// Build 19: one 「背景配色」 choice in the expanded row: a rounded mini preview of the theme's real
 /// mesh (still) with a line of sample text in the theme's text colour, the name under it, a ring
 /// and a checkmark when selected. 随时间 / 每日轮换 show the theme they resolve to now, with a
@@ -192,7 +68,9 @@ struct ThemeThumb: View {
     @Environment(\.systemDark) private var systemDark
 
     var body: some View {
-        let spec = preset.spec(on: Date(), systemDark: systemDark, custom: app.config.welcome.customTheme)
+        // Build 20: previewed as the app will show it (text follows the system appearance).
+        let spec = ThemeResolver.spec(for: ThemeResolver.key(preset: preset, custom: app.config.welcome.customTheme,
+                                                             systemDark: systemDark, date: Date()))
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         VStack(spacing: 6) {
             ZStack {
@@ -252,17 +130,15 @@ struct ThemeThumb: View {
 /// Build 19: the small swatch on the collapsed 「背景配色」 row (the current theme's mesh).
 struct ThemeDot: View {
     var size: CGFloat = 22
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.systemDark) private var systemDark
+    @ObservedObject private var theme = ThemeStore.shared
 
     var body: some View {
-        TimelineView(.everyMinute) { context in
-            ThemeMesh(spec: app.theme(at: context.date, systemDark: systemDark))
-                .frame(width: size, height: size)
-                .clipShape(Circle())
-                .overlay { Circle().stroke(Color.primary.opacity(0.14), lineWidth: 1) }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        // Build 20: the resolved theme from ThemeStore (no per-minute TimelineView here).
+        ThemeMesh(spec: theme.spec)
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .overlay { Circle().stroke(Color.primary.opacity(0.14), lineWidth: 1) }
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
