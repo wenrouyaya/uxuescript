@@ -1,0 +1,84 @@
+name: Diag hang (simulator)
+
+on:
+  push:
+    branches: [ios-diag-b20]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sim:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare
+        run: |
+          brew install xcodegen
+          ios/tools/prepare.sh > /dev/null
+          cd ios && xcodegen generate
+      - name: Build for simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project uXueScript.xcodeproj -scheme uXueScript -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DD CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=x86_64 -quiet build
+          ls build/DD/Build/Products/Debug-iphonesimulator/
+      - name: Run scenarios
+        timeout-minutes: 25
+        working-directory: ios
+        run: |
+          set -x
+          APP=build/DD/Build/Products/Debug-iphonesimulator/uXueScript.app
+          xcrun simctl list runtimes
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          for rt in sorted(d, reverse=True):
+            if 'iOS' in rt:
+              for dev in d[rt]:
+                if dev['name'].startswith('iPhone'): print(dev['udid']); sys.exit()")
+          echo "UDID=$UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p out
+          to() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          run() {
+            name=$1; appearance=$2; theme=$3; shift 3
+            to 20 xcrun simctl terminate "$UDID" top.wenrouyaya.uxs || true
+            to 20 xcrun simctl ui "$UDID" appearance "$appearance" || true
+            sleep 2
+            for v in UXS_THEME UXS_NO_TOOLBAR UXS_NO_TABSCHEME UXS_NO_PAGESCHEME UXS_NO_TIMELINE UXS_NO_SYSTEMDARK; do unset SIMCTL_CHILD_$v; done
+            if [ -n "$theme" ]; then export SIMCTL_CHILD_UXS_THEME=$theme; fi
+            for f in "$@"; do export SIMCTL_CHILD_$f=1; done
+            export SIMCTL_CHILD_UXS_AUTO_ENTER=1
+            to 30 xcrun simctl launch --stdout="$PWD/out/$name.console" --stderr="$PWD/out/$name.console" "$UDID" top.wenrouyaya.uxs || true
+            sleep 24
+            PID=$(pgrep -f "uXueScript.app/uXueScript" | head -1)
+            echo "== $name flags=$* pid=$PID"
+            ps -o pid,%cpu,rss -p "$PID" || true
+            to 20 xcrun simctl io "$UDID" screenshot "out/$name.png" || true
+            to 20 sample "$PID" 2 -file "out/$name.sample.txt" >/dev/null 2>&1 || true
+            ps -o pid,%cpu -p "$PID" || true
+            echo "---- console $name"; grep -a "DIAG" "out/$name.console" || true
+            if [ -f "out/$name.sample.txt" ]; then echo "render samples:"; grep -c "ViewGraphRootValueUpdater.render" "out/$name.sample.txt"; grep -m3 "com.apple.main-thread" -A0 "out/$name.sample.txt"; fi
+          }
+          run b20-time-light light ""
+          run b20-time-dark dark ""
+          run b20-black-light light black
+          run b20-white-dark dark white
+          run b20-aurora-light light aurora
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag-out
+          path: ios/out
