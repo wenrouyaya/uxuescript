@@ -59,7 +59,7 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     static let all: [BuildRelease] = [
-        BuildRelease(build: 22, date: "2026-12-20", commit: "pending", notes: [
+        BuildRelease(build: 22, date: "2026-12-20", commit: "b353a51", notes: [
             "背景流动更明显：色块缓缓漂移、颜色慢慢变换（流光）",
             "浅色模式背景整体调暗，不再刺眼",
             "课程封面显示运行状态与当前进度",
