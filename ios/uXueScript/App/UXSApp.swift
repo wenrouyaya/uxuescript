@@ -49,6 +49,8 @@ struct UXSApp: App {
                 app.appDidBecomeActive()
                 // Build 20: 随时间 / 每日轮换 may have moved on while the app was away.
                 ThemeStore.shared.refresh()
+                // Build 22: no layer fade can still be running; never leave the flow held.
+                BackgroundFlow.shared.sceneBecameActive()
                 app.refreshRunningState()
                 // A run that became 运行中 while backgrounded gets its Live Activity now.
                 RunActivityController.shared.applicationDidBecomeActive()

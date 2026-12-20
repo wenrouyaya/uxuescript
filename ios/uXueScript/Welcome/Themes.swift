@@ -137,7 +137,11 @@ enum OKLCH {
 
 /// Build 21: every theme's automatic light and dark variant (user, 2026-12-20: 「做柔和一些」 — b20's
 /// saturated meshes under a veil looked neon / milky). The system appearance picks the variant:
-/// - light (dark text): pastel — blobs at OKLCH L 0.86–0.95, chroma ≤ 0.08; base L ≥ 0.965, chroma ≤ 0.025;
+/// - light (dark text), build 22 (user: light mode 「闪眼睛」): dimmed pastel — blobs at OKLCH
+///   L 0.78–0.86 (designed lightness mapped into the band, so themes keep their light/dark spots),
+///   chroma 0.05–0.07 (greys stay grey); base L 0.83–0.86, chroma ≤ 0.03. Nothing in the mesh is
+///   brighter than L 0.88 (`lightCap`) — no near-white centre — and the flow's colour breathing
+///   only mixes these colours, so it never goes brighter either;
 /// - dark (white text): deep — base L ≤ 0.17, chroma ≤ 0.035; blobs at L 0.36–0.54 (light colours mapped
 ///   down into that band), chroma ≤ 0.12, laid over the base at 60 % (dimmed spots, deep base);
 /// - every colour then nudged toward white / black until the text has ≥ 3.2:1 on it, so the veil
@@ -146,10 +150,14 @@ enum OKLCH {
 ///   on the glass card (≥ 3:1).
 /// 纯白 / 纯黑: flat; in the other appearance they show the system grouped background colour.
 enum ThemeVariant {
-    static let lightLightness = 0.86...0.95
-    static let lightChroma = 0.08
-    static let lightBaseLightness = 0.965
-    static let lightBaseChroma = 0.025
+    static let lightLightness = 0.78...0.86
+    static let lightChroma = 0.05...0.07
+    static let lightBaseLightness = 0.83...0.86
+    static let lightBaseChroma = 0.03
+    /// Build 22: no light-mode mesh colour is brighter than this (OKLCH L).
+    static let lightCap = 0.88
+    /// Designed lightness range mapped onto the light bands (darker / lighter designs keep their order).
+    static let lightSource = 0.6...0.98
     static let darkLightness = 0.36...0.54
     static let darkChroma = 0.12
     static let darkBaseLightness = 0.17
@@ -158,10 +166,17 @@ enum ThemeVariant {
     static let minContrast = 3.2
     static let veilCap = 0.25
 
+    /// `l` (designed lightness) mapped linearly from `lightSource` into `band`.
+    static func lightMap(_ l: Double, into band: ClosedRange<Double>) -> Double {
+        let t = min(max((l - lightSource.lowerBound) / (lightSource.upperBound - lightSource.lowerBound), 0), 1)
+        return band.lowerBound + t * (band.upperBound - band.lowerBound)
+    }
+
     static func lightBlob(_ colour: UInt32) -> UInt32 {
         let v = OKLCH.of(colour)
-        return OKLCH.hex(.init(l: min(max(v.l, lightLightness.lowerBound), lightLightness.upperBound),
-                               c: min(v.c, lightChroma), h: v.h))
+        // Greys stay grey; coloured blobs get a calm, even chroma.
+        let c = v.c < 0.02 ? v.c : min(max(v.c, lightChroma.lowerBound), lightChroma.upperBound)
+        return OKLCH.hex(.init(l: lightMap(v.l, into: lightLightness), c: c, h: v.h))
     }
 
     static func darkBlob(_ colour: UInt32) -> UInt32 {
@@ -173,7 +188,14 @@ enum ThemeVariant {
 
     static func lightBase(_ colour: UInt32) -> UInt32 {
         let v = OKLCH.of(colour)
-        return OKLCH.hex(.init(l: max(v.l, lightBaseLightness), c: min(v.c, lightBaseChroma), h: v.h))
+        return OKLCH.hex(.init(l: lightMap(v.l, into: lightBaseLightness), c: min(v.c, lightBaseChroma), h: v.h))
+    }
+
+    /// Build 22: never brighter than `lightCap` (lowers OKLCH L, keeps hue).
+    static func capped(_ colour: UInt32) -> UInt32 {
+        let v = OKLCH.of(colour)
+        guard v.l > lightCap - 0.004 else { return colour }
+        return OKLCH.hex(.init(l: lightCap - 0.01, c: v.c, h: v.h))
     }
 
     static func darkBase(_ colour: UInt32) -> UInt32 {
@@ -211,8 +233,8 @@ enum ThemeVariant {
             base = readable(darkBase(designed.base), dark: true)
             blobs = designed.blobs.map { readable(ThemeMath.blend(darkBlob($0), over: base, darkSpotOpacity), dark: true) }
         } else {
-            base = readable(lightBase(designed.base), dark: false)
-            blobs = designed.blobs.map { readable(lightBlob($0), dark: false) }
+            base = capped(readable(lightBase(designed.base), dark: false))
+            blobs = designed.blobs.map { capped(readable(lightBlob($0), dark: false)) }
         }
         let veil = ThemeMath.veil(for: [base] + blobs, lightText: dark, cap: veilCap)
         return ThemeSpec(base: base, blobs: blobs, accent: accent(designed.rawAccent, dark: dark),
@@ -569,30 +591,117 @@ enum ThemeResolver {
 /// (the welcome, or the selected native workspace tab — never 课程, whose web page is in front)
 /// flows, and only with the setting on, the scene active, Low Power Mode and Reduce Motion off and
 /// no welcome ↔ workspace cross-fade running.
+///
+/// Build 22: the cross-fade hold is token-based — each layer change starts a new hold and only the
+/// LATEST hold's end clears it (a quick 进去看看 → 回主页 can never leave it stuck, nor clear it
+/// early), and coming back to the foreground clears any hold left over.
 struct FlowGate: Equatable {
     var enabled = true
     var lowPower = false
-    var transitioning = false
+    private(set) var transitioning = false
+    private(set) var holdToken = 0
+
+    init(enabled: Bool = true, lowPower: Bool = false, transitioning: Bool = false) {
+        self.enabled = enabled
+        self.lowPower = lowPower
+        self.transitioning = transitioning
+    }
 
     func allows(onScreen: Bool, reduceMotion: Bool, sceneActive: Bool) -> Bool {
         enabled && onScreen && !reduceMotion && sceneActive && !lowPower && !transitioning
     }
+
+    /// A layer cross-fade starts; returns the token its end must present.
+    mutating func beginHold() -> Int {
+        holdToken &+= 1
+        transitioning = true
+        return holdToken
+    }
+
+    /// The cross-fade `token` is over (stale tokens are ignored).
+    mutating func endHold(_ token: Int) {
+        if token == holdToken { transitioning = false }
+    }
+
+    /// Back in the foreground (any fade has long finished): no hold.
+    mutating func clearHold() {
+        transitioning = false
+    }
 }
 
-/// Build 21: the drift itself — each moving mesh point follows its own slow sine (25–40 s period,
-/// at most 4.5 % of the screen), so the background flows almost subliminally and never repeats
-/// visibly. Static pages and thumbnails draw time 0.
+/// Build 22: the flow's own clock — advances only while the flow runs, so pausing holds the frame
+/// and resuming continues from that exact pose (no jump), however long the pause was. Starts at 0
+/// = the rest pose (the still background), so a background that starts flowing starts from what
+/// was already on screen.
+struct FlowClock: Equatable {
+    private(set) var banked: Double = 0
+    private(set) var runningSince: Double?
+
+    var running: Bool { runningSince != nil }
+
+    mutating func set(running: Bool, now: Double) {
+        guard now.isFinite else { return }
+        if running {
+            if runningSince == nil { runningSince = now }
+        } else if let since = runningSince {
+            banked += max(0, now - since)
+            runningSince = nil
+        }
+    }
+
+    /// Flow seconds at wall-clock `now`.
+    func time(now: Double) -> Double {
+        guard let since = runningSince, now.isFinite else { return banked }
+        return banked + max(0, now - since)
+    }
+}
+
+/// Build 22 (user: b21 「完全没有流动效果」 — 4.5 % over 26–40 s was invisible): the drift, like an
+/// iOS aurora wallpaper — each of the six moving mesh points sways 13–18 % of the screen on its own
+/// 14–22 s sine (no two periods equal, so the pattern never visibly repeats), and each blob's colour
+/// breathes toward its neighbour (±15 % mix, 15–23 s) — 「流光」. Time 0 = the rest pose / designed
+/// colours (static pages, thumbnails). At most ~0.27 % of the screen per 30 fps frame.
 enum FlowMotion {
-    static let periods: [Double] = [26, 33, 38, 29, 35, 40]
-    static let phases: [Double] = [0, 1.1, 2.3, 3.4, 4.6, 5.7]
-    static let amplitude = 0.045
+    /// Moving points: top x, left y, centre x, centre y, right y, bottom x.
+    static let periods: [Double] = [17, 21, 14, 19, 22, 16]
+    static let amplitudes: [Double] = [0.16, 0.14, 0.18, 0.15, 0.13, 0.17]
+    /// Colour breathing of the four blobs.
+    static let colourPeriods: [Double] = [18, 23, 15, 20]
+    static let colourMix = 0.15
     /// Drawing rate of the flowing mesh.
     static let frameInterval = 1.0 / 30
 
-    /// Offset (fraction of the screen) of moving point `index` at `time` seconds.
+    /// Offset (fraction of the screen) of moving point `index` at flow time `time` (0 = rest).
     static func offset(_ index: Int, time: Double) -> Double {
         let i = ((index % periods.count) + periods.count) % periods.count
         guard time.isFinite else { return 0 }
-        return amplitude * sin(2 * Double.pi * time / periods[i] + phases[i])
+        return amplitudes[i] * sin(2 * Double.pi * time / periods[i])
+    }
+
+    /// Mix of blob `index` at `time`: > 0 toward the next blob, < 0 toward the previous (|m| ≤ 15 %).
+    static func mix(_ index: Int, time: Double) -> Double {
+        let n = colourPeriods.count
+        let i = ((index % n) + n) % n
+        guard time.isFinite else { return 0 }
+        return colourMix * sin(2 * Double.pi * time / colourPeriods[i])
+    }
+
+    /// sRGB channels 0…1.
+    static func rgb(_ hex: UInt32) -> SIMD3<Double> {
+        SIMD3(Double((hex >> 16) & 0xFF), Double((hex >> 8) & 0xFF), Double(hex & 0xFF)) / 255
+    }
+
+    /// The blobs at `time`, as sRGB 0…1 (unrounded, so the breathing has no 8-bit steps). Each is
+    /// a convex mix of two theme colours in sRGB, so it is never brighter (luminance) than the
+    /// brighter of the two — the light-mode cap holds while it breathes.
+    static func blobs(_ blobs: [UInt32], time: Double) -> [SIMD3<Double>] {
+        let n = blobs.count
+        guard n > 1 else { return blobs.map(rgb) }
+        return (0..<n).map { i in
+            let m = mix(i, time: time)
+            let other = blobs[(i + (m >= 0 ? 1 : n - 1)) % n]
+            let a = abs(m)
+            return rgb(blobs[i]) * (1 - a) + rgb(other) * a
+        }
     }
 }

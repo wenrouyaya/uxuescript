@@ -113,20 +113,36 @@ final class BackgroundFlow: ObservableObject {
         if gate.lowPower != lowPower { gate.lowPower = lowPower }
     }
 
-    /// The layer changed: hold every drift still until the cross-fade is over.
+    /// The layer changed: hold every drift still until the cross-fade is over. Build 22: token-based
+    /// (`FlowGate.beginHold` / `endHold`) — only the latest change's timer ends the hold.
     func layerChanged() {
-        if !gate.transitioning { gate.transitioning = true }
-        settle?.cancel()
-        let item = DispatchWorkItem {
-            MainActor.assumeIsolated {
-                let flow = BackgroundFlow.shared
-                if flow.gate.transitioning { flow.gate.transitioning = false }
-            }
+        let token = gate.beginHold()
+        DispatchQueue.main.asyncAfter(deadline: .now() + FlowHoldTiming.hold) {
+            MainActor.assumeIsolated { BackgroundFlow.shared.endHold(token) }
         }
-        settle = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(LayerTiming.toWorkspace, LayerTiming.toWelcome) + 0.15,
-                                      execute: item)
     }
+
+    func endHold(_ token: Int) {
+        var next = gate
+        next.endHold(token)
+        if next != gate { gate = next }
+    }
+
+    /// Scene active again: no fade can still be running.
+    func sceneBecameActive() {
+        if gate.transitioning { gate.clearHold() }
+    }
+}
+
+/// How long a layer change holds the backgrounds still: the longer cross-fade + 0.15 s.
+enum FlowHoldTiming {
+    static let hold: TimeInterval = max(LayerTiming.toWorkspace, LayerTiming.toWelcome) + 0.15
+}
+
+/// Build 22: the background's own `FlowClock`, kept per background view (a reference in @State, so
+/// advancing it never re-renders anything; it is written only from onAppear / onChange, never body).
+final class FlowClockBox {
+    var clock = FlowClock()
 }
 
 /// The theme's mesh background (build 21: soft pastel / deep variant of the theme for the system
@@ -136,7 +152,12 @@ final class BackgroundFlow: ObservableObject {
 /// cross-fade) at 30 fps, and holds its last frame while paused. A solid colour with Reduce
 /// Transparency. Never placed over or inside the 课程 web view.
 struct AmbientBackground: View {
+    /// This background is on the page in front (the welcome or the selected native tab).
     var animated: Bool = false
+    /// Build 22: this background can flow at all (the welcome and the workspace pages). It keeps its
+    /// timeline while not in front — paused on its last pose — so going back to it never snaps it to
+    /// the rest pose and back (that jump would show under the welcome's cross-fade).
+    var flows: Bool = false
     @ObservedObject private var theme = ThemeStore.shared
     @ObservedObject private var flow = BackgroundFlow.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -145,31 +166,43 @@ struct AmbientBackground: View {
     /// Build 17: the welcome layer is cross-fading (`WelcomeLayerTransition`) — the drift holds
     /// still (same timeline, no jump), so no mesh re-render lands in the fade's frames.
     @Environment(\.welcomeLeaving) private var leaving
+    @State private var clock = FlowClockBox()
+
+    private var running: Bool {
+        flow.gate.allows(onScreen: animated, reduceMotion: reduceMotion, sceneActive: scenePhase == .active) && !leaving
+    }
 
     var body: some View {
         let spec = theme.spec
-        let flowing = flow.gate.allows(onScreen: animated, reduceMotion: reduceMotion, sceneActive: scenePhase == .active)
+        let running = self.running
         Group {
             if reduceTransparency {
                 TimeTint.color(ThemeMath.blend(spec.veilColour, over: spec.base, max(spec.veil, 0.5)))
-            } else if animated && !reduceMotion && !spec.solid && flow.gate.enabled {
+            } else if (flows || animated) && !reduceMotion && !spec.solid {
                 // Motion only: the colours come from the store (resolved once per change). Paused =
-                // the last frame stays (no jump back to the rest position).
-                TimelineView(.animation(minimumInterval: FlowMotion.frameInterval, paused: !flowing || leaving)) { context in
-                    ThemeMesh(spec: spec, time: context.date.timeIntervalSinceReferenceDate)
+                // the flow clock stops, so the last pose stays and resuming continues from it.
+                let box = clock
+                TimelineView(.animation(minimumInterval: FlowMotion.frameInterval, paused: !running)) { context in
+                    ThemeMesh(spec: spec, time: box.clock.time(now: context.date.timeIntervalSinceReferenceDate))
                 }
             } else {
-                ThemeMesh(spec: spec, time: 0)
+                ThemeMesh(spec: spec)
             }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onAppear { clock.clock.set(running: running, now: Date.timeIntervalSinceReferenceDate) }
+        .onChange(of: running) { _, value in
+            clock.clock.set(running: value, now: Date.timeIntervalSinceReferenceDate)
+        }
+        .onDisappear { clock.clock.set(running: false, now: Date.timeIntervalSinceReferenceDate) }
     }
 }
 
 /// A theme's 3 × 3 mesh (four blobs around the base) under its veil; flat for 纯白 / 纯黑. Also the
-/// thumbnails of the 「背景配色」 picker (time 0 = still). Build 21: slow flow (`FlowMotion`).
+/// thumbnails of the 「背景配色」 picker (time 0 = rest pose, designed colours). Build 22: visible
+/// flow — points sway 13–18 %, blob colours breathe ±15 % toward their neighbours (`FlowMotion`).
 struct ThemeMesh: View {
     let spec: ThemeSpec
     var time: TimeInterval = 0
@@ -182,7 +215,7 @@ struct ThemeMesh: View {
         if spec.solid {
             TimeTint.color(ThemeMath.blend(spec.veilColour, over: spec.base, spec.veil))
         } else {
-            let b = spec.blobs.map(TimeTint.color)
+            let b = FlowMotion.blobs(spec.blobs, time: time).map { Color(red: $0.x, green: $0.y, blue: $0.z) }
             let topX: Float = 0.5 + drift(0)
             let leftY: Float = 0.5 + drift(1)
             let midX: Float = 0.5 + drift(2)

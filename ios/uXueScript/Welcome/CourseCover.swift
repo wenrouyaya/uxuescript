@@ -48,6 +48,16 @@ enum CourseCoverRules {
         }
     }
 
+    /// Build 22 (user): the cover's 学习通首页 / 刷新网页 also hide the cover and go straight to the
+    /// web page, like 「进入课程」 — after their action (and after the 「AI 正在运行」 confirm; 取消
+    /// stays on the cover). 倍速 opens its sheet and keeps the cover; the toolbar's ‹ › are not on it.
+    static func hidesCover(_ action: CourseWebAction) -> Bool {
+        switch action {
+        case .enter, .home, .reload: return true
+        case .back, .forward, .speed: return false
+        }
+    }
+
     static func confirmButton(_ action: CourseWebAction) -> String {
         switch action {
         case .reload: return "仍要刷新"
@@ -109,6 +119,148 @@ struct CoverPosition: Equatable {
     var percent: Int { Int((fraction * 100).rounded(.down)) }
 
     var chapterLine: String { "章节 \(min(completed, total)) / \(total)" }
+}
+
+// MARK: Build 22 — run state on the cover
+
+/// How an account's run ended (mirrors `RunActivityController.Outcome`, the Live Activity's end).
+enum CoverRunOutcome: Equatable {
+    case completed
+    case failed(String)
+    case interrupted(String?)
+    case stopped
+}
+
+/// One account's latest run as the Live Activity controller saw it (start, end, outcome). Kept in
+/// memory only; nothing is read from or sent to the page for it.
+struct CoverRunRecord: Equatable {
+    var startedAt: Date
+    var endedAt: Date?
+    var outcome: CoverRunOutcome?
+}
+
+/// Published copy of `CoverRunRecord`s, written by `RunActivityController` when a run starts or ends
+/// (outside any view update), read by the cover.
+final class CoverRunBoard: ObservableObject {
+    static let shared = CoverRunBoard()
+
+    @Published private(set) var records: [UUID: CoverRunRecord] = [:]
+
+    init() {}
+
+    func began(_ id: UUID, at date: Date) {
+        let record = CoverRunRecord(startedAt: date)
+        if records[id] != record { records[id] = record }
+    }
+
+    func ended(_ id: UUID, outcome: CoverRunOutcome, at date: Date) {
+        var record = records[id] ?? CoverRunRecord(startedAt: date)
+        guard record.outcome == nil else { return }
+        record.endedAt = date
+        record.outcome = outcome
+        records[id] = record
+    }
+
+    func removeAll(except ids: Set<UUID>) {
+        let kept = records.filter { ids.contains($0.key) }
+        if kept.count != records.count { records = kept }
+    }
+}
+
+/// What the cover's hero shows about the script (pure, unit-tested).
+enum CoverRunState: Equatable {
+    /// Not running and nothing recent to report: the cover as before (上次停在 / 可以继续).
+    case idle
+    case running
+    /// Running but waiting for the user to answer the page's confirm (the script holds).
+    case paused
+    /// The run (or the whole course) finished recently.
+    case finished
+    /// The run failed or was interrupted recently.
+    case error(String)
+
+    /// A finished / failed run stays on the cover this long, then the cover goes back to idle.
+    static let recentWindow: TimeInterval = 2 * 3600
+
+    static func of(running: Bool, waitingConfirm: Bool, courseFinished: Bool, record: CoverRunRecord?,
+                   now: Date) -> CoverRunState {
+        if running { return waitingConfirm ? .paused : .running }
+        if let record, let outcome = record.outcome, let ended = record.endedAt,
+           now.timeIntervalSince(ended) >= -60, now.timeIntervalSince(ended) < recentWindow {
+            switch outcome {
+            case .completed: return .finished
+            case .failed(let message): return .error(message.isEmpty ? "任务失败" : message)
+            case .interrupted(let reason): return .error(reason.map { "任务已中断：\($0)" } ?? "任务已中断")
+            case .stopped: break
+            }
+        }
+        return courseFinished ? .finished : .idle
+    }
+
+    /// Pill text (nil = idle keeps the cover's own pill).
+    var title: String? {
+        switch self {
+        case .idle: return nil
+        case .running: return "运行中"
+        case .paused: return "已暂停"
+        case .finished: return "已完成"
+        case .error: return "出错了"
+        }
+    }
+
+    var isLive: Bool { self == .running || self == .paused }
+
+    /// The pulsing dot (off with Reduce Motion, by the view).
+    var pulses: Bool { self == .running }
+
+    /// Short line under the pill.
+    var detail: String? {
+        switch self {
+        case .idle, .running: return nil
+        case .paused: return "网页在等你确认，确认后接着运行"
+        case .finished: return "这次的任务都完成了"
+        case .error(let message): return message
+        }
+    }
+}
+
+/// Where the running script is, for the cover (pure, unit-tested): from the Live Activity input
+/// (`LiveRunSnapshot` fields) only.
+struct CoverRunLine: Equatable {
+    /// 「课程」/「作业」/「考试」 + the task step (「第 2 个 · 视频」, 「填写第 3/20 题」, 「AI 答题」).
+    var kind: String
+    var step: String?
+    /// 「第 3/12 节」 (completed + 1 = the section being worked on, capped at total).
+    var section: String?
+    /// 0…1, nil when the chapter total is unknown.
+    var fraction: Double?
+
+    static func of(kind: String, step: String?, completed: Int, total: Int, finished: Bool) -> CoverRunLine {
+        let cleanStep = step?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard total > 0 else {
+            return CoverRunLine(kind: kind, step: cleanStep?.isEmpty == false ? cleanStep : nil, section: nil, fraction: nil)
+        }
+        let done = min(max(completed, 0), total)
+        let current = finished ? done : min(done + 1, total)
+        return CoverRunLine(kind: kind, step: cleanStep?.isEmpty == false ? cleanStep : nil,
+                            section: "第 \(current)/\(total) 节", fraction: Double(done) / Double(total))
+    }
+
+    /// The step without its task type (「第 2 个」), or the whole step when it names no type
+    /// (「AI 答题」, 「填写第 3/20 题」).
+    var stepDetail: String? {
+        guard let step else { return nil }
+        guard let range = step.range(of: " · ") else { return step }
+        let head = String(step[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+        return head.isEmpty ? nil : head
+    }
+
+    /// The step's task type in words, from 「第 N 个 · 视频」 (nil when the step has none).
+    var taskType: String? {
+        guard let step, let range = step.range(of: " · ") else { return nil }
+        let type = String(step[range.upperBound...])
+        return type.isEmpty ? nil : type
+    }
 }
 
 /// Shown / hidden state of the cover. Shown at launch; 「进入课程」 hides it, the toolbar's 封面

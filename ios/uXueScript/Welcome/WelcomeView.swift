@@ -56,7 +56,7 @@ struct WelcomeView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            AmbientBackground(animated: active)
+            AmbientBackground(animated: active, flows: true)
 
             ScrollView(.vertical) {
                 VStack(spacing: 0) {

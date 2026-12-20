@@ -12,6 +12,26 @@ func expect(_ condition: @autoclosure () -> Bool, _ message: String, line: Int =
     }
 }
 
+/// Build 22: WelcomeConfig's backgroundFlow decoding rule (Config.swift is not part of this target).
+struct WelcomeConfigProbe: Decodable {
+    var backgroundFlow = true
+    enum CodingKeys: String, CodingKey { case backgroundFlow }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        backgroundFlow = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundFlow)) ?? true
+    }
+}
+
+func rgbHex(_ c: SIMD3<Double>) -> UInt32 {
+    func ch(_ v: Double) -> UInt32 { UInt32(min(max((v * 255).rounded(), 0), 255)) }
+    return ch(c.x) << 16 | ch(c.y) << 8 | ch(c.z)
+}
+
+func rgbDistance(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+    let d = a - b
+    return (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot()
+}
+
 /// Deterministic generator (SplitMix64).
 struct SeededRNG: RandomNumberGenerator {
     var state: UInt64
@@ -595,13 +615,13 @@ do {
 }
 
 do {
-    // Build 19: 版本更新历史. Build 20: detailed record for every build 1…20 (build 21: …21).
+    // Build 19: 版本更新历史. Build 20: detailed record for every build 1…20 (build 21: …21; build 22: …22).
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...21).reversed()), "every build 21 → 1, newest first")
-    for build in 1...21 {
+    expect(all.map(\.build) == Array((1...22).reversed()), "every build 22 → 1, newest first")
+    for build in 1...22 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 21 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 22 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 6, "build \(release.build) has 2–6 summary lines")
@@ -623,6 +643,12 @@ do {
         expect(known.contains(fixedIn), "build \(build) names the build that fixed it")
     }
     expect(all.first { $0.build == 20 }?.items(.fixed).joined().contains("原因") == true, "b20 states the root cause")
+    // Build 22: the b22 entry names its three user-facing changes and the b21 flow cause.
+    let b22 = all.first { $0.build == 22 }
+    let b22Text = (b22?.notes ?? []).joined() + (b22?.sections.flatMap(\.items) ?? []).joined()
+    expect(b22Text.contains("课程封面显示运行状态与当前进度") && b22Text.contains("封面上的首页/刷新按钮直接进入网页")
+           && b22Text.contains("流光") && b22Text.contains("原因"), "b22 changelog lines")
+    expect(all.first { $0.build == 21 }?.items(.known).joined().contains("(22)") == true, "b21 names b22 for the flow / brightness")
     expect(zip(all, all.dropFirst()).allSatisfy { $0.date >= $1.date }, "dates newest first")
     expect(all.first(where: { $0.build == 1 })?.dateText == "2026年12月18日", "date text")
 }
@@ -652,8 +678,10 @@ do {
                         if systemDark {
                             expect(l <= 0.6, "\(name): deep colour (L \(l))")
                         } else {
-                            expect(l >= 0.85, "\(name): pastel colour (L \(l))")
-                            expect(OKLCH.of(colour).c <= 0.09, "\(name): low chroma \(OKLCH.of(colour).c)")
+                            // Build 22: dimmed pastel (light mode 「闪眼睛」): L 0.77–0.88, no near-white.
+                            expect(l >= 0.77 && l <= ThemeVariant.lightCap, "\(name): dimmed pastel colour (L \(l))")
+                            expect(OKLCH.of(colour).c <= 0.075, "\(name): low chroma \(OKLCH.of(colour).c)")
+                            expect(ThemeMath.luminance(colour) < 0.75, "\(name): no near-white spot")
                         }
                     }
                 }
@@ -809,25 +837,226 @@ do {
         let g = FlowGate(enabled: enabled, lowPower: lowPower, transitioning: transitioning)
         expect(!g.allows(onScreen: true, reduceMotion: false, sceneActive: true), "setting off / Low Power / cross-fade stop the flow")
     }
-    expect(FlowMotion.periods.allSatisfy { $0 >= 25 && $0 <= 40 } && FlowMotion.periods.count == FlowMotion.phases.count, "25–40 s periods")
+    // Build 22: the gate across a session (launch → welcome → 进去看看 → tab switches → back to the
+    // welcome), driven like RootView / BackgroundFlow do it. `front(page)` = what each background is
+    // given as `animated`; the welcome is front while the welcome layer is shown.
+    do {
+        var flowGate = FlowGate()
+        // Existing configs without the key, and new configs, default to on.
+        let legacy = try! JSONDecoder().decode(WelcomeConfigProbe.self, from: Data("{}".utf8))
+        expect(legacy.backgroundFlow, "missing backgroundFlow decodes as on")
+        flowGate.enabled = legacy.backgroundFlow
+        var state = LayerState()
+        state.launch(running: false)
+        expect(state.layer == .welcome, "cold launch on the welcome")
+        func flowing(_ welcomePage: Bool, _ gate: FlowGate, scene: Bool = true) -> Bool {
+            gate.allows(onScreen: welcomePage, reduceMotion: false, sceneActive: scene)
+        }
+        expect(flowing(state.layer == .welcome, flowGate), "cold launch: the welcome flows (no hold at launch)")
+        // 进去看看: layer changes → hold → the fade's end clears it.
+        expect(state.enterWorkspace(), "entered from the welcome")
+        let t1 = flowGate.beginHold()
+        expect(!flowing(true, flowGate), "held during the fade")
+        flowGate.endHold(t1)
+        expect(flowing(state.layer == .workspace, flowGate), "front tab flows after the fade")
+        // Tab switches change only which page is front, never the hold.
+        for _ in 0..<5 {
+            expect(flowing(true, flowGate) && !flowing(false, flowGate), "tab switch: new front flows, old one holds")
+        }
+        // Quick 回主页 → 进去看看: the first fade's end must not clear the second hold early, and
+        // the last end always clears (never stuck).
+        state.showWelcome()
+        let t2 = flowGate.beginHold()
+        _ = state.enterWorkspace()
+        let t3 = flowGate.beginHold()
+        flowGate.endHold(t2)
+        expect(flowGate.transitioning, "stale fade end does not clear a newer hold")
+        flowGate.endHold(t3)
+        expect(!flowGate.transitioning && flowing(true, flowGate), "latest fade end clears the hold")
+        // Back to the welcome.
+        state.showWelcome()
+        let t4 = flowGate.beginHold()
+        flowGate.endHold(t4)
+        expect(state.layer == .welcome && flowing(true, flowGate), "back on the welcome: flows again")
+        // Background / foreground: inactive stops; coming back clears any leftover hold.
+        expect(!flowing(true, flowGate, scene: false), "inactive scene holds")
+        _ = flowGate.beginHold()
+        flowGate.clearHold()
+        expect(flowing(true, flowGate), "foreground clears a leftover hold")
+        // Low Power and the setting.
+        flowGate.lowPower = true
+        expect(!flowing(true, flowGate), "Low Power holds")
+        flowGate.lowPower = false
+        flowGate.enabled = false
+        expect(!flowing(true, flowGate), "setting off holds")
+        flowGate.enabled = true
+        expect(flowing(true, flowGate), "setting on flows")
+        // Token wrap-around safe.
+        var wrap = FlowGate()
+        for _ in 0..<3 { let t = wrap.beginHold(); wrap.endHold(t) }
+        expect(!wrap.transitioning && wrap.holdToken == 3, "tokens count up")
+    }
+    // Build 22: the flow clock — runs only while flowing; pause holds the pose, resume continues.
+    do {
+        var clock = FlowClock()
+        expect(clock.time(now: 1000) == 0 && !clock.running, "clock starts at rest, paused")
+        clock.set(running: true, now: 1000)
+        expect(abs(clock.time(now: 1005) - 5) < 1e-9, "runs with the wall clock")
+        clock.set(running: true, now: 1003)
+        expect(abs(clock.time(now: 1005) - 5) < 1e-9, "repeated run keeps its start")
+        clock.set(running: false, now: 1006)
+        expect(abs(clock.time(now: 9000) - 6) < 1e-9, "paused holds its time however long")
+        clock.set(running: false, now: 9001)
+        expect(abs(clock.time(now: 9002) - 6) < 1e-9, "repeated pause keeps its time")
+        clock.set(running: true, now: 9100)
+        expect(abs(clock.time(now: 9100) - 6) < 1e-9, "resume continues from the held pose (no jump)")
+        expect(abs(clock.time(now: 9102) - 8) < 1e-9, "and runs on")
+        clock.set(running: false, now: 9050)
+        expect(clock.time(now: 9200) >= 6, "clock never runs backwards")
+        var bad = FlowClock()
+        bad.set(running: true, now: .nan)
+        expect(!bad.running && bad.time(now: 5) == 0, "non-finite time ignored")
+    }
+    // Build 22: visible drift (13–18 % of the screen, 14–22 s, all periods different) and colour
+    // breathing (±15 %), smooth at 30 fps, rest pose at time 0.
+    expect(FlowMotion.periods.allSatisfy { $0 >= 14 && $0 <= 22 } && Set(FlowMotion.periods).count == FlowMotion.periods.count
+           && FlowMotion.periods.count == FlowMotion.amplitudes.count, "14–22 s, distinct periods")
+    expect(FlowMotion.amplitudes.allSatisfy { $0 >= 0.12 && $0 <= 0.18 }, "12–18 % amplitudes")
     var maxShift = 0.0, maxStep = 0.0
     for index in 0..<6 {
+        expect(FlowMotion.offset(index, time: 0) == 0, "rest pose at time 0 (\(index))")
         var last = FlowMotion.offset(index, time: 0)
-        for frame in 1...(40 * 30) {
+        var peak = 0.0
+        for frame in 1...(44 * 30) {
             let value = FlowMotion.offset(index, time: Double(frame) / 30)
             maxShift = max(maxShift, abs(value))
+            peak = max(peak, abs(value))
             maxStep = max(maxStep, abs(value - last))
             last = value
         }
+        expect(peak >= 0.12, "point \(index) visibly moves (\(peak))")
+        // Mesh stays valid: every moving point stays well inside 0…1.
+        expect(peak <= 0.2, "point \(index) stays inside")
     }
-    expect(maxShift <= 0.05 + 1e-9, "drift ≤ 5 % (\(maxShift))")
-    expect(maxStep < 0.001, "drift moves < 0.1 % per frame (\(maxStep))")
+    expect(maxShift <= 0.18 + 1e-9, "drift ≤ 18 % (\(maxShift))")
+    expect(maxStep < 0.003, "drift moves < 0.3 % per frame (\(maxStep))")
     expect(FlowMotion.offset(0, time: .nan) == 0 && FlowMotion.offset(-1, time: 3) == FlowMotion.offset(5, time: 3), "drift guards")
     expect(abs(FlowMotion.offset(2, time: 7) - FlowMotion.offset(2, time: 7 + FlowMotion.periods[2])) < 1e-9, "drift is periodic")
+    // Colour breathing never exceeds ±15 % and never brightens a light theme above the cap.
+    var breathMax = 0.0, breathStep = 0.0
+    for preset in BackgroundPreset.allCases where preset != .custom {
+        for systemDark in [false, true] {
+            let spec = preset.spec(on: date(2026, 12, 20, 14, 0), systemDark: systemDark, custom: CustomTheme(), calendar: calendar)
+            guard !spec.solid else { continue }
+            let rest = FlowMotion.blobs(spec.blobs, time: 0)
+            expect(zip(rest, spec.blobs).allSatisfy { rgbDistance($0.0, FlowMotion.rgb($0.1)) < 1e-9 }, "\(preset.title): designed colours at rest")
+            var last = rest
+            for frame in stride(from: 0, through: 24 * 30, by: 3) {
+                let t = Double(frame) / 30
+                let now = FlowMotion.blobs(spec.blobs, time: t)
+                for (i, c) in now.enumerated() {
+                    let hex = rgbHex(c)
+                    breathMax = max(breathMax, abs(FlowMotion.mix(i, time: t)))
+                    breathStep = max(breathStep, rgbDistance(c, last[i]))
+                    if !systemDark {
+                        let l = OKLCH.of(hex).l
+                        if l > ThemeVariant.lightCap + 0.005 { expect(false, "\(preset.title) light: breathing brightened to L \(l)") }
+                    }
+                    let contrast = ThemeMath.contrast(spec.textColour, ThemeMath.blend(spec.veilColour, over: hex, spec.veil))
+                    if contrast < 3 { expect(false, "\(preset.title): breathing keeps text readable (\(contrast))") }
+                }
+                last = now
+            }
+        }
+    }
+    expect(breathMax <= 0.15 + 1e-9 && breathMax >= 0.14, "breathing ±15 % (\(breathMax))")
+    expect(breathStep < 0.02, "breathing is smooth (\(breathStep) per 0.1 s)")
+    // Light mode cap also for random 自定义.
+    var capSeed: UInt32 = 0x2545F491
+    for _ in 0..<500 {
+        capSeed ^= capSeed << 13; capSeed ^= capSeed >> 17; capSeed ^= capSeed << 5
+        let a = capSeed & 0xFFFFFF
+        capSeed ^= capSeed << 13; capSeed ^= capSeed >> 17; capSeed ^= capSeed << 5
+        let spec = CustomTheme(colours: [a, capSeed & 0xFFFFFF, 0xFFFFFF]).spec.forSystem(dark: false)
+        for colour in spec.meshColours where OKLCH.of(colour).l > ThemeVariant.lightCap + 0.002 {
+            expect(false, "custom light colour \(String(colour, radix: 16)) above the cap")
+        }
+    }
 
     let elapsed = Date().timeIntervalSince(start)
     expect(elapsed < 60, "\(resolutions) theme resolutions finished in \(elapsed) s (bounded loops)")
     print("theme resolutions: \(resolutions) in \(String(format: "%.2f", elapsed)) s")
+}
+
+// MARK: Build 22 — 课程 cover run state, cover buttons
+
+do {
+    let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    func ended(_ outcome: CoverRunOutcome, ago: TimeInterval) -> CoverRunRecord {
+        CoverRunRecord(startedAt: now.addingTimeInterval(-ago - 600), endedAt: now.addingTimeInterval(-ago), outcome: outcome)
+    }
+    let live = CoverRunRecord(startedAt: now.addingTimeInterval(-300))
+    // idle
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: nil, now: now) == .idle, "cover: idle without a run")
+    expect(CoverRunState.idle.title == nil && !CoverRunState.idle.isLive, "cover: idle keeps the cover's own pill")
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.stopped, ago: 60), now: now) == .idle,
+           "cover: a run the user stopped (toolbar) is idle")
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.completed, ago: 3 * 3600), now: now) == .idle,
+           "cover: an old result goes back to idle")
+    // running / paused
+    expect(CoverRunState.of(running: true, waitingConfirm: false, courseFinished: false, record: live, now: now) == .running, "cover: running")
+    expect(CoverRunState.of(running: true, waitingConfirm: false, courseFinished: false, record: nil, now: now) == .running, "cover: running before the record lands")
+    expect(CoverRunState.of(running: true, waitingConfirm: true, courseFinished: false, record: live, now: now) == .paused, "cover: waiting for a confirm = paused")
+    expect(CoverRunState.of(running: true, waitingConfirm: false, courseFinished: true, record: ended(.failed("x"), ago: 10), now: now) == .running,
+           "cover: running beats an older result")
+    expect(CoverRunState.running.title == "运行中" && CoverRunState.running.pulses && CoverRunState.running.isLive, "cover: 运行中 pulses")
+    expect(CoverRunState.paused.title == "已暂停" && !CoverRunState.paused.pulses && CoverRunState.paused.isLive, "cover: 已暂停 still")
+    // finished
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.completed, ago: 60), now: now) == .finished, "cover: finished run")
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: true, record: nil, now: now) == .finished, "cover: finished course")
+    expect(CoverRunState.finished.title == "已完成" && !CoverRunState.finished.isLive, "cover: 已完成")
+    // error
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.failed("考试处理失败：超时"), ago: 60), now: now)
+           == .error("考试处理失败：超时"), "cover: failed run shows its message")
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.failed(""), ago: 60), now: now) == .error("任务失败"), "cover: empty failure message")
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.interrupted("任务页面已结束"), ago: 60), now: now)
+           == .error("任务已中断：任务页面已结束"), "cover: interrupted")
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: true, record: ended(.interrupted(nil), ago: 60), now: now)
+           == .error("任务已中断"), "cover: a recent error beats a finished course")
+    expect(CoverRunState.error("x").title == "出错了" && CoverRunState.error("x").detail == "x", "cover: 出错了 + message")
+    // Run line.
+    let video = CoverRunLine.of(kind: "课程", step: "第 2 个 · 视频", completed: 2, total: 12, finished: false)
+    expect(video.section == "第 3/12 节" && video.taskType == "视频" && video.stepDetail == "第 2 个", "cover: 第 3/12 节 · 视频")
+    expect(abs((video.fraction ?? 0) - 2.0 / 12) < 1e-9, "cover: progress = done / total")
+    let last = CoverRunLine.of(kind: "课程", step: nil, completed: 12, total: 12, finished: false)
+    expect(last.section == "第 12/12 节" && last.fraction == 1 && last.taskType == nil && last.stepDetail == nil, "cover: never past the total")
+    let done = CoverRunLine.of(kind: "课程", step: nil, completed: 5, total: 12, finished: true)
+    expect(done.section == "第 5/12 节", "cover: finished shows the done count")
+    let exam = CoverRunLine.of(kind: "考试", step: "填写第 3/20 题", completed: 0, total: 0, finished: false)
+    expect(exam.section == nil && exam.fraction == nil && exam.taskType == nil && exam.stepDetail == "填写第 3/20 题" && exam.kind == "考试",
+           "cover: exam step without chapters")
+    let blank = CoverRunLine.of(kind: "课程", step: "  ", completed: -3, total: 4, finished: false)
+    expect(blank.step == nil && blank.section == "第 1/4 节" && blank.fraction == 0, "cover: blank step / negative count")
+    // Board: start, end once, a new run replaces the record.
+    let board = CoverRunBoard()
+    let id = UUID()
+    board.began(id, at: now)
+    expect(board.records[id]?.outcome == nil && board.records[id]?.startedAt == now, "board: began")
+    board.ended(id, outcome: .completed, at: now.addingTimeInterval(60))
+    board.ended(id, outcome: .failed("late"), at: now.addingTimeInterval(90))
+    expect(board.records[id]?.outcome == .completed && board.records[id]?.endedAt == now.addingTimeInterval(60), "board: first end wins")
+    board.began(id, at: now.addingTimeInterval(120))
+    expect(board.records[id]?.outcome == nil, "board: a new run clears the result")
+    board.removeAll(except: [])
+    expect(board.records.isEmpty, "board: closed accounts dropped")
+    // Cover buttons: 进入课程 / 学习通首页 / 刷新网页 hide the cover (after the confirm); 倍速 and the
+    // toolbar's ‹ › do not; the running confirm still applies to 首页 / 刷新.
+    expect(CourseCoverRules.hidesCover(.enter) && CourseCoverRules.hidesCover(.home) && CourseCoverRules.hidesCover(.reload),
+           "cover: 进入课程 / 首页 / 刷新 go to the web page")
+    expect(!CourseCoverRules.hidesCover(.speed) && !CourseCoverRules.hidesCover(.back) && !CourseCoverRules.hidesCover(.forward),
+           "cover: 倍速 / ‹ › keep the cover")
+    expect(CourseCoverRules.needsConfirm(.home, running: true) && CourseCoverRules.needsConfirm(.reload, running: true)
+           && !CourseCoverRules.needsConfirm(.enter, running: true), "cover: confirm while running before hiding")
 }
 
 if failures == 0 {
@@ -836,3 +1065,4 @@ if failures == 0 {
     print("Welcome logic tests: \(failures) of \(checks) FAILED")
     exit(1)
 }
+

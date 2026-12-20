@@ -36,6 +36,8 @@ private struct CourseCoverContent: View {
     @ObservedObject var session: AccountSession
     @ObservedObject private var store = DailyStatsStore.shared
     @ObservedObject private var cover = CourseCoverModel.shared
+    /// Build 22: how the latest run started / ended (from the Live Activity controller).
+    @ObservedObject private var board = CoverRunBoard.shared
     @State private var pending: CourseWebAction?
     @State private var choosingSpeed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -46,7 +48,7 @@ private struct CourseCoverContent: View {
                 VStack(alignment: .leading, spacing: 16) {
                     header
                         .revealItem(.text, delay: 0)
-                    hero
+                    hero(now: context.date)
                         .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 1))
                     today(now: context.date)
                         .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 2))
@@ -104,14 +106,25 @@ private struct CourseCoverContent: View {
             }
         case .home:
             session.goHome(app.homeURL)
+            hideCover(after: action)
         case .reload:
             session.reload()
+            hideCover(after: action)
         case .back:
             session.goBack()
         case .forward:
             session.goForward()
         case .speed:
             choosingSpeed = true
+        }
+    }
+
+    /// Build 22: 学习通首页 / 刷新网页 on the cover go straight to the web page after their action
+    /// (the same fade as 「进入课程」; only the cover changes).
+    private func hideCover(after action: CourseWebAction) {
+        guard CourseCoverRules.hidesCover(action) else { return }
+        withAnimation(reduceMotion ? .linear(duration: 0.15) : .easeOut(duration: CourseCoverTiming.fadeOut)) {
+            cover.enter()
         }
     }
 
@@ -179,7 +192,141 @@ private struct CourseCoverContent: View {
                                      liveTotal: chapter.total, last: stats.last)
     }
 
-    private var hero: some View {
+    private func runState(now: Date) -> CoverRunState {
+        let snapshot = session.liveSnapshot
+        return CoverRunState.of(running: snapshot.running, waitingConfirm: snapshot.waitingConfirm,
+                                courseFinished: session.progress.state == .finished,
+                                record: board.records[session.id], now: now)
+    }
+
+    private func hero(now: Date) -> some View {
+        let state = runState(now: now)
+        return Group {
+            if state == .idle {
+                idleHero
+            } else {
+                runHero(state)
+            }
+        }
+        .animation(.snappy, value: state)
+    }
+
+    /// Build 22: the script is running / paused / just finished or failed — what it is doing now.
+    /// Only state the app already has (Live Activity input, chapter tracker, run start / end).
+    private func runHero(_ state: CoverRunState) -> some View {
+        let snapshot = session.liveSnapshot
+        let place = position
+        let line = CoverRunLine.of(kind: snapshot.kind.rawValue, step: snapshot.step,
+                                   completed: place.completed, total: place.total,
+                                   finished: state == .finished)
+        let record = board.records[session.id]
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                RunPill(state: state)
+                Spacer(minLength: 8)
+                if state.isLive, let started = record?.startedAt, record?.outcome == nil {
+                    Label {
+                        Text(started, style: .timer)
+                            .monospacedDigit()
+                    } icon: {
+                        Image(systemName: "clock")
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text("已运行 ") + Text(started, style: .relative))
+                }
+            }
+            if let detail = state.detail {
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(state.isLive ? "正在学习" : "刚才在学")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text(place.course.isEmpty ? "课程" : place.course)
+                    .font(.title.weight(.bold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                if !place.chapter.isEmpty {
+                    Text(place.chapter)
+                        .font(.title3)
+                        .lineLimit(3)
+                }
+            }
+            if state.isLive {
+                HStack(spacing: 8) {
+                    Label(line.taskType ?? line.kind, systemImage: Self.taskSymbol(line.taskType, kind: snapshot.kind))
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .glassCapsule()
+                    if let step = line.stepDetail {
+                        Text(step)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
+            }
+            if let fraction = line.fraction, let section = line.section {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(section)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(Int((fraction * 100).rounded(.down)))%")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.tint)
+                            .contentTransition(.numericText())
+                    }
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    ProgressView(value: fraction)
+                        .progressViewStyle(.linear)
+                        .animation(.snappy, value: fraction)
+                }
+            }
+            Button {
+                tap(.enter)
+            } label: {
+                HStack(spacing: 8) {
+                    Text("进入课程")
+                    Image(systemName: "arrow.right")
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(cornerRadius: 28)
+    }
+
+    private static func taskSymbol(_ type: String?, kind: LiveRunKind) -> String {
+        switch type {
+        case "视频": return "play.rectangle"
+        case "音频": return "waveform"
+        case "文档": return "doc.text"
+        case "章节测验": return "checklist"
+        case "课堂回看": return "person.2.wave.2"
+        default:
+            switch kind {
+            case .course: return "book"
+            case .work: return "pencil.and.list.clipboard"
+            case .exam: return "doc.questionmark"
+            }
+        }
+    }
+
+    private var idleHero: some View {
         let running = session.liveSnapshot.running
         let place = position
         let status = CourseCoverStatus.of(running: running, loading: session.isLoading, hasRecord: place.hasRecord)
@@ -310,6 +457,39 @@ private struct CourseCoverContent: View {
             return Text("\(number(minutes / 60))\(unit(" 时 "))\(number(minutes % 60))\(unit(" 分"))")
         }
         return Text("\(number(minutes))\(unit(" 分"))")
+    }
+}
+
+/// Build 22: 运行中 / 已暂停 / 已完成 / 出错了, with a softly pulsing dot while running (static with
+/// Reduce Motion).
+private struct RunPill: View {
+    let state: CoverRunState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let color: Color = {
+            switch state {
+            case .running: return .green
+            case .paused: return .orange
+            case .finished: return .blue
+            case .error: return .red
+            case .idle: return .secondary
+            }
+        }()
+        HStack(spacing: 6) {
+            Image(systemName: "circle.fill")
+                .font(.system(size: 8))
+                .foregroundStyle(color)
+                .symbolEffect(.pulse, options: .repeating, isActive: state.pulses && !reduceMotion)
+            Text(state.title ?? "")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(color)
+                .contentTransition(.opacity)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(color.opacity(0.15)))
+        .accessibilityElement(children: .combine)
     }
 }
 

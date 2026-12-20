@@ -107,8 +107,9 @@ private struct WorkspacePage: ViewModifier {
         content
             .scrollDismissesKeyboard(.interactively)
             .scrollEdgeEffectStyle(.soft, for: .top)
-            // Build 21: the background flows while this page is in front (`FlowGate`).
-            .background { AmbientBackground(animated: front) }
+            // Build 21: the background flows while this page is in front (`FlowGate`). Build 22:
+            // `flows` keeps its timeline (paused on its pose) while another page is in front.
+            .background { AmbientBackground(animated: front, flows: true) }
             // Build 18: the 「背景配色」 accent on the native pages (never on the 课程 web view).
             .paletteTint()
             .environment(\.pageReveal, PageRevealState(enabled: enabled, shown: shown, token: token,

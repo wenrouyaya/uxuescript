@@ -246,6 +246,10 @@ final class RunActivityController {
             lastSent = nil
         }
         runs[id] = AccountRun(accountID: id, name: name, snapshot: snapshot)
+        // Build 22: the 课程 cover shows how long this run has been going (published next turn,
+        // never inside a view update).
+        let began = Date()
+        DispatchQueue.main.async { CoverRunBoard.shared.began(id, at: began) }
         logInfo("[灵动岛] \(name) 的\(snapshot.kind.rawValue)任务运行中")
         if runRequested {
             pushUpdate(immediately: true)
@@ -284,6 +288,16 @@ final class RunActivityController {
         run.outcome = outcome
         runs[id] = run
         lastEnded = id
+        // Build 22: the 课程 cover shows how the run ended (已完成 / 出错了) for a while.
+        let coverOutcome: CoverRunOutcome
+        switch outcome {
+        case .completed: coverOutcome = .completed
+        case .failed(let message): coverOutcome = .failed(message)
+        case .interrupted(let reason): coverOutcome = .interrupted(reason)
+        case .stopped: coverOutcome = .stopped
+        }
+        let ended = Date()
+        DispatchQueue.main.async { CoverRunBoard.shared.ended(id, outcome: coverOutcome, at: ended) }
         logInfo("[灵动岛] \(run.name) 的\(run.snapshot.kind.rawValue)任务结束：\(Self.describe(outcome))")
         if runs.values.contains(where: { $0.isLive }) {
             pushUpdate(immediately: true)
