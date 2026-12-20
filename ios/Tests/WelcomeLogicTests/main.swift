@@ -615,13 +615,13 @@ do {
 }
 
 do {
-    // Build 19: 版本更新历史. Build 20: detailed record for every build 1…20 (build 21: …21; build 22: …22; build 23: …23).
+    // Build 19: 版本更新历史. Build 20: detailed record for every build 1…20 (build 21: …21; build 22: …22; build 23: …23; build 24: …24).
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...23).reversed()), "every build 23 → 1, newest first")
-    for build in 1...23 {
+    expect(all.map(\.build) == Array((1...24).reversed()), "every build 24 → 1, newest first")
+    for build in 1...24 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 23 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 24 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 6, "build \(release.build) has 2–6 summary lines")
@@ -651,8 +651,32 @@ do {
     expect(all.first { $0.build == 21 }?.items(.known).joined().contains("(22)") == true, "b21 names b22 for the flow / brightness")
     // Build 23: 关于 → 免责声明.
     expect(all.first { $0.build == 23 }?.notes.first == "关于新增「免责声明」", "b23 changelog line")
+    // Build 24: 免责声明 → full 《免责声明与隐私政策》.
+    expect(all.first { $0.build == 24 }?.notes.first == "免责声明更新为完整的《免责声明与隐私政策》", "b24 changelog line")
     expect(zip(all, all.dropFirst()).allSatisfy { $0.date >= $1.date }, "dates newest first")
     expect(all.first(where: { $0.build == 1 })?.dateText == "2026年12月18日", "date text")
+}
+
+do {
+    // Build 24: 关于 › 「免责声明」 = the full 《免责声明与隐私政策》 (DISCLAIMER-draft-v4.txt, verbatim).
+    let d = DisclaimerContent.self
+    expect(d.title == "免责声明与隐私政策", "disclaimer title")
+    expect(d.intro.hasPrefix("使用前请仔细阅读本声明全部内容。") && d.intro.hasSuffix("如不同意，请立即停止使用并卸载本应用。"), "disclaimer intro")
+    expect(d.sections.map(\.title) == ["一、免责声明", "二、隐私与数据安全", "三、其他"], "disclaimer sections 一/二/三")
+    expect(d.sections.map(\.items.count) == [7, 3, 2], "disclaimer items 7/3/2")
+    expect(d.sections[0].items.map(\.title) == ["1. 非官方性质与权属", "2. 风险告知", "3. 用途限制与合规义务",
+        "4. 「现状」提供与 AI 准确性", "5. 责任限制", "6. 开源许可与二次分发", "7. 未成年人"], "section 一 sub-titles")
+    expect(d.sections[1].items.map(\.title) == ["1. 不收集、不上传", "2. 本地存储", "3. 第三方 AI 服务"], "section 二 sub-titles")
+    expect(d.sections[2].items.map(\.title) == ["1. 条款更新", "2. 可分割性"], "section 三 sub-titles")
+    for section in d.sections {
+        for (i, item) in section.items.enumerated() {
+            expect(item.title.hasPrefix("\(i + 1). ") && !item.body.isEmpty && !item.body.contains("\n"), "\(section.title) \(item.title) numbered, one paragraph")
+        }
+    }
+    expect(d.sections[0].items[5].body.contains("GPL-3.0") && d.sections[1].items[1].body.contains("API Key")
+           && d.sections[2].items[1].body.hasSuffix("不影响其余条款的效力。"), "disclaimer key sentences")
+    expect(d.fullText.count == 1311, "disclaimer full text = draft v4 length (1311 characters)")
+    expect(!d.fullText.contains("钥匙串") && !d.fullText.contains("超星"), "old 6-line text gone")
 }
 
 do {

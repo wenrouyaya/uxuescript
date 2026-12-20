@@ -150,13 +150,32 @@ enum AboutContent {
     ]
 }
 
-/// Build 23: 关于 → 免责声明. Static text, same glass page + entrance as the other 关于 pages.
+/// Build 23: 关于 → 免责声明. Build 24: the full 《免责声明与隐私政策》 (`DisclaimerContent`,
+/// Welcome/Disclaimer.swift): title + intro, then one glass section per 一/二/三 with each numbered
+/// item as a row (heading + paragraph). Static text, same glass page + entrance as the other 关于 pages.
 struct DisclaimerView: View {
     var body: some View {
         GlassPageStack {
-            GlassSection(DisclaimerContent.title, order: 0) {
-                ReleaseNotes(notes: DisclaimerContent.lines)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(DisclaimerContent.title)
+                    .font(.title2.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(DisclaimerContent.intro)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, RowMetrics.horizontalPadding + RowMetrics.sideMargin)
+            .padding(.top, 8)
+            .textSelection(.enabled)
+            .revealItem(.text, delay: 0)
+            ForEach(Array(DisclaimerContent.sections.enumerated()), id: \.offset) { index, section in
+                GlassSection(section.title, order: index + 1) {
+                    ForEach(section.items, id: \.title) { item in
+                        DisclaimerItemRow(item: item)
+                    }
+                }
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -168,16 +187,22 @@ struct DisclaimerView: View {
     }
 }
 
-enum DisclaimerContent {
-    static let title = "免责声明与隐私"
-    static let lines: [String] = [
-        "本应用不会保存你的学习通账号密码。登录在学习通网页内完成，只有登录状态保留在本机，删除账号即清除。",
-        "AI 的 API Key 仅保存在本机钥匙串中。",
-        "不收集、不上传任何个人信息，没有统计与追踪。",
-        "题目内容只会发送给你自己选择的 AI 服务商。",
-        "本应用为非官方工具，与超星、学习通无关。",
-        "AI 答案可能有误，请自行核对。使用本应用产生的任何后果由使用者自行承担，请遵守学校相关规定。",
-    ]
+/// One numbered item: sub-title as a heading, body as a paragraph.
+private struct DisclaimerItemRow: View {
+    let item: DisclaimerItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(item.title)
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(item.body)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
 }
 
 /// Bullet lines of one build.

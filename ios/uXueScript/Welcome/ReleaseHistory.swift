@@ -4,7 +4,7 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Builds before 1.0 are 2.5.12 (n), 17+ 正式版 1.0 (n).
-/// Pure data, unit-tested (every build 1…23 present, order, dates, commits, sections).
+/// Pure data, unit-tested (every build 1…24 present, order, dates, commits, sections).
 enum ReleaseSectionKind: String, CaseIterable {
     case added, improved, fixed, known
 
@@ -59,6 +59,14 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 24, date: "2026-12-20", commit: "8c4655d", notes: [
+            "免责声明更新为完整的《免责声明与隐私政策》",
+            "分为免责声明、隐私与数据安全、其他三部分",
+        ], sections: [
+            ReleaseSection(kind: .improved, items: [
+                "设置 › 关于 › 「免责声明」：页面内容换成完整的《免责声明与隐私政策》——开头说明，然后是「一、免责声明」（非官方性质与权属、风险告知、用途限制与合规义务、「现状」提供与 AI 准确性、责任限制、开源许可与二次分发、未成年人）、「二、隐私与数据安全」（不收集不上传、本地存储、第三方 AI 服务）和「三、其他」（条款更新、可分割性）。每一部分是一张卡片，小标题加正文，文字可以选中复制。原来的 6 行简短说明已删除。",
+            ]),
+        ]),
         BuildRelease(build: 23, date: "2026-12-20", commit: "29b4918", notes: [
             "关于新增「免责声明」",
             "说明隐私与数据：不保存账号密码、不收集个人信息",
