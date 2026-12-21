@@ -3,7 +3,7 @@ import UserNotifications
 
 /// Build 25: ONE local notification when a run ends (课程 / 作业 / 考试), with its summary
 /// (RunSummary). Nothing during the run (errors and stalls are only counted), nothing when the user
-/// stopped the run. Tapping it just opens the app: no userInfo / category / URL, no delegate that
+/// stopped the run. Tapping it just opens the app: no payload, no category, no link, no delegate that
 /// redirects anywhere. Permission is asked after the disclaimer is agreed and when 「运行完成通知」
 /// is switched on; without permission nothing is posted. Focus / notification settings are the
 /// system's. Every UNUserNotificationCenter call is asynchronous and can fail without effect.
