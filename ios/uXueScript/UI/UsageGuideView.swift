@@ -7,6 +7,9 @@ import SwiftUI
 struct UsageGuideView: View {
     @State private var open: Set<String> = []
 
+    /// SMOKE ONLY (branch ios-smoke-b28): start with some groups open for the screenshots.
+    init(open: Set<String> = []) { _open = State(initialValue: open) }
+
     var body: some View {
         GlassPageStack {
             Text(UsageGuide.intro)
