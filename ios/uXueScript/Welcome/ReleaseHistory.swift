@@ -68,7 +68,7 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
-        BuildRelease(build: 26, date: "2026-12-21", commit: "e33710b", notes: [
+        BuildRelease(build: 26, date: "2026-12-21", commit: "4af7234", notes: [
             "1.1 来啦：讨论任务点可以自动回帖，答案填之前会先自查一遍",
             "作业可以全部作答后自动提交，还能先弹出复核页让用户确认",
             "这次我们把图标和文字都对齐摆正了，关于页的图标也不再压住标题",
