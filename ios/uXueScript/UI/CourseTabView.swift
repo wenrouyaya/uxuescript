@@ -146,7 +146,7 @@ private extension CourseToolbar {
 
 /// Replaces the chaoxing-mask confirmation: title, message, 取消 / 开始（确定） and the reading
 /// countdown that keeps the confirm button disabled for `readSeconds` (0 with 「跳过读秒」).
-/// Build 25: drawn in Liquid Glass (stock iOS 26 `glassEffect` / glass button styles) — every
+/// Build 25: drawn in Liquid Glass (stock iOS 26 `glassEffect` / glass button styles, no animation) — every
 /// confirm the course / 作业 / 考试 scripts raise through the bridge comes here. Nothing on the web
 /// page is touched; the answer path is unchanged (`PromptRequest.finish` runs once).
 struct PromptLayer: View {
@@ -169,10 +169,6 @@ private struct ConfirmCard: View {
     let onAnswer: (Bool) -> Void
     @State private var remaining: Int
     @State private var answered = false
-    /// Build 25: pop-in (scale + fade of the card, text sharpening from a small blur); Reduce Motion
-    /// = fade only. Written only in onAppear.
-    @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(prompt: PromptRequest, skipCountdown: Bool, onAnswer: @escaping (Bool) -> Void) {
         self.prompt = prompt
@@ -187,8 +183,8 @@ private struct ConfirmCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         ZStack {
+            // Build 25 (user 13:04): stock presentation, no animation of any kind on prompts.
             Color.black.opacity(0.2).ignoresSafeArea()
-                .opacity(shown ? 1 : 0)
             VStack(alignment: .leading, spacing: 14) {
                 Text(prompt.title ?? "uXueScript")
                     .font(.headline)
@@ -214,7 +210,6 @@ private struct ConfirmCard: View {
                     } label: {
                         Text(remaining > 0 ? "\(confirmTitle) (\(remaining))" : confirmTitle)
                             .monospacedDigit()
-                            .contentTransition(.numericText())
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 4)
                     }
@@ -223,20 +218,11 @@ private struct ConfirmCard: View {
                 }
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
-                .animation(.snappy, value: remaining)
             }
-            .blur(radius: shown || reduceMotion ? 0 : 6)
             .padding(22)
             .glassEffect(.regular, in: shape)
             .padding(24)
             .frame(maxWidth: 560)
-            .scaleEffect(shown || reduceMotion ? 1 : 0.92)
-            .opacity(shown ? 1 : 0)
-        }
-        .onAppear {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.82)) {
-                shown = true
-            }
         }
         .task {
             while remaining > 0 {

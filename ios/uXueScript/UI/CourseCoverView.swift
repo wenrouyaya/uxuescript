@@ -251,6 +251,8 @@ private struct CourseCoverContent: View {
                     Image(systemName: "list.bullet.clipboard")
                 }
                 .font(.subheadline.weight(.medium))
+                // Build 25 (user): in-page hints never animate.
+                .transaction { $0.animation = nil }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(state.isLive ? "正在学习" : "刚才在学")
@@ -320,6 +322,7 @@ private struct CourseCoverContent: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .transaction { $0.animation = nil }
             }
         }
         .padding(20)
