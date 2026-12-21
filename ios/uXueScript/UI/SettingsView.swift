@@ -28,9 +28,16 @@ struct SettingsView: View {
     /// The rows of 设置 that open inline under themselves; at most one is open.
     enum ExpandableRow: Hashable { case wait, palette }
 
+    /// Build 25: 恢复出厂设置 asks twice (first 「继续」, then the red 「恢复出厂设置」).
     enum ResetAction: Identifiable {
-        case clear, factory
-        var id: Int { self == .clear ? 0 : 1 }
+        case clear, factory, factoryFinal
+        var id: Int {
+            switch self {
+            case .clear: return 0
+            case .factory: return 1
+            case .factoryFinal: return 2
+            }
+        }
     }
 
     private let logLevels = ["INFO", "DEBUG", "ERROR"]
@@ -72,26 +79,29 @@ struct SettingsView: View {
             }
             // Build 18: every destructive action asks every time — title names what goes, one line
             // on the consequence, 取消 (default) / red action.
-            .alert(confirmAction == .factory ? "恢复出厂设置？" : "清除网页数据？",
-                   isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } })) {
+            .alert(resetTitle, isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } }),
+                   presenting: confirmAction) { action in
                 Button("取消", role: .cancel) {}
-                Button(confirmAction == .factory ? "重置" : "清除", role: .destructive) {
-                    let factory = confirmAction == .factory
-                    busy = true
-                    Task {
-                        do {
-                            try await app.reset(factory: factory)
-                        } catch {
-                            self.error = Solver.describe(error)
-                        }
-                        busy = false
-                        reloadDrafts()
+                switch action {
+                case .factory:
+                    // First step: only 「继续」; the reset itself needs the second confirm.
+                    Button("继续", role: .destructive) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { confirmAction = .factoryFinal }
+                    }
+                case .clear, .factoryFinal:
+                    Button(action == .clear ? "清除" : "恢复出厂设置", role: .destructive) {
+                        runReset(factory: action == .factoryFinal)
                     }
                 }
-            } message: {
-                Text(confirmAction == .factory
-                     ? "所有账号、网页数据和设置（含 API Key）都会删除并恢复默认，无法撤销。"
-                     : "所有账号会退出登录、网页数据被删除，只留一个新账号；其他设置不变。")
+            } message: { action in
+                switch action {
+                case .clear:
+                    Text("所有账号会退出登录、网页数据被删除，只留一个新账号；其他设置不变。")
+                case .factory:
+                    Text("所有账号、网页数据和设置（含 API Key）都会删除并恢复默认，免责声明也需要重新阅读并同意。")
+                case .factoryFinal:
+                    Text("再确认一次：恢复出厂设置后无法撤销。确定要继续吗？")
+                }
             }
             .alert("重命名账号", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("名称", text: $renameDraft)
@@ -132,7 +142,7 @@ struct SettingsView: View {
     }
 
     private var courseSection: some View {
-        GlassSection("课程", footer: "视频倍速：左右拖动滑块选择，「不调整」就按网页原来的速度；任务点要求观看时长时会自动取消倍速。等待时间：每次填题、开始任务或发送验证请求前先等一会儿，0–10 秒（0 为不等待），默认 1 秒，实际会上下浮动 25%。轻点「等待时间」展开滚轮，上下滚动选择，再点一次收起。「自动静音」让课程视频静音播放（开启后台保活时改为 1% 音量）。改完自动保存，下次打开课程页面时生效；「使用旧版主页」在下次点主页或重启后生效。", order: 0) {
+        GlassSection("课程", footer: "视频倍速：左右拖动滑块选择，「不调整」就按网页原来的速度；任务点要求观看时长时会自动取消倍速。等待时间：每次填题、开始任务或发送验证请求前先等一会儿，0–10 秒（0 为不等待），默认 1 秒，实际会上下浮动 25%。轻点「等待时间」展开滚轮，上下滚动选择，再点一次收起。「自动静音」让课程视频静音播放（开启后台保活时改为 1% 音量）。改完自动保存，下次打开课程页面时生效；「使用旧版主页」在下次点主页或重启后生效。「网页可滚动修复」（默认开启）让内容被裁掉、无法滑动的课程网页可以上下滚动；如果用户发现网页排版异常，可以关掉它，重启应用后生效。", order: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     SettingsIcon("视频倍速", symbol: "gauge.with.dots.needle.67percent", color: .blue)
@@ -181,6 +191,15 @@ struct SettingsView: View {
                 app.setGeneral(general)
             })) {
                 SettingsIcon("使用旧版主页", symbol: "house.fill", color: .gray)
+            }
+            .iconRow()
+            // Build 25: separate small page script for clipped / unscrollable course pages.
+            Toggle(isOn: Binding(get: { app.config.device.pageScrollFix }, set: { value in
+                var device = app.config.device
+                device.pageScrollFix = value
+                app.setDevice(device)
+            })) {
+                SettingsIcon("网页可滚动修复", symbol: "arrow.up.and.down.text.horizontal", color: .teal)
             }
             .iconRow()
         }
@@ -339,7 +358,7 @@ struct SettingsView: View {
     }
 
     private var deviceSection: some View {
-        GlassSection("运行", footer: "iOS 会暂停后台应用里的网页。「静音音频」只让应用本身留在后台；「后台保活（实验性）」在课程网页里播放听不见的声音，并让课程视频以 1% 音量播放，尽量让网页在后台和锁屏时继续运行，但不能保证一定有效。运行时每 10 秒在「日志 → 保活」记一次心跳，可用来检查后台有没有被暂停；如果听到课程声音，请关掉这一项。运行中灵动岛和锁屏会显示实时进度（可在系统设置 → uXueScript → 实时活动中关闭）。", order: 3) {
+        GlassSection("运行", footer: "iOS 会暂停后台应用里的网页。「静音音频」只让应用本身留在后台；「后台保活（实验性）」在课程网页里播放听不见的声音，并让课程视频以 1% 音量播放，尽量让网页在后台和锁屏时继续运行，但不能保证一定有效。运行时每 10 秒在「日志 → 保活」记一次心跳，可用来检查后台有没有被暂停；如果听到课程声音，请关掉这一项。运行中灵动岛和锁屏会显示实时进度（可在系统设置 → uXueScript → 实时活动中关闭）。「运行完成通知」（默认开启）在一次运行结束时发一条通知，写明完成了几节、几处出错或卡住被跳过；运行中途不打扰，用户自己停止的运行不提醒，点通知只会打开应用。第一次开启时系统会询问是否允许通知。", order: 3) {
             Toggle(isOn: Binding(get: { app.config.device.keepScreenOn }, set: { value in
                 var device = app.config.device
                 device.keepScreenOn = value
@@ -364,11 +383,28 @@ struct SettingsView: View {
                 SettingsIcon("后台保活（实验性）", symbol: "bolt.fill", color: .green)
             }
             .iconRow()
+            // Build 25: one local notification with a summary when a run ends.
+            Toggle(isOn: Binding(get: { app.config.device.runNotification }, set: { value in
+                var device = app.config.device
+                device.runNotification = value
+                app.setDevice(device)
+            })) {
+                SettingsIcon("运行完成通知", symbol: "bell.badge.fill", color: .red)
+            }
+            .iconRow()
         }
     }
 
     private var generalSection: some View {
-        GlassSection("通用", footer: "「日志级别」决定「日志」页记录得多详细。清除网页数据、恢复出厂设置每次都会先确认。", order: 4) {
+        GlassSection("通用", footer: "「跳过读秒」（默认关闭）开启后，课程、作业和考试的确认弹窗不再倒计时，可以立即点按，但仍需用户自己选择；不影响考试平台本身的计时。「日志级别」决定「日志」页记录得多详细。清除网页数据每次都会先确认；恢复出厂设置要确认两次，之后需要重新阅读并同意免责声明。", order: 4) {
+            Toggle(isOn: Binding(get: { app.config.general.skipCountdown }, set: { value in
+                var general = app.config.general
+                general.skipCountdown = value
+                app.setGeneral(general)
+            })) {
+                SettingsIcon("跳过读秒", symbol: "forward.end.fill", color: .orange)
+            }
+            .iconRow()
             MenuPickerRow("日志级别", selection: Binding(get: { app.config.logLevel.uppercased() }, set: { app.setLogLevel($0) })) {
                 ForEach(logLevels, id: \.self) { Text($0).tag($0) }
             }
@@ -387,7 +423,7 @@ struct SettingsView: View {
     /// Build 18: two rows — the version, and 「关于 uXueScript」 (everything else on its own page).
     private var aboutSection: some View {
         GlassSection("关于", order: 5) {
-            LabeledContent("版本", value: "正式版 \(AppInfo.version) (\(AppInfo.build))")
+            LabeledContent("版本", value: "\(AppInfo.version) (\(AppInfo.build))")
             NavigationLink {
                 AboutView()
             } label: {
@@ -400,6 +436,28 @@ struct SettingsView: View {
                 }
             }
             .cellButton()
+        }
+    }
+
+    private var resetTitle: String {
+        switch confirmAction {
+        case .clear?: return "清除网页数据？"
+        case .factory?: return "恢复出厂设置？"
+        case .factoryFinal?: return "真的要恢复出厂设置吗？"
+        case nil: return ""
+        }
+    }
+
+    private func runReset(factory: Bool) {
+        busy = true
+        Task {
+            do {
+                try await app.reset(factory: factory)
+            } catch {
+                self.error = Solver.describe(error)
+            }
+            busy = false
+            reloadDrafts()
         }
     }
 

@@ -146,7 +146,7 @@ struct AISettingsView: View {
     // MARK: Sections
 
     private var providerSection: some View {
-        GlassSection("服务商", footer: "选择 AI 答题用的服务商。带图片的题目需要模型支持识图。", order: 0) {
+        GlassSection("服务商", footer: "选择 AI 答题用的服务商。带图片的题目需要模型支持识图。章节测验填完后会自动提交（作业和考试仍需手动提交），模型答案可能有误。", order: 0) {
             MenuPickerRow("服务商", selection: Binding(get: { providerID }, set: { id in
                 run { try app.switchProvider(id) }
             })) {
@@ -245,7 +245,7 @@ struct AISettingsView: View {
     }
 
     private var connectionSection: some View {
-        GlassSection("接口", footer: "接口地址填完整的请求地址。API Key 至少 12 个英文字符，点「测试连接」、离开输入框或切换服务商时会自动保存，存在 iOS 钥匙串里（自签安装不支持钥匙串时改存应用内受保护的文件）。想删除 API Key：清空输入框后点「保存 API Key」，确认后删除。", order: 2) {
+        GlassSection("接口", footer: "接口地址填完整的请求地址。API Key 至少 12 个英文字符，点「测试连接」、离开输入框或切换服务商时会自动保存，存在 iOS 钥匙串里（自签安装不支持钥匙串时改存应用内受保护的文件）。想删除 API Key：清空输入框后点「保存 API Key」，确认后删除。\n\n\(RunNotices.aiFooter)", order: 2) {
             if let provider {
                 let editable = provider.isCustom || providerID == "ollama"
                 TextField("https://api.example.com/v1/chat/completions", text: $endpointDraft)

@@ -92,6 +92,9 @@ struct OptionsConfig: Codable, Equatable {
 /// Missing fields keep their defaults; concurrency and batch size are non-zero like `NonZeroU32`.
 struct GeneralConfig: Codable, Equatable {
     var oldHome: Bool = false
+    /// Upstream v2.6.0 `skip_countdown` 「跳过读秒」: course confirms open with their confirm button
+    /// enabled at once (no reading countdown); the user still has to choose. Default off.
+    var skipCountdown: Bool = false
     var concurrency: Int = 10
     var batchSize: Int = 5
 
@@ -101,6 +104,7 @@ struct GeneralConfig: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = GeneralConfig()
         oldHome = (try? c.decodeIfPresent(Bool.self, forKey: .oldHome)) ?? defaults.oldHome
+        skipCountdown = (try? c.decodeIfPresent(Bool.self, forKey: .skipCountdown)) ?? defaults.skipCountdown
         let concurrency = (try? c.decodeIfPresent(Int.self, forKey: .concurrency)) ?? defaults.concurrency
         self.concurrency = concurrency > 0 ? concurrency : defaults.concurrency
         let batchSize = (try? c.decodeIfPresent(Int.self, forKey: .batchSize)) ?? defaults.batchSize
@@ -159,6 +163,12 @@ struct DeviceConfig: Codable, Equatable {
     var backgroundAudio: Bool = true
     /// 后台保活（实验）: inaudible AudioContext in the course page + course media unmuted at 1%.
     var pageKeepAlive: Bool = true
+    /// Build 25: 「运行完成通知」 — one local notification with a summary when a run ends (default on;
+    /// needs the system permission).
+    var runNotification: Bool = true
+    /// Build 25: 「网页可滚动修复」 — a small separate user script that lets locked-height course page
+    /// containers / iframes scroll (default on; applies to course pages created after the change).
+    var pageScrollFix: Bool = true
 
     init() {}
 
@@ -167,6 +177,8 @@ struct DeviceConfig: Codable, Equatable {
         keepScreenOn = (try? c.decodeIfPresent(Bool.self, forKey: .keepScreenOn)) ?? true
         backgroundAudio = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundAudio)) ?? true
         pageKeepAlive = (try? c.decodeIfPresent(Bool.self, forKey: .pageKeepAlive)) ?? true
+        runNotification = (try? c.decodeIfPresent(Bool.self, forKey: .runNotification)) ?? true
+        pageScrollFix = (try? c.decodeIfPresent(Bool.self, forKey: .pageScrollFix)) ?? true
     }
 }
 
@@ -289,7 +301,7 @@ struct AppConfigData: Codable {
 }
 
 enum AppInfo {
-    /// The iOS app's own version (CFBundleShortVersionString, app + Live Activity): 1.0 = 正式版 1.0
+    /// The iOS app's own version (CFBundleShortVersionString, app + Live Activity): always 1.0
     /// (build 17). Shown in the UI only.
     static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -298,10 +310,10 @@ enum AppInfo {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
     }
     /// Version of the shared uXueScript scripts / config / provider presets this port is built from
-    /// (upstream unraous/uxuescript v2.5.12). Kept separate from the app version (build 17): the
+    /// (upstream unraous/uxuescript v2.6.0 since build 25; v2.5.12 before). Kept separate from the app version (build 17): the
     /// config file's `version` (built-in provider refresh on change) and the LLM User-Agent stay on
     /// the upstream version, exactly as before the app moved to 1.0.
-    static let coreVersion = "2.5.12"
+    static let coreVersion = "2.6.0"
     static let homepage = "https://github.com/unraous/uxuescript"
     static let desktopUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15"

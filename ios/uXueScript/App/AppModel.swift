@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
         self.config = config
         self.loadWarning = warning
         AppLog.shared.setMinimumLevel(config.logLevel)
+        RunNotifier.shared.enabled = config.device.runNotification
         if let warning { logWarn(warning) }
         logInfo("uXueScript iOS \(AppInfo.version) (\(AppInfo.build))（脚本 \(AppInfo.coreVersion)）启动，恢复 \(config.tabs.items.count) 个账号")
         // Build 13 (课程 tap crash): the web views below must be created after UIApplicationMain
@@ -377,6 +378,9 @@ final class AppModel: ObservableObject {
             config = fresh
             KeyStore.removeAll()
             AppLog.shared.setMinimumLevel(fresh.logLevel)
+            RunNotifier.shared.enabled = fresh.device.runNotification
+            // Build 25: 恢复出厂设置 also resets disclaimerSeen → the forced read comes up again.
+            DisclaimerGate.shared.resetForFactory()
         } else {
             var copy = config
             copy.tabs = tabs
@@ -417,7 +421,10 @@ final class AppModel: ObservableObject {
     }
 
     func setDevice(_ device: DeviceConfig) {
+        let notifyTurnedOn = device.runNotification && !config.device.runNotification
         mutate { $0.device = device }
+        RunNotifier.shared.enabled = device.runNotification
+        if notifyTurnedOn { RunNotifier.shared.requestAuthorizationIfNeeded() }
         applyRunningStateNow()
     }
 
