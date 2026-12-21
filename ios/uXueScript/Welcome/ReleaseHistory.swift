@@ -4,8 +4,8 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26); build 27: 1.2 Beta (27) (the upstream script version is shown
-/// separately in 关于 only). Pure data, unit-tested (every build 1…27 present, order, dates, commits,
+/// 「1.0 (n)」; build 26: 1.1 (26); build 27 on: 1.2 Beta (n) (the upstream script version is shown
+/// separately in 关于 only). Pure data, unit-tested (every build 1…28 present, order, dates, commits,
 /// sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
     case added, improved, fixed, known
@@ -82,7 +82,25 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
-        BuildRelease(build: 27, date: "2026-12-21", commit: "22097a3", notes: [
+        BuildRelease(build: 28, date: "2026-12-21", commit: "9b3bc5b", notes: [
+            "设置里的说明文字精简了，每项只留一两句，下一个选项不用再往下翻很久",
+            "新增「使用说明」：设置 › 关于 › 使用说明，按主题展开查看详细说明",
+            "欢迎语更丰富，每次打开随机且不重复上一条",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "使用说明（设置 › 关于 › 使用说明）：开始使用、课程页操作、任务点与提交、AI 设置与答题方式、讨论自动回帖规则、运行通知与日志、常见问题与恢复出厂，一共七组，轻点标题展开、再点收起。原来写在设置脚注里的详细说明都搬到了这里，内容一条没少。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "精简设置说明文字：设置、AI 设置、答题方式、进度页和倍速面板的脚注都缩短到一两句，只留这一项做什么和最要紧的提醒（比如默认关闭、重启后生效、实验性不保证有效）。",
+                "欢迎语更丰富，每次打开随机且不重复上一条：每个时段又加了一批日常问候，还多了一组全天通用的问候；每次打开本软件都会随机挑一条，不会和上一条相同，也会避开最近的 5 条。欢迎语里也不再用第二人称。",
+                "设置 › 关于 里的三行（使用说明、版本、关于 uXueScript）都加上了和其他行一样的小图标，左边对齐。",
+                "这次只改了文字、欢迎语和新页面，所有功能和默认设置都没有变。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "1.2 Beta 的 DeepSeek 网页版仍是实验功能，还没在真机上完整跑通。",
+            ]),
+        ]),
+        BuildRelease(build: 27, date: "2026-12-21", commit: "8887b04", notes: [
             "1.2 Beta：实验性的「DeepSeek 网页版」答题方式来啦，默认关闭",
             "在 AI 设置 › 答题方式 里选上，登录一次 DeepSeek 网页，章节测验和作业的文字题就能发给它",
             "出了问题只跳过这批题并提示，一键就能切回 API；考试始终用 API",
