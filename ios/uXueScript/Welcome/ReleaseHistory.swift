@@ -82,7 +82,7 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
-        BuildRelease(build: 27, date: "2026-12-21", commit: "9810f1c", notes: [
+        BuildRelease(build: 27, date: "2026-12-21", commit: "22097a3", notes: [
             "1.2 Beta：实验性的「DeepSeek 网页版」答题方式来啦，默认关闭",
             "在 AI 设置 › 答题方式 里选上，登录一次 DeepSeek 网页，章节测验和作业的文字题就能发给它",
             "出了问题只跳过这批题并提示，一键就能切回 API；考试始终用 API",
