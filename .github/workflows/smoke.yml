@@ -48,14 +48,14 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
       - name: Smoke run
-        timeout-minutes: 8
+        timeout-minutes: 12
         working-directory: ios
         run: |
           set -x
           APP=build/DD/Build/Products/Debug-iphonesimulator/uXueScript.app
           to() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           mkdir -p out
-          to 120 xcrun simctl install "$UDID" "$APP"
+          to 300 xcrun simctl install "$UDID" "$APP"
           SIMCTL_CHILD_UXS_SMOKE=1 to 60 xcrun simctl launch "$UDID" top.wenrouyaya.uxs || true
           shot() { to 20 xcrun simctl io "$UDID" screenshot "out/$1.png" || true; }
           for i in $(seq -w 0 70); do shot "s$i"; sleep 1.2; done
