@@ -48,7 +48,7 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
       - name: Smoke run
-        timeout-minutes: 12
+        timeout-minutes: 30
         working-directory: ios
         run: |
           set -x
@@ -57,23 +57,35 @@ jobs:
           mkdir -p out
           to 300 xcrun simctl install "$UDID" "$APP"
           SIMCTL_CHILD_UXS_SMOKE=1 to 60 xcrun simctl launch "$UDID" top.wenrouyaya.uxs || true
-          shot() { to 20 xcrun simctl io "$UDID" screenshot "out/$1.png" || true; }
-          for i in $(seq -w 0 48); do shot "s$i"; sleep 1.2; done
+          shot() { to 40 xcrun simctl io "$UDID" screenshot "out/$1.png" || true; }
+          alive() { pgrep -fl "uXueScript.app/uXueScript" >> out/ps.txt && echo "alive $1" >> out/ps.txt || echo "NOT RUNNING $1" >> out/ps.txt; }
           DATA=$(to 30 xcrun simctl get_app_container "$UDID" top.wenrouyaya.uxs data || true)
+          T0=$(date +%s)
+          at() { while [ $(( $(date +%s) - T0 )) -lt "$1" ]; do sleep 0.5; done; }
+          at 3;  alive t3;  shot t03-launch
+          at 7;  shot t07-gate
+          at 15; alive t15; shot t15-settings-top
+          at 20; shot t20-settings-bottom
+          at 27; shot t27-guide-collapsed
+          at 33; shot t33-guide-open
+          at 38; shot t38-guide-middle
+          at 45; shot t45-guide-ai
+          at 52; alive t52; shot t52-end
           cp "$DATA/Documents/smoke.txt" out/ 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/*uXueScript* out/ 2>/dev/null || true
           # Relaunches: the greeting must change every time (same time slot).
           for n in 2 3 4; do
             to 20 xcrun simctl terminate "$UDID" top.wenrouyaya.uxs || true
             sleep 2
             SIMCTL_CHILD_UXS_SMOKE=greet to 60 xcrun simctl launch "$UDID" top.wenrouyaya.uxs || true
-            sleep 7; shot "relaunch$n"
+            sleep 8; alive relaunch$n; shot "relaunch$n"
           done
-          pgrep -fl "uXueScript.app/uXueScript" > out/ps.txt || true
           cp "$DATA/Documents/smoke.txt" out/ 2>/dev/null || true
           cp "$DATA/Documents/greetings.txt" out/ 2>/dev/null || true
           cp "$DATA"/Documents/logs/*.log out/ 2>/dev/null || true
-          cat out/smoke.txt out/greetings.txt || true
+          cat out/ps.txt out/smoke.txt out/greetings.txt || true
           cp ~/Library/Logs/DiagnosticReports/*uXueScript* out/ 2>/dev/null || true
+          to 60 xcrun simctl spawn "$UDID" log show --last 10m --style compact --predicate 'process == "uXueScript"' > out/oslog.txt 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
