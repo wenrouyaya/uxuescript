@@ -87,7 +87,7 @@ struct AboutView: View {
                 .accessibilityHidden(true)
             Text("uXueScript")
                 .font(.title2.weight(.bold))
-            Text("正式版 \(AppInfo.version)（build \(AppInfo.build)）")
+            Text("版本 \(AppInfo.version) (\(AppInfo.build))")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Text("脚本版本 \(AppInfo.coreVersion)")
@@ -156,27 +156,7 @@ enum AboutContent {
 struct DisclaimerView: View {
     var body: some View {
         GlassPageStack {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(DisclaimerContent.title)
-                    .font(.title2.weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                Text(DisclaimerContent.intro)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, RowMetrics.horizontalPadding + RowMetrics.sideMargin)
-            .padding(.top, 8)
-            .textSelection(.enabled)
-            .revealItem(.text, delay: 0)
-            ForEach(Array(DisclaimerContent.sections.enumerated()), id: \.offset) { index, section in
-                GlassSection(section.title, order: index + 1) {
-                    ForEach(section.items, id: \.title) { item in
-                        DisclaimerItemRow(item: item)
-                    }
-                }
-            }
+            DisclaimerSections()
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background { AmbientBackground(animated: false) }
@@ -184,6 +164,46 @@ struct DisclaimerView: View {
         .pageEntrance()
         .navigationTitle("免责声明")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Build 25: the disclaimer text itself (title, intro, 一/二/三), shared by 关于 › 免责声明 (read-only,
+/// no countdown) and the forced read on launch (DisclaimerGateView). Below it a caption that is not
+/// part of the verbatim text: chapter quizzes are submitted automatically (upstream v2.6.0).
+struct DisclaimerSections: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(DisclaimerContent.title)
+                .font(.title2.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+            Text(DisclaimerContent.intro)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, RowMetrics.horizontalPadding + RowMetrics.sideMargin)
+        .padding(.top, 8)
+        .textSelection(.enabled)
+        .revealItem(.text, delay: 0)
+        ForEach(Array(DisclaimerContent.sections.enumerated()), id: \.offset) { index, section in
+            GlassSection(section.title, order: index + 1) {
+                ForEach(section.items, id: \.title) { item in
+                    DisclaimerItemRow(item: item)
+                }
+            }
+        }
+        Label {
+            Text(RunNotices.autoSubmitNote)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.bubble")
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, RowMetrics.horizontalPadding + RowMetrics.sideMargin)
+        .revealItem(.text, delay: PageRevealTiming.cardDelay(section: DisclaimerContent.sections.count + 1))
     }
 }
 

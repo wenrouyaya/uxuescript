@@ -72,6 +72,8 @@ struct UXSApp: App {
 struct RootView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var layer = LayerModel.shared
+    /// Build 25: the forced 《免责声明与隐私政策》 read (shown above both layers until agreed).
+    @ObservedObject private var disclaimer = DisclaimerGate.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Build 19: the system colour scheme, handed down as `systemDark`. Build 20: nothing in the app
     /// sets a colour scheme any more, so this is always the system's; it feeds `ThemeStore`.
@@ -112,6 +114,14 @@ struct RootView: View {
                     .transition(WelcomeLayerTransition(motion: !reduceMotion))
                     .zIndex(1)
             }
+
+            // Build 25: forced disclaimer read (disclaimerSeen = 0), after the launch intro. An opaque
+            // sibling above everything, mounted only while shown; the layers below keep running.
+            if disclaimer.showing {
+                DisclaimerGateView()
+                    .transition(.opacity)
+                    .zIndex(2)
+            }
         }
         .environment(\.systemDark, scheme == .dark)
         .onAppear {
@@ -120,6 +130,11 @@ struct RootView: View {
             ThemeStore.shared.update(welcome: app.config.welcome, systemDark: scheme == .dark)
             BackgroundFlow.shared.set(enabled: app.config.welcome.backgroundFlow)
             LayerModel.shared.launch(running: app.anyRunning)
+            // Build 25: the forced disclaimer comes up once the 「欢迎回来」 intro is over (one
+            // run-loop turn later, outside this update).
+            LayerModel.shared.whenIntroIdle {
+                DispatchQueue.main.async { DisclaimerGate.shared.arm() }
+            }
             // Build 14: the web stage enters the window one run-loop turn later, outside this
             // SwiftUI update (inserting into the window re-enters SwiftUI's update; see AppModel).
             DispatchQueue.main.async {

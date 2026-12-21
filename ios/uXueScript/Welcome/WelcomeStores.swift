@@ -264,3 +264,43 @@ final class DailyStatsStore: ObservableObject {
         }
     }
 }
+
+/// Build 25: shows the forced 《免责声明与隐私政策》 read (DisclaimerConsent) once the launch intro is
+/// over. `pending` is read once at init from UserDefaults; `arm()` is called by RootView after the
+/// 「欢迎回来」 intro (LayerModel.whenIntroIdle), so the gate never blocks AppModel.bootstrap, the
+/// launch order or the web preload — it only covers the screen until the user agrees.
+final class DisclaimerGate: ObservableObject {
+    static let shared = DisclaimerGate()
+
+    /// The gate is on screen.
+    @Published private(set) var showing = false
+    private var pending: Bool
+    private var armed = false
+
+    private init() {
+        pending = DisclaimerConsent.needsForcedRead(DisclaimerConsent.read())
+    }
+
+    /// Called once the launch intro has finished (or at once when none plays).
+    func arm() {
+        guard !armed else { return }
+        armed = true
+        if pending && !showing { showing = true }
+    }
+
+    /// 「我已阅读并同意」 after the countdown: 1 is saved before the gate goes away.
+    func agree() {
+        DisclaimerConsent.markSeen()
+        pending = false
+        if showing { withAnimation(.smooth(duration: 0.3)) { showing = false } }
+        logInfo("用户已阅读并同意《免责声明与隐私政策》")
+        RunNotifier.shared.requestAuthorizationIfNeeded()
+    }
+
+    /// 恢复出厂设置: back to 0, and the gate comes up again (as after a fresh install).
+    func resetForFactory() {
+        DisclaimerConsent.reset()
+        pending = true
+        if armed && !showing { showing = true }
+    }
+}
