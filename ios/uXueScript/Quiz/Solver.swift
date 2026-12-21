@@ -160,7 +160,7 @@ enum Solver {
         guard let content = (json.pointer("/choices/0/message/content") ?? json.pointer("/message/content"))?.stringValue else {
             throw QuizError("无法从 \(snapshot.provider.name) 响应提取文本。原始响应: \(json.serialized)")
         }
-        return try PromptBuilder.parseAnswers(content, questions: batch.questions.map { $0.question })
+        return try PromptBuilder.parseAnswerList(content)
     }
 
     // MARK: protocol/responses.rs
@@ -196,7 +196,7 @@ enum Solver {
         guard let text else {
             throw QuizError("无法从 OpenAI 响应提取文本。原始响应: \(json.serialized)")
         }
-        return try PromptBuilder.parseAnswers(text, questions: batch.questions.map { $0.question })
+        return try PromptBuilder.parseAnswerList(text)
     }
 
     // MARK: protocol/gemini.rs
@@ -227,7 +227,7 @@ enum Solver {
         guard let text = json.pointer("/candidates/0/content/parts/0/text")?.stringValue else {
             throw QuizError("无法从 Google 响应提取文本。原始响应: \(json.serialized)")
         }
-        return try PromptBuilder.parseAnswers(text, questions: batch.questions.map { $0.question })
+        return try PromptBuilder.parseAnswerList(text)
     }
 
     // MARK: llm.rs
@@ -243,8 +243,8 @@ enum Solver {
         }
     }
 
-    /// Only answer-format errors are re-requested, at most twice per batch.
-    private static func solveBatch(_ snapshot: ProviderSnapshot, model: String, batch: Batch, pool: RequestPool) async throws -> [AnswerItem] {
+    /// Only answer-format errors (unparsable reply) are re-requested, at most twice per request.
+    private static func requestAnswers(_ snapshot: ProviderSnapshot, model: String, batch: Batch, pool: RequestPool) async throws -> [AnswerItem] {
         let maxRetries = 2
         let prompt = try await PromptBuilder.build(batch)
         var attempt = 0
@@ -256,6 +256,42 @@ enum Solver {
                 attempt += 1
             }
         }
+    }
+
+    /// 1.1 (26): every answer is checked against its question (`AnswerCheck`); the questions that
+    /// fail are asked once more on their own, and what still fails is skipped (not filled) and
+    /// logged. A batch with no acceptable answer at all fails like before.
+    private static func solveBatch(_ snapshot: ProviderSnapshot, model: String, batch: Batch, pool: RequestPool,
+                                   original: [String: String]) async throws -> [AnswerItem] {
+        let questions = batch.questions.map { $0.question }
+        var review = AnswerCheck.review(try await requestAnswers(snapshot, model: model, batch: batch, pool: pool),
+                                        questions: questions)
+        func list(_ failed: [(id: String, reason: String)]) -> String {
+            failed.map { "\(QuestionAliases.describe($0.id, original: original))：\($0.reason)" }.joined(separator: "；")
+        }
+        if !review.failed.isEmpty {
+            logWarn("答案自查未通过 \(review.failed.count) 题，重新询问一次：\(list(review.failed))")
+            let failedIDs = Set(review.failed.map { $0.id })
+            var retry = batch
+            retry.questions = batch.questions.filter { failedIDs.contains($0.question.data.id) }
+            do {
+                let again = AnswerCheck.review(try await requestAnswers(snapshot, model: model, batch: retry, pool: pool),
+                                               questions: retry.questions.map { $0.question })
+                review.answers += again.answers
+                review.failed = again.failed
+            } catch {
+                logWarn("重新询问失败：\(describe(error))")
+            }
+            if !review.failed.isEmpty {
+                logWarn("以下题目两次自查都未通过，已跳过不填：\(list(review.failed))")
+            }
+        }
+        if review.answers.isEmpty {
+            throw QuizError("没有通过自查的答案：\(list(review.failed))")
+        }
+        // Question order, like before.
+        let order = Dictionary(uniqueKeysWithValues: questions.enumerated().map { ($1.data.id, $0) })
+        return review.answers.sorted { (order[$0.index] ?? 0) < (order[$1.index] ?? 0) }
     }
 
     static func describe(_ error: Error) -> String {
@@ -273,7 +309,9 @@ enum Solver {
             throw QuizError("未为提供商 [\(provider.name)] 选择有效模型")
         }
         let model = provider.models[index]
-        let batches = try Batcher.prepare(folio, size: general.batchSize)
+        // 1.1 (26): page-local aliases (page_1 …) in the prompt; answers come back on the page's ids.
+        let (aliased, original) = QuestionAliases.apply(folio)
+        let batches = try Batcher.prepare(aliased, size: general.batchSize)
         let questionCount = batches.reduce(0) { $0 + $1.questions.count }
         logDebug("将使用 [\(provider.name)] 提供商模型 [\(model)] 进行推理 (题目总数: \(questionCount), 分组大小: \(general.batchSize), 最大并发: \(general.concurrency))")
 
@@ -286,10 +324,13 @@ enum Solver {
             for (offset, batch) in batches.enumerated() {
                 group.addTask {
                     do {
-                        let answers = try await solveBatch(snapshot, model: model, batch: batch, pool: pool)
+                        let answers = try await solveBatch(snapshot, model: model, batch: batch, pool: pool,
+                                                           original: original)
                         return (offset, .success(answers))
                     } catch {
-                        let message = "题号 \(batch.firstID)–\(batch.lastID) 求解失败，未提交答案: \(describe(error))"
+                        let first = original[batch.firstID] ?? batch.firstID
+                        let last = original[batch.lastID] ?? batch.lastID
+                        let message = "题号 \(first)–\(last) 求解失败，未提交答案: \(describe(error))"
                         return (offset, .failure(QuizError(message)))
                     }
                 }
@@ -322,7 +363,7 @@ enum Solver {
             }
             logWarn(message)
         }
-        return answers
+        return QuestionAliases.restore(answers, original: original)
     }
 
     /// quiz.rs `solve`: decrypt with the font table, then solve with the active provider.

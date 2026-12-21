@@ -663,6 +663,12 @@ do {
     expect(ReleaseHistory.shownCommit(for: b26Release, runningBuild: 26, runningCommit: "$(UXS_BUILD_COMMIT)") == b26Release.commit, "unexpanded stamp → stored")
     expect(ReleaseHistory.shownCommit(for: b25Release, runningBuild: 26, runningCommit: "abcdef1") == "6fb4a8e", "other builds → stored")
     expect(ReleaseHistory.version(ofBuild: 25) == "1.0" && ReleaseHistory.version(ofBuild: 26) == "1.1", "version by build")
+    // 1.1 (26): its entry explains every new option (what, default, how to use) in 用户/我们 wording.
+    let b26 = (b26Release.notes + b26Release.sections.flatMap(\.items)).joined()
+    for option in ["讨论任务点自动回帖", "作业全部作答后自动提交", "提交前复核", "观看时长任务保留倍速", "自查", "page_1"] {
+        expect(b26.contains(option), "b26 describes \(option)")
+    }
+    expect(b26.contains("默认关闭") && b26.contains("设置 › 任务点与提交"), "b26 defaults + where")
     // Build 26: 关于 › 配色 counts the real theme list: 24 gradients + 纯白 + 纯黑 = 26.
     expect(ThemeCatalog.gradientThemeCount == 24 && ThemeCatalog.solidThemeCount == 2 && ThemeCatalog.fixedThemeCount == 26, "theme count 26")
     for option in ["运行完成通知", "跳过读秒", "网页可滚动修复", "我已阅读并同意"] {

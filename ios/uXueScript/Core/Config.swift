@@ -77,6 +77,17 @@ struct OptionsConfig: Codable, Equatable {
     var muteWebview: Bool = true
     var lockSpeed: Double? = nil
     var switchingCd: Double? = 1.0
+    /// 1.1 (26), all default OFF and passed to the page scripts with the other course options
+    /// (`options` bridge command → injected runtime.js `config`):
+    /// 讨论任务点自动回帖 (discuss.js).
+    var autoDiscuss: Bool = false
+    /// 观看时长任务保留倍速: videos that only require a watch duration keep the 倍速 (tasks.js /
+    /// video.js); 「不可倍速」 tasks always play at 1×.
+    var keepSpeedOnWatchDuration: Bool = false
+    /// 作业全部作答后自动提交 (work.js): only when every question has an answer.
+    var autoSubmitWork: Bool = false
+    /// 提交前复核: before any automatic submit (chapter quiz, homework) a native review asks first.
+    var reviewBeforeSubmit: Bool = false
 
     init() {}
 
@@ -85,6 +96,10 @@ struct OptionsConfig: Codable, Equatable {
         muteWebview = (try? c.decodeIfPresent(Bool.self, forKey: .muteWebview)) ?? true
         lockSpeed = try? c.decodeIfPresent(Double.self, forKey: .lockSpeed)
         switchingCd = try? c.decodeIfPresent(Double.self, forKey: .switchingCd)
+        autoDiscuss = (try? c.decodeIfPresent(Bool.self, forKey: .autoDiscuss)) ?? false
+        keepSpeedOnWatchDuration = (try? c.decodeIfPresent(Bool.self, forKey: .keepSpeedOnWatchDuration)) ?? false
+        autoSubmitWork = (try? c.decodeIfPresent(Bool.self, forKey: .autoSubmitWork)) ?? false
+        reviewBeforeSubmit = (try? c.decodeIfPresent(Bool.self, forKey: .reviewBeforeSubmit)) ?? false
     }
 }
 

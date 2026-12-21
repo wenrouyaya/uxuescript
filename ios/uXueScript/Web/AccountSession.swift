@@ -579,6 +579,10 @@ extension AccountSession: WKScriptMessageHandler {
                 "muteWebview": .bool(options.muteWebview),
                 "lockSpeed": JSON.from(options.lockSpeed),
                 "switchingCd": JSON.from(options.switchingCd),
+                "autoDiscuss": .bool(options.autoDiscuss),
+                "keepSpeedOnWatchDuration": .bool(options.keepSpeedOnWatchDuration),
+                "autoSubmitWork": .bool(options.autoSubmitWork),
+                "reviewBeforeSubmit": .bool(options.reviewBeforeSubmit),
             ])))
 
         case "platform":

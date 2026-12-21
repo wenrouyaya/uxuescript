@@ -118,6 +118,34 @@ enum PromptBuilder {
         return assemble(batch, images: images, system: system)
     }
 
+    /// 1.1 (26): the reply as a list (a bare array or `{"answers": [...]}`); format errors throw
+    /// `AnswerError` (re-requested). Per-question checks are `AnswerCheck.review`.
+    static func parseAnswerList(_ content: String) throws -> [AnswerItem] {
+        let parsed: JSON
+        do {
+            parsed = try JSON.parse(content)
+        } catch {
+            throw AnswerError(detail: "JSON 解析失败: \(error.localizedDescription)")
+        }
+        let list: [JSON]
+        if let array = parsed.arrayValue {
+            list = array
+        } else if let answers = parsed["answers"]?.arrayValue {
+            list = answers
+        } else {
+            throw AnswerError(detail: "JSON 解析失败: data did not match any variant of untagged enum Output")
+        }
+        return try list.map { item in
+            guard let index = item["index"]?.stringValue,
+                  let explanation = item["explanation"]?.stringValue,
+                  let content = item["content"]?.stringValue
+            else {
+                throw AnswerError(detail: "JSON 解析失败: data did not match any variant of untagged enum Output")
+            }
+            return AnswerItem(index: index, explanation: explanation, content: content)
+        }
+    }
+
     /// answers.rs `parse`: accepts a bare array or `{"answers": [...]}`, checks count, ids,
     /// non-empty content and blank counts, and returns answers in input order.
     static func parseAnswers(_ content: String, questions: [Question]) throws -> [AnswerItem] {

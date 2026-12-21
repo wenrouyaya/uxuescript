@@ -153,14 +153,39 @@ struct PromptLayer: View {
     @ObservedObject var session: AccountSession
     @EnvironmentObject private var app: AppModel
 
+    /// The open prompt, split into the glass card and the 「提交前复核」 review sheet (1.1).
+    private var open: PromptRequest? { session.prompt.flatMap { $0.isOpen ? $0 : nil } }
+    private var card: PromptRequest? { open.flatMap { SubmitReview.isReview($0.title) ? nil : $0 } }
+    private var review: PromptRequest? { open.flatMap { SubmitReview.isReview($0.title) ? $0 : nil } }
+
     var body: some View {
-        if let prompt = session.prompt, prompt.isOpen {
-            ConfirmCard(prompt: prompt, skipCountdown: app.config.general.skipCountdown) { value in
-                session.prompt = nil
-                prompt.finish(value)
+        ZStack {
+            // Hit-testing off: an empty layer never covers the course page.
+            Color.clear.allowsHitTesting(false)
+            if let card {
+                Color.black.opacity(0.2)
+                    .ignoresSafeArea()
+                    .transition(PromptTransition.backdrop)
+                ConfirmCard(prompt: card, skipCountdown: app.config.general.skipCountdown) { value in
+                    answer(card, value)
+                }
+                .id(card.id)
+                .transition(PromptTransition.card)
             }
-            .id(prompt.id)
         }
+        // 1.1 (26, user 14:23): Apple-alert entrance / exit of the card only (PromptTransition).
+        .animation(PromptTransition.animation, value: card?.id)
+        .sheet(item: Binding(get: { review }, set: { _ in })) { prompt in
+            SubmitReviewView(prompt: prompt) { value in answer(prompt, value) }
+                .environmentObject(app)
+        }
+    }
+
+    /// Exactly once: the request's own `finish` clears its completion before calling it.
+    private func answer(_ prompt: PromptRequest, _ value: Bool) {
+        guard prompt.isOpen else { return }
+        if session.prompt === prompt { session.prompt = nil }
+        prompt.finish(value)
     }
 }
 
@@ -169,6 +194,8 @@ private struct ConfirmCard: View {
     let onAnswer: (Bool) -> Void
     @State private var remaining: Int
     @State private var answered = false
+    /// 1.1: the buttons take taps only once the entrance has settled (no answer mid-transition).
+    @State private var settled = false
 
     init(prompt: PromptRequest, skipCountdown: Bool, onAnswer: @escaping (Bool) -> Void) {
         self.prompt = prompt
@@ -183,8 +210,7 @@ private struct ConfirmCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         ZStack {
-            // Build 25 (user 13:04): stock presentation, no animation of any kind on prompts.
-            Color.black.opacity(0.2).ignoresSafeArea()
+            // The dimming backdrop is drawn by PromptLayer (it fades on its own, 1.1).
             VStack(alignment: .leading, spacing: 14) {
                 Text(prompt.title ?? "uXueScript")
                     .font(.headline)
@@ -223,6 +249,11 @@ private struct ConfirmCard: View {
             .glassEffect(.regular, in: shape)
             .padding(24)
             .frame(maxWidth: 560)
+            .allowsHitTesting(settled && !answered)
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: UInt64(PromptTransition.duration * 1_000_000_000))
+            settled = true
         }
         .task {
             while remaining > 0 {
