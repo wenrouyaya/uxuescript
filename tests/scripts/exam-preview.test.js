@@ -267,14 +267,24 @@ it("solves new types and fills scoped shared choices, shuffled options, five bla
   );
 });
 
-it("rejects a short entry answer before writing any editor", async () => {
+it("skips a short entry answer before writing any editor (1.1 answer self-check)", async () => {
   const { doc, editors, answerPage } =
     await setup("第一空;第二空;第三空;第四空");
-  await expect(answerPage(doc, SELECTORS.examPreview)).rejects.toThrow(
-    "需要 5 个非空答案",
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  await expect(answerPage(doc, SELECTORS.examPreview)).resolves.toContain(
+    "33（答案未通过自查）",
   );
-  for (const editor of editors.values())
-    expect(editor.setContent).not.toHaveBeenCalled();
+  expect(warn).toHaveBeenCalledWith(
+    expect.stringContaining("填空需要 5 个答案，收到 4 个"),
+  );
+  // 五个空一个都没写；只有另一道论述题照常填写。
+  const written = [...editors.values()].filter(
+    (editor) => editor.setContent.mock.calls.length,
+  );
+  expect(written).toHaveLength(1);
+  expect(written[0].setContent).toHaveBeenCalledWith(
+    expect.stringContaining("论述"),
+  );
 });
 
 it("stops before the next blank if the current save does not complete", async () => {

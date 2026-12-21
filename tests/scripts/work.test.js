@@ -221,7 +221,8 @@ describe("homework takeover", () => {
   it.each([
     { solveError: "模型不可用" },
     {
-      answers: stems.map((_, i) => ({
+      // 1.1：答案自查——选择题都答了不存在的选项 Z、简答题没有答案，一道都填不了。
+      answers: stems.slice(0, 10).map((_, i) => ({
         index: String(i + 1),
         content: "Z",
       })),

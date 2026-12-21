@@ -66,6 +66,8 @@ function setupPreview() {
       <h3>${index + 1}. <span class="colorShallow">(${kind})</span>题干${index + 1}</h3>
       <div class="stem_answer"><div class="answerBg">
         <span data="A" class="num_option">A</span><div class="answer_p">选项</div>
+      </div><div class="answerBg">
+        <span data="B" class="num_option">B</span><div class="answer_p">选项B</div>
       </div></div>
     </div>`,
     )
@@ -85,14 +87,14 @@ it("solves the full page once, fills by displayed number and reports unsupported
           id: "1",
           kind: "单选题",
           stem: "题干1",
-          options: ["A 选项"],
+          options: ["A 选项", "B 选项B"],
           images: [],
         },
         {
           id: "2",
           kind: "多选题",
           stem: "题干2",
-          options: ["A 选项"],
+          options: ["A 选项", "B 选项B"],
           images: [],
         },
       ].map((data) => ({ type: "question", data })),

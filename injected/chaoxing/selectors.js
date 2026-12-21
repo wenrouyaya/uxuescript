@@ -19,6 +19,13 @@ const sharedOptions = {
 
 const workExam = {
   form: "#submitForm",
+  // uXueScript iOS 1.1「作业全部作答后自动提交」（默认关闭，FieldViviee/uxuescript 99a9003）。
+  submit: {
+    button: "a.completeBtn",
+    confirmCandidates: "a, button",
+    donePath: "/mooc2/work/prompt",
+    doneText: /提交成功|本次作业|得分/,
+  },
   question: ".questionLi.singleQuesId",
   number: ".mark_name",
   kind: ".colorShallow",
@@ -176,5 +183,19 @@ export const SELECTORS = {
     pdf: "/ananas/modules/pdf/",
     quiz: "/ananas/modules/work/",
     classroom: "/ananas/modules/zt/classTask/",
+    discuss: "/ananas/modules/insertbbs/",
+  },
+  // uXueScript iOS 1.1 讨论任务点（discuss.js）：章节里的讨论卡片与 groupweb 话题页。
+  discuss: {
+    cardFrame: "#frame_content",
+    topicEntry: "#topicMainDiv[data]",
+    finishedInput: "#isFinished",
+    topicTitle: ".topicDetail_title",
+    topicBody: ".topicDetail_detail",
+    replyItem: ".topicDetail_replyList .topicDetail_replyItem",
+    replyContent: ".replyContent",
+    ownReplyAction: "a, span, i, button, [onclick]",
+    replyInput: ".textareawrap textarea, textarea[placeholder='回复话题']",
+    replyButton: ".addReply",
   },
 };

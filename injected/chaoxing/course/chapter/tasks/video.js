@@ -10,9 +10,10 @@ import { wait, sleep, assert } from "@injected/utils/async.js";
 /**
  * 启动视频，应用音量和倍速配置，独立处理视频互动题与批注。
  * @param {Document} taskDoc 视频任务点文档。
+ * @param {Element} [container] 任务点外层容器。
  * @returns {Promise<void>}
  */
-export const handleVideo = async (taskDoc) => {
+export const handleVideo = async (taskDoc, container) => {
   console.info("开始处理Video任务点");
   const launchBtn = await wait.element(
     null,
@@ -32,7 +33,20 @@ export const handleVideo = async (taskDoc) => {
   });
   if (!isStarted) throw new Error("视频多次尝试无法启动播放");
 
-  if (config.lockSpeed != null) applySpeed(videoEl, config.lockSpeed);
+  // uXueScript iOS 1.1「观看时长任务保留倍速」（默认关闭，FieldViviee/uxuescript 8344755）：
+  // 开启后只有明确标注「不可倍速」的任务点按原速播放。
+  const conditionText =
+    container
+      ?.querySelector?.(SELECTORS.taskPoint.condition)
+      ?.textContent?.trim() || "";
+  const strictTiming =
+    config.keepSpeedOnWatchDuration && conditionText.includes("不可倍速");
+  if (config.lockSpeed != null && !strictTiming)
+    applySpeed(videoEl, config.lockSpeed);
+  else if (strictTiming)
+    console.warn(
+      `该任务点禁止倍速，按 1.0x 原速播放（配置倍速 ${config.lockSpeed ?? "未设置"} 不生效）`,
+    );
   const { timeline, quizDatas, annotationDatas, validationUrl2 } =
     await getVideoTimelineData(taskDoc);
   await Promise.all([

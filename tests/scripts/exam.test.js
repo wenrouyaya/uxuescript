@@ -44,7 +44,8 @@ const payload = {
 };
 const answers = [
   { index: "1", content: "A", explanation: "" },
-  { index: "2", content: "B", explanation: "" },
+  // 1.1：答案须是本题的选项（夹具只有 A）。
+  { index: "2", content: "A", explanation: "" },
 ];
 const navigate = vi.fn((/** @type {number} */ start) => {
   window.history.pushState(null, "", `?question=${start}`);
@@ -230,7 +231,7 @@ it("saves the last answer and clears progress without submitting or navigating",
   await answerPaged();
   expect(fillAnswer).toHaveBeenCalledWith(
     document.querySelector(".questionLi"),
-    "B",
+    "A",
     expect.any(Object),
   );
   expect(save).toHaveBeenCalledExactlyOnceWith(

@@ -11,6 +11,16 @@ class AppConfig {
   /** @type {number | null} */
   switchingCd = 1;
 
+  // uXueScript iOS 1.1：以下开关默认关闭，由应用设置经 options 下发。
+  /** 讨论任务点自动回帖。 */
+  autoDiscuss = false;
+  /** 仅要求观看时长的视频任务点保留倍速（「不可倍速」任务点始终原速）。 */
+  keepSpeedOnWatchDuration = false;
+  /** 作业全部作答后自动提交。 */
+  autoSubmitWork = false;
+  /** 自动提交前先请用户复核。 */
+  reviewBeforeSubmit = false;
+
   /**
    * 非空时只处理列出的附件类型，不受任务点标识或完成状态限制，也不等待任务点完成标记；处理后确认，异常时弹窗。
    * @type {Array<"Video" | "Audio" | "PDF" | "Quiz" | "Classroom" | "Other">}
@@ -29,6 +39,13 @@ class AppConfig {
       this.muteVideo = res.muteWebview ?? this.muteVideo;
       this.lockSpeed = res.lockSpeed ?? null;
       this.switchingCd = res.switchingCd ?? null;
+      const flags = /** @type {Record<string, unknown>} */ (
+        /** @type {unknown} */ (res)
+      );
+      this.autoDiscuss = flags.autoDiscuss === true;
+      this.keepSpeedOnWatchDuration = flags.keepSpeedOnWatchDuration === true;
+      this.autoSubmitWork = flags.autoSubmitWork === true;
+      this.reviewBeforeSubmit = flags.reviewBeforeSubmit === true;
       console.info("配置设置成功：", this);
     } catch (e) {
       console.error("从后端加载配置失败：", e);

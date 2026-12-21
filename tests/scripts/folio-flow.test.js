@@ -122,15 +122,18 @@ describe("Folio solve and fill", () => {
     [...blanks, "B"].join(";"),
     [...blanks.slice(0, 9), " "].join(";"),
   ])(
-    "rejects an invalid ten-blank answer before any writes: %s",
+    "skips an invalid ten-blank answer without writing it (1.1 answer self-check): %s",
     async (answer) => {
       const page = await setup(answer);
-      await expect(
-        page.answerPage(page.doc, SELECTORS.workExam),
-      ).rejects.toThrow("需要 10 个非空答案");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const skipped = await page.answerPage(page.doc, SELECTORS.workExam);
+      expect(skipped).toContain("1（答案未通过自查）");
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("题号 1 的答案未通过自查"),
+      );
       for (const editor of page.editors.values())
-        expect(editor.setContent).not.toHaveBeenCalled();
-      expect(page.choices).not.toHaveBeenCalled();
+        if (editor.id?.startsWith?.("answer1"))
+          expect(editor.setContent).not.toHaveBeenCalled();
     },
   );
 

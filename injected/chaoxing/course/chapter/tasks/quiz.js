@@ -8,6 +8,7 @@ import {
   recordSubmission,
 } from "@injected/chaoxing/course/chapter/tasks/quiz/retry.js";
 import { SELECTORS } from "@injected/chaoxing/selectors.js";
+import { reviewBeforeSubmit } from "@injected/chaoxing/questions/review.js";
 
 /** @param {Document} quizDoc */
 const quizStage = (quizDoc) => {
@@ -22,28 +23,82 @@ const quizStage = (quizDoc) => {
     : "trial";
 };
 
+/**
+ * 在当前窗口及嵌套 iframe 中查找提交确认弹窗（FieldViviee/uxuescript 8344755）。
+ * @returns {{ modal: HTMLElement, ok: HTMLElement } | null}
+ */
+const findConfirmModal = () => {
+  /**
+   * @param {Window | null} win
+   * @param {number} depth
+   * @returns {{ modal: HTMLElement, ok: HTMLElement } | null}
+   */
+  const scan = (win, depth) => {
+    if (!win || depth > 4) return null;
+    try {
+      const doc = win.document;
+      if (!doc) return null;
+      const modal = /** @type {HTMLElement|null} */ (
+        doc.querySelector(SELECTORS.quiz.modalId)
+      );
+      if (modal) {
+        const ok = /** @type {HTMLElement|null} */ (
+          modal.querySelector(SELECTORS.quiz.modalOkBtnId) ||
+            doc.querySelector(SELECTORS.quiz.modalOkBtnId)
+        );
+        if (ok) return { modal, ok };
+      }
+      for (const frame of doc.querySelectorAll("iframe")) {
+        const found = scan(frame.contentWindow, depth + 1);
+        if (found) return found;
+      }
+    } catch {
+      // 跨域框架无法读取，跳过。
+    }
+    return null;
+  };
+  return scan(window, 0);
+};
+
+/** @param {HTMLElement} modal */
+const isShown = (modal) =>
+  (modal.ownerDocument.defaultView ?? window).getComputedStyle(modal)
+    .display !== "none";
+
+/** @param {HTMLElement} modal */
+const isFailurePrompt = (modal) =>
+  modal
+    .querySelector(SELECTORS.quiz.modalContentId)
+    ?.textContent.includes("未达到及格线") === true;
+
+/**
+ * 补点迟到的提交确认弹窗；未及格提示交给 dismissFailurePrompt 处理。
+ * @returns {boolean}
+ */
+const dismissConfirmIfShown = () => {
+  const found = findConfirmModal();
+  if (!found || !isShown(found.modal) || isFailurePrompt(found.modal))
+    return false;
+  found.ok.click();
+  console.info("补点提交确认弹窗");
+  return true;
+};
+
 const confirmSubmission = async () => {
-  const modal = await wait.element(
-    null,
-    SELECTORS.quiz.modalId,
-    document,
-    "未找到提交确认弹窗",
-  );
-  const popOkBtn = await wait.element(
-    null,
-    SELECTORS.quiz.modalOkBtnId,
-    modal,
-    "未找到弹窗确认按钮",
-  );
-  const opened = await wait.until(
-    () => getComputedStyle(modal).display !== "none",
-  );
-  assert(opened, "等待提交确认弹窗超时");
-  popOkBtn.click();
+  // 弹窗可能出现在嵌套 iframe 中，最多等 90 秒；没等到通常是已直接提交，继续等结果。
+  const shown = await wait.until(() => {
+    const found = findConfirmModal();
+    return found && isShown(found.modal) ? found : null;
+  }, 90000);
+  if (!shown) {
+    console.warn("未等到提交确认弹窗，可能已直接提交成功，继续等待测验结果");
+    return;
+  }
+  shown.ok.click();
   const closed = await wait.until(() => {
-    if (getComputedStyle(modal).display === "none") return true;
-    const content = modal.querySelector(SELECTORS.quiz.modalContentId);
-    return content?.textContent.includes("未达到及格线") ? true : null;
+    const found = findConfirmModal();
+    if (!found || !isShown(found.modal)) return true;
+    return isFailurePrompt(found.modal) ? true : null;
   });
   assert(closed, "等待提交确认弹窗关闭超时");
 };
@@ -63,6 +118,11 @@ const submitQuiz = async (quizDoc, state) => {
     SELECTORS.quiz.btnSubmitClass,
     quizDoc,
     "未找到题目提交按钮",
+  );
+  // uXueScript iOS 1.1「提交前复核」（默认关闭）：用户确认后才提交。
+  assert(
+    await reviewBeforeSubmit("章节测验"),
+    "用户在提交前复核中选择暂不提交，本测验留给用户处理",
   );
   recordSubmission(quizDoc, state);
   submitBtn.click();
@@ -100,6 +160,7 @@ const waitForResult = async (taskDoc, oldDoc, container) => {
     if (container.classList.contains(SELECTORS.taskPoint.finishedClass))
       return oldDoc;
     if (!dismissedFailure && dismissFailurePrompt()) dismissedFailure = true;
+    dismissConfirmIfShown();
     const frame = /** @type {HTMLIFrameElement|null} */ (
       taskDoc.querySelector(SELECTORS.quiz.frameContentId)
     );
@@ -114,7 +175,7 @@ const waitForResult = async (taskDoc, oldDoc, container) => {
     )
       return doc;
     return null;
-  }, 30000);
+  }, 60000);
   assert(next, "等待测验结果或任务点完成超时");
   return next;
 };

@@ -7,6 +7,14 @@ import { readContext } from "./context.js";
 import { fillAnswer } from "./fill.js";
 import { fillMatching } from "./matching.js";
 import { QuestionType } from "./types.js";
+import { checkAnswer } from "./validate.js";
+
+/** 最近一次回填的答案（原题号），供「提交前复核」展示。 */
+/** @type {{id: string, kind: string, content: string}[]} */
+export const lastFilled = [];
+/** 最近一次回填中未通过自查的题（题号：原因）。 */
+/** @type {string[]} */
+const lastRejected = [];
 
 /** @param {import("./folio.js").Entry[]} entries @returns {import("./folio.js").Entry[]} */
 const supportedEntries = (entries) =>
@@ -46,6 +54,9 @@ export const applyAnswers = async (folio, anchors, answers) => {
   const leaves = questions(folio.entries);
   const byNumber = new Map(answers.map((answer) => [answer.index, answer]));
   const skipped = [];
+  /** @type {string[]} */
+  const rejected = [];
+  lastFilled.length = 0;
   for (const question of leaves) {
     const kind = classifyQuestion(question.kind);
     if (kind === QuestionType.Other) {
@@ -58,11 +69,27 @@ export const applyAnswers = async (folio, anchors, answers) => {
       skipped.push(question.id);
       continue;
     }
+    // uXueScript iOS 1.1：回填前自查（应用已用本页题号别名提问并重问过一次）；
+    // 仍不合格的答案不填，记进日志并按需人工处理。
+    const problem = checkAnswer(question, answer);
+    if (problem) {
+      console.warn(`题号 ${question.id} 的答案未通过自查，已跳过不填：${problem}`);
+      rejected.push(`${question.id}：${problem}`);
+      skipped.push(`${question.id}（答案未通过自查）`);
+      continue;
+    }
     if (kind === QuestionType.Matching) {
       await cooldown();
       fillMatching(node, question.options, answer.content);
     } else await fillAnswer(node, answer.content, selectors);
+    lastFilled.push({
+      id: question.id,
+      kind: question.kind,
+      content: answer.content,
+    });
   }
+  lastRejected.length = 0;
+  lastRejected.push(...rejected);
   return skipped;
 };
 
@@ -78,5 +105,13 @@ export const answerPage = async (root, selectors, allowPartial = false) => {
   const doc =
     root.nodeType === 9 ? /** @type {Document} */ (root) : root.ownerDocument;
   folio.context = await readContext(doc);
-  return applyAnswers(folio, anchors, await solveFolio(folio, allowPartial));
+  const skipped = await applyAnswers(
+    folio,
+    anchors,
+    await solveFolio(folio, allowPartial),
+  );
+  // 整页一道都没通过自查：当作求解失败，不保存、不提交。
+  if (lastRejected.length && !lastFilled.length)
+    throw new Error(`所有答案都未通过自查，未填写：${lastRejected.join("；")}`);
+  return skipped;
 };

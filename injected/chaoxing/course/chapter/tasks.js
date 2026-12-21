@@ -5,7 +5,8 @@ import { handleAudio } from "@injected/chaoxing/course/chapter/tasks/audio.js";
 import { handlePDF } from "@injected/chaoxing/course/chapter/tasks/pdf.js";
 import { handleQuiz } from "@injected/chaoxing/course/chapter/tasks/quiz.js";
 import { handleClassroom } from "@injected/chaoxing/course/chapter/tasks/classroom.js";
-import { wait, assert } from "@injected/utils/async.js";
+import { handleDiscuss } from "@injected/chaoxing/course/chapter/tasks/discuss.js";
+import { wait, assert, sleep } from "@injected/utils/async.js";
 import { SELECTORS } from "@injected/chaoxing/selectors.js";
 /**
  * @param {Document} taskDoc
@@ -17,17 +18,22 @@ const classifyTask = (taskDoc) => {
   if (url.includes(SELECTORS.urls.pdf)) return "PDF";
   if (url.includes(SELECTORS.urls.quiz)) return "Quiz";
   if (url.includes(SELECTORS.urls.classroom)) return "Classroom";
+  if (url.includes(SELECTORS.urls.discuss)) return "Discuss";
   return "Other";
 };
 
-/** @type {Partial<Record<ReturnType<typeof classifyTask>, (document: Document, container: Element) => Promise<void>>>} */
+/** @type {Partial<Record<ReturnType<typeof classifyTask>, (document: Document, container: Element) => Promise<void | boolean>>>} */
 const handlers = {
   Video: handleVideo,
   Audio: handleAudio,
   PDF: handlePDF,
   Quiz: handleQuiz,
   Classroom: handleClassroom,
+  Discuss: handleDiscuss,
 };
+
+/** 讨论任务点回帖后，平台标记完成可能要等刷新；最多等这么久就继续下一个任务点。 */
+const DISCUSS_COMPLETE_WAIT_MS = 20000;
 
 /**
  * 等待任务点容器出现平台完成标记；已完成时立即返回。
@@ -76,8 +82,17 @@ export const handleTab = async (chapterDoc) => {
       .querySelector(SELECTORS.taskPoint.condition)
       ?.textContent?.includes("观看时长");
     if (hasWatchDuration) {
-      config.lockSpeed = null;
-      console.warn(`${taskInfo} 有观看时长要求，关闭后续倍速锁定`);
+      if (config.keepSpeedOnWatchDuration) {
+        // uXueScript iOS 1.1「观看时长任务保留倍速」（默认关闭，FieldViviee/uxuescript 8344755）。
+        console.warn(
+          config.lockSpeed != null
+            ? `${taskInfo} 有观看时长要求，仍保持 ${config.lockSpeed}x 倍速锁定`
+            : `${taskInfo} 有观看时长要求，未配置倍速，保持原速`,
+        );
+      } else {
+        config.lockSpeed = null;
+        console.warn(`${taskInfo} 有观看时长要求，关闭后续倍速锁定`);
+      }
     }
     await wait.element(
       null,
@@ -105,14 +120,32 @@ export const handleTab = async (chapterDoc) => {
       continue;
     }
 
+    if (type === "Discuss" && !config.autoDiscuss) {
+      console.info(
+        `${taskInfo} 是讨论任务点，「讨论任务点自动回帖」未开启，跳过`,
+      );
+      continue;
+    }
+
     await cooldown();
     await safeRun(async () => {
       assert(handler, `未识别的任务点类型: ${taskDoc.location.href}`);
-      if (type === "Quiz" || type === "Classroom")
+      if (type === "Quiz" || type === "Classroom" || type === "Discuss")
         assert(config.hasBackend, `未开启后端服务，无法处理${type}任务点`);
 
-      await handler(taskDoc, container);
-      if (!debugging) await taskPointComplete(container);
+      const navigated = await handler(taskDoc, container);
+      if (debugging) return;
+      // 讨论话题页已打开：本页面即将离开，像课堂回看一样等它回来。
+      if (type === "Discuss" && navigated !== true) {
+        const done = await Promise.race([
+          taskPointComplete(container),
+          sleep(DISCUSS_COMPLETE_WAIT_MS).then(() => false),
+        ]);
+        if (!done)
+          console.warn(`${taskInfo} 讨论已处理，平台暂未标记完成，继续下一个任务点`);
+        return;
+      }
+      await taskPointComplete(container);
     }, `${taskInfo} 处理异常，自动跳过，任务点类别：${type}`);
   }
 };
