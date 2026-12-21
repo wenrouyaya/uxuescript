@@ -128,6 +128,8 @@ enum RunNotices {
     static let cancelHint = "如需停止：点「刷新网页」或「学习通首页」即可取消当前任务。"
     /// AI 设置 footer one-liner (user wording, 2026-12-20 19:09, 用户 form).
     static let aiFooter = "AI 回答仅供参考，相关风险与费用由用户自行承担，与开发者及原开源项目作者无关。"
+    /// 1.2 Beta (27): one line under the AI text (AI 设置, 免责声明 page) for the experimental web page.
+    static let deepseekWebNote = "DeepSeek 网页版答题为实验性功能，DeepSeek 网页属于第三方服务，由用户自行登录和使用，相关风险由用户自行承担，与开发者及原开源项目作者无关。"
     /// Caption next to the disclaimer (upstream v2.6.0: chapter quizzes are submitted automatically).
     static let autoSubmitNote = "章节测验填写完成后会自动提交，提交前不再询问；作业和考试仍需用户手动提交。模型答案可能有误，请用户在开始前核对设置。"
 

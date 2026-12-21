@@ -12,6 +12,9 @@ struct ProviderSnapshot {
 struct SolveObserver {
     var started: (_ questions: Int, _ batches: Int) async -> Void
     var batchFinished: (_ answered: Int, _ failed: Bool) async -> Void
+    /// 1.2 Beta (27): the account whose page asked (its page type decides whether the experimental
+    /// DeepSeek web page may answer: 章节测验 / 作业 only, never 考试).
+    var accountID: UUID? = nil
 }
 
 /// Ports of llm/protocol/{chat,responses,gemini,error}.rs, llm.rs and quiz.rs.
@@ -370,6 +373,11 @@ enum Solver {
     static func solve(_ snapshot: ProviderSnapshot?, activeID: String, folio: Folio, general: GeneralConfig, allowPartial: Bool, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         let decrypted = FontMapper.decrypt(folio)
         if decrypted.entries.isEmpty { throw QuizError("题目解析失败") }
+        // 1.2 Beta (27): 答题方式 = DeepSeek 网页版（实验）, on a 章节测验 / 作业 page only.
+        if await DeepSeekSolver.usesWeb(accountID: observer?.accountID) {
+            return try await DeepSeekSolver.solveFolio(snapshot, folio: decrypted, general: general,
+                                                       allowPartial: allowPartial, observer: observer)
+        }
         guard let snapshot else { throw QuizError("大模型提供商 [\(activeID)] 不存在") }
         return try await solveFolio(snapshot, folio: decrypted, general: general, allowPartial: allowPartial, observer: observer)
     }

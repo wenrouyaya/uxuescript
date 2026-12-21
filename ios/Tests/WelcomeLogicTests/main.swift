@@ -619,18 +619,18 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...26).reversed()), "every build 26 → 1, newest first")
-    for build in 1...26 {
+    expect(all.map(\.build) == Array((1...27).reversed()), "every build 27 → 1, newest first")
+    for build in 1...27 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 26 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 27 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 4, "build \(release.build) has 2–4 summary lines")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
-        // Build 26: 1.0 for builds 1–25, 1.1 from build 26.
-        let expectedVersion = release.build >= 26 ? "1.1" : "1.0"
+        // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta from build 27.
+        let expectedVersion = release.build >= 27 ? "1.2 Beta" : (release.build == 26 ? "1.1" : "1.0")
         expect(release.version == expectedVersion && release.title == "\(expectedVersion) (\(release.build))", "title \(release.title)")
         expect(release.commit.range(of: "^[0-9a-f]{7}$", options: .regularExpression) != nil, "build \(release.build) commit \(release.commit)")
         expect(!release.sections.isEmpty && release.sections.allSatisfy { !$0.items.isEmpty }, "build \(release.build) has detailed items")
@@ -656,13 +656,29 @@ do {
     // Build 26: b25 records the commit it was really built from (6fb4a8e, CI run 50735199354).
     expect(b25Release.commit == "6fb4a8e", "b25 commit is the built commit")
     // Build 26: the running build shows the commit CI stamped into Info.plist; others their stored one.
-    let b26Release = ReleaseHistory.current
+    let b26Release = all.first { $0.build == 26 }!
     expect(b26Release.title == "1.1 (26)" && b26Release.version == "1.1", "b26 is 1.1 (26)")
-    expect(ReleaseHistory.shownCommit(for: b26Release, runningBuild: 26, runningCommit: "abcdef1234") == "abcdef1", "running build → stamped commit")
-    expect(ReleaseHistory.shownCommit(for: b26Release, runningBuild: 26, runningCommit: "") == b26Release.commit, "no stamp → stored")
-    expect(ReleaseHistory.shownCommit(for: b26Release, runningBuild: 26, runningCommit: "$(UXS_BUILD_COMMIT)") == b26Release.commit, "unexpanded stamp → stored")
-    expect(ReleaseHistory.shownCommit(for: b25Release, runningBuild: 26, runningCommit: "abcdef1") == "6fb4a8e", "other builds → stored")
-    expect(ReleaseHistory.version(ofBuild: 25) == "1.0" && ReleaseHistory.version(ofBuild: 26) == "1.1", "version by build")
+    // 1.2 Beta (27): b26 now records the commit it was built from (9810f1c, CI run 50744884220).
+    expect(b26Release.commit == "9810f1c", "b26 commit is the built commit")
+    let b27Release = ReleaseHistory.current
+    expect(b27Release.build == 27 && b27Release.title == "1.2 Beta (27)" && b27Release.version == "1.2 Beta", "b27 is 1.2 Beta (27)")
+    expect(ReleaseHistory.shownCommit(for: b27Release, runningBuild: 27, runningCommit: "abcdef1234") == "abcdef1", "running build → stamped commit")
+    expect(ReleaseHistory.shownCommit(for: b27Release, runningBuild: 27, runningCommit: "") == b27Release.commit, "no stamp → stored")
+    expect(ReleaseHistory.shownCommit(for: b27Release, runningBuild: 27, runningCommit: "$(UXS_BUILD_COMMIT)") == b27Release.commit, "unexpanded stamp → stored")
+    expect(ReleaseHistory.shownCommit(for: b25Release, runningBuild: 27, runningCommit: "abcdef1") == "6fb4a8e", "other builds → stored")
+    expect(ReleaseHistory.version(ofBuild: 1) == "1.0" && ReleaseHistory.version(ofBuild: 25) == "1.0"
+           && ReleaseHistory.version(ofBuild: 26) == "1.1" && ReleaseHistory.version(ofBuild: 27) == "1.2 Beta", "version by build")
+    // The shown version: 「1.2 Beta (27)」 from the numeric Info.plist values; unknown pairs unchanged.
+    expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "27") == "1.2 Beta (27)", "display 1.2 Beta (27)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.1", build: "26") == "1.1 (26)", "display 1.1 (26)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.0", build: "25") == "1.0 (25)", "display 1.0 (25)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "27") == "1.3 (27)", "display falls back on a mismatch")
+    expect(ReleaseHistory.displayVersion(marketing: "0", build: "0") == "0 (0)", "display without bundle values")
+    // 1.2 Beta (27): its entry explains the web mode (what, default, how to log in, limits, exams).
+    let b27 = (b27Release.notes + b27Release.sections.flatMap(\.items)).joined()
+    for phrase in ["DeepSeek 网页版", "默认", "AI 设置 › 答题方式", "登录", "切回 API", "纯文字", "90 秒", "验证码", "考试始终使用 API", "实验"] {
+        expect(b27.contains(phrase), "b27 describes \(phrase)")
+    }
     // 1.1 (26): its entry explains every new option (what, default, how to use) in 用户/我们 wording.
     let b26 = (b26Release.notes + b26Release.sections.flatMap(\.items)).joined()
     for option in ["讨论任务点自动回帖", "作业全部作答后自动提交", "提交前复核", "观看时长任务保留倍速", "自查", "page_1"] {
@@ -1176,10 +1192,13 @@ do {
     expect(RunNotices.cancelLabel(nil) == "取消" && RunNotices.cancelLabel("No") == "取消" && RunNotices.cancelLabel("放弃") == "放弃", "cancel labels")
     expect(RunNotices.readSeconds(5, skipCountdown: false) == 5 && RunNotices.readSeconds(5, skipCountdown: true) == 0
            && RunNotices.readSeconds(-2, skipCountdown: false) == 0, "跳过读秒")
-    for text in [RunNotices.cancelHint, RunNotices.aiFooter, RunNotices.autoSubmitNote] {
+    for text in [RunNotices.cancelHint, RunNotices.aiFooter, RunNotices.autoSubmitNote, RunNotices.deepseekWebNote] {
         expect(!text.contains("你"), "用户 wording: \(text)")
     }
     expect(RunNotices.aiFooter == "AI 回答仅供参考，相关风险与费用由用户自行承担，与开发者及原开源项目作者无关。", "AI footer verbatim")
+    // 1.2 Beta (27): one line for the third-party DeepSeek web page, same 用户 / 开发者 terms.
+    expect(RunNotices.deepseekWebNote.contains("DeepSeek 网页版") && RunNotices.deepseekWebNote.contains("第三方")
+           && RunNotices.deepseekWebNote.contains("由用户自行承担") && RunNotices.deepseekWebNote.contains("与开发者及原开源项目作者无关"), "DeepSeek note")
     expect(RunNotices.cancelHint.contains("刷新网页") && RunNotices.cancelHint.contains("学习通首页"), "cancel hint names both")
 }
 

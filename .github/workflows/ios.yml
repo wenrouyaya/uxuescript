@@ -116,6 +116,9 @@ jobs:
           injected/chaoxing/runtime.js
           injected/chaoxing/frame.js"
           for f in $(git diff --name-only 8819833 HEAD -- injected); do
+            # 1.2 Beta (27): the DeepSeek web solver bundle (Nuwanda218, ported unchanged) is new and
+            # lives only in injected/deepseek-web/ (never loaded into a 学习通 page).
+            case "$f" in injected/deepseek-web/*) continue;; esac
             printf '%s\n' "$ALLOWED" | sed 's/^ *//' | grep -qxF "$f" || { echo "injected/ change not allowed: $f"; exit 1; }
           done
           # frame.js only gains the discuss page hook; runtime.js only the four option flags.
@@ -144,6 +147,24 @@ jobs:
           if grep -nE "\.blur\(|blur" ios/uXueScript/UI/PromptTransition.swift | grep -vE "^[0-9]+: *///?"; then exit 1; fi
           grep -q "startScale: CGFloat = 1.08" ios/uXueScript/UI/PromptTransition.swift
           grep -q "\.pageEntrance()" ios/uXueScript/UI/DisclaimerGateView.swift
+          # 1.2 Beta (27) DeepSeek 网页版 (experimental, default off): its own files only. The DeepSeek
+          # web view never touches the 学习通 stage / sessions / their web view config; its native
+          # page has the shared entrance; the fallback hint has no animation; 考试 never uses it;
+          # it opens web pages only (no URL schemes); the original scripts stay byte-identical.
+          # Byte-identical to Nuwanda218 feat/nuwanda-web-solver 21f742b (checksums recorded at port time).
+          (cd injected/deepseek-web && shasum -a 256 -c SHA256SUMS > /dev/null) || { echo "injected/deepseek-web changed from the ported original"; exit 1; }
+          test "$(cd injected/deepseek-web && find adapter-core adapter.js bootstrap.js authentication.js -type f | wc -l | tr -d ' ')" = "$(wc -l < injected/deepseek-web/SHA256SUMS | tr -d ' ')"
+          test -f injected/deepseek-web/ATTRIBUTION.md
+          git diff --quiet 8819833 HEAD -- injected/entries.json || { echo "entries.json must stay upstream"; exit 1; }
+          if grep -nE "WebStage|AccountSession|attachWebStage" ios/uXueScript/DeepSeek/*.swift | grep -vE "^[^:]+:[0-9]+: *///?"; then
+            echo "the DeepSeek web view must stay independent of the course stage"; exit 1; fi
+          grep -q "\.pageEntrance()" ios/uXueScript/DeepSeek/DeepSeekViews.swift
+          if grep -nE "withAnimation|\.transition\(|\.animation\(|scaleEffect" ios/uXueScript/DeepSeek/*.swift | grep -vE "^[^:]+:[0-9]+: *///?"; then
+            echo "no animation on the DeepSeek hint / page (only the shared entrance)"; exit 1; fi
+          grep -q "case .course, .work: return true" ios/uXueScript/DeepSeek/DeepSeekLogic.swift
+          grep -q "DeepSeekSolver.usesWeb(accountID: observer?.accountID)" ios/uXueScript/Quiz/Solver.swift
+          grep -q 'if scheme == "https" || scheme == "http" || Self.passThrough.contains(scheme) { return .allow }' ios/uXueScript/DeepSeek/DeepSeekWeb.swift
+          grep -q "in: .defaultClient" ios/uXueScript/DeepSeek/DeepSeekWeb.swift
           # The scroll-fix script parses.
           python3 -c "import sys;s=open('ios/uXueScript/Bridge/ScrollFix.swift').read();open(sys.argv[1],'w').write(s.split('#\"\"\"\n',1)[1].split('\n\"\"\"#',1)[0])" "$RUNNER_TEMP/scrollfix.js"
           node --check "$RUNNER_TEMP/scrollfix.js"
@@ -181,6 +202,17 @@ jobs:
             ios/uXueScript/Quiz/AnswerCheck.swift ios/Tests/AnswerCheckTests/main.swift \
             -o "$RUNNER_TEMP/answer-check-tests"
           "$RUNNER_TEMP/answer-check-tests"
+
+      - name: Unit tests (1.2 Beta DeepSeek 网页版 routing / fallback / handshake parsing)
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          xcrun --sdk macosx swiftc -swift-version 5 \
+            ios/uXueScript/Quiz/Folio.swift ios/uXueScript/Core/JSON.swift \
+            ios/uXueScript/Quiz/AnswerCheck.swift ios/uXueScript/Core/URLClassifier.swift \
+            ios/uXueScript/DeepSeek/DeepSeekLogic.swift ios/Tests/DeepSeekWebTests/main.swift \
+            -o "$RUNNER_TEMP/deepseek-web-tests"
+          "$RUNNER_TEMP/deepseek-web-tests"
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -225,6 +257,11 @@ jobs:
           # Build 26: the app records the exact commit it was built from (版本更新历史 shows it).
           test "$(plutil -extract UXSBuildCommit raw "$APP/Info.plist")" = "$(git rev-parse --short=7 HEAD)"
           ls "$APP/Bundled/Scripts" "$APP/Bundled/Prompts" "$APP/Bundled/Data"
+          # 1.2 Beta (27): the DeepSeek web solver bundle (only for the separate DeepSeek web view).
+          test -s "$APP/Bundled/Scripts/deepseek-web-adapter.js"
+          test -s "$APP/Bundled/Scripts/deepseek-web-bootstrap.js"
+          node --check "$APP/Bundled/Scripts/deepseek-web-adapter.js"
+          node --check "$APP/Bundled/Scripts/deepseek-web-bootstrap.js"
           test "$(plutil -extract NSSupportsLiveActivities raw "$APP/Info.plist")" = "true"
           # The Live Activity widget extension must be embedded so re-signers sign it as well.
           APPEX="$APP/PlugIns/LiveActivity.appex"

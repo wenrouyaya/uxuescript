@@ -423,7 +423,7 @@ struct WelcomeView: View {
     private var bottomBar: some View {
         VStack(spacing: 8) {
             enterButton
-            Text("v\(AppInfo.version) (\(AppInfo.build)) · 后台保活（实验性）\(app.keepAliveEnabled ? "已开启" : "已关闭")")
+            Text("v\(AppInfo.displayVersion) · 后台保活（实验性）\(app.keepAliveEnabled ? "已开启" : "已关闭")")
                 .font(.footnote)
                 .foregroundStyle(.tertiary)
         }

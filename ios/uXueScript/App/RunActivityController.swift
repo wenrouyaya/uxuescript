@@ -681,7 +681,9 @@ final class SolveTracker {
             },
             batchFinished: { @MainActor [weak self] answered, failed in
                 self?.batchFinished(answered: answered, failed: failed)
-            })
+            },
+            // 1.2 Beta (27): lets the solver look up this account's page (DeepSeek web routing).
+            accountID: accountID)
     }
 
     private func started(questions: Int, batches: Int) {

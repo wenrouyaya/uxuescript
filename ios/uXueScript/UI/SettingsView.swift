@@ -458,7 +458,7 @@ struct SettingsView: View {
     /// Build 18: two rows — the version, and 「关于 uXueScript」 (everything else on its own page).
     private var aboutSection: some View {
         GlassSection("关于", order: 6) {
-            LabeledContent("版本", value: "\(AppInfo.version) (\(AppInfo.build))")
+            LabeledContent("版本", value: AppInfo.displayVersion)
             NavigationLink {
                 AboutView()
             } label: {

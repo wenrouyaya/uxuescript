@@ -4,8 +4,9 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26) (the upstream script version is shown separately in 关于 only).
-/// Pure data, unit-tested (every build 1…26 present, order, dates, commits, sections).
+/// 「1.0 (n)」; build 26: 1.1 (26); build 27: 1.2 Beta (27) (the upstream script version is shown
+/// separately in 关于 only). Pure data, unit-tested (every build 1…27 present, order, dates, commits,
+/// sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
     case added, improved, fixed, known
 
@@ -35,7 +36,7 @@ struct BuildRelease: Equatable {
     /// Detailed items, in the order 新增 / 改进 / 修复 / 已知问题 (empty kinds left out).
     let sections: [ReleaseSection]
 
-    /// Build 26: 1.0 for builds 1–25, 1.1 from build 26 (the 1.1 feature release).
+    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta from build 27.
     var version: String { ReleaseHistory.version(ofBuild: build) }
 
     var title: String { "\(version) (\(build))" }
@@ -55,8 +56,21 @@ struct BuildRelease: Equatable {
 enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
-    /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26 on).
-    static func version(ofBuild build: Int) -> String { build >= 26 ? "1.1" : "1.0" }
+    /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (build 27 on).
+    static func version(ofBuild build: Int) -> String {
+        if build >= 27 { return "1.2 Beta" }
+        return build == 26 ? "1.1" : "1.0"
+    }
+
+    /// 1.2 Beta (27): the version the app shows (关于, 设置, 欢迎区, log) — 「1.2 Beta (27)」. Info.plist
+    /// keeps the numeric CFBundleShortVersionString ("1.2"); a build this table knows is named by it,
+    /// anything else falls back to 「marketing (build)」.
+    static func displayVersion(marketing: String, build: String) -> String {
+        guard let number = Int(build), number >= 1 else { return "\(marketing) (\(build))" }
+        let named = version(ofBuild: number)
+        guard named.hasPrefix(marketing) else { return "\(marketing) (\(build))" }
+        return "\(named) (\(number))"
+    }
 
     /// Build 26: the commit shown for a build. The current entry is generated before its own commit
     /// exists, so its stored hash is the parent; the app CI built carries the real one in
@@ -68,7 +82,30 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
-        BuildRelease(build: 26, date: "2026-12-21", commit: "4af7234", notes: [
+        BuildRelease(build: 27, date: "2026-12-21", commit: "9810f1c", notes: [
+            "1.2 Beta：实验性的「DeepSeek 网页版」答题方式来啦，默认关闭",
+            "在 AI 设置 › 答题方式 里选上，登录一次 DeepSeek 网页，章节测验和作业的文字题就能发给它",
+            "出了问题只跳过这批题并提示，一键就能切回 API；考试始终用 API",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "答题方式（AI 设置 › 答题方式，默认「API」）：新增「DeepSeek 网页版（实验）」。选上后，我们会在一个单独的全屏页面里打开 DeepSeek 网页，用户登录一次就好，登录状态只保存在本机，和学习通的网页完全分开、互不影响。登录后请在页面里随便发一句话开一个对话，之后章节测验和作业里的文字题会一批一批发到这个对话里，取回的回答同样先经过 1.1 的答案自查再填写。",
+                "DeepSeek 页面右上角可以「重新载入」「重新登录」「退出登录」；AI 设置里会显示当前是否已登录、对话是否就绪。退出登录会清除本机保存的 DeepSeek 登录状态，并切回 API。",
+                "兜底提示：没登录、没打开对话、等了 90 秒还没答完、页面在答题途中变了、或者 DeepSeek 页面认不出来时，这批题会跳过，页面上方弹出一条提示，写清楚发生了什么，可以一键「切回 API」。我们不会自动反复重试，同一时间也只开一个对话。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "版本号改为 1.2 Beta (27)：关于、设置、欢迎区和版本更新历史都这样显示。",
+                "免责声明页和 AI 设置的提醒下面加了一行：DeepSeek 网页属于第三方服务，相关风险由用户自行承担。免责声明正文没有改动。",
+                "讨论任务点的页面脚本在没有地址信息的环境里也不会再报错（只影响测试环境，正常使用不受影响）。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "DeepSeek 网页版是实验功能，还没在真机上完整跑通：网页改版后可能失效，也可能遇到验证码或风控；比 API 慢，每批最多等 90 秒。",
+                "只发纯文字题：带图片或公式图片的题，AI 设置里配好服务商和 API Key 时改用 API，否则跳过并写进日志。考试始终使用 API，不会用网页版。",
+                "为了和原作者的适配器一致，DeepSeek 页面用的是电脑版网页，在手机上字会比较小，可以双指放大；微信扫码登录需要另一台设备，建议用手机号验证码或密码登录。",
+                "如果某一批的结果不确定（比如超时），我们会暂停网页版，避免同一批题被问两次；请打开 DeepSeek 页面看一眼，再点「重新载入」解除暂停。",
+                "所有答题都在同一个对话里进行，对话太长时可以在页面里新开一个对话再发一句话。",
+            ]),
+        ]),
+        BuildRelease(build: 26, date: "2026-12-21", commit: "9810f1c", notes: [
             "1.1 来啦：讨论任务点可以自动回帖，答案填之前会先自查一遍",
             "作业可以全部作答后自动提交，还能先弹出复核页让用户确认",
             "这次我们把图标和文字都对齐摆正了，关于页的图标也不再压住标题",

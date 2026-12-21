@@ -108,7 +108,7 @@ struct AboutView: View {
                 .accessibilityHidden(true)
             Text("uXueScript")
                 .font(.title2.weight(.bold))
-            Text("版本 \(AppInfo.version) (\(AppInfo.build))")
+            Text("版本 \(AppInfo.displayVersion)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Text("脚本版本 \(AppInfo.coreVersion)")
@@ -246,6 +246,18 @@ struct DisclaimerSections: View {
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "exclamationmark.bubble")
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, RowMetrics.horizontalPadding + RowMetrics.sideMargin)
+        .revealItem(.text, delay: PageRevealTiming.cardDelay(section: DisclaimerContent.sections.count + 1))
+        // 1.2 Beta (27): one line for the experimental DeepSeek web page (the v5 text is unchanged).
+        Label {
+            Text(RunNotices.deepseekWebNote)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "globe")
         }
         .font(.footnote)
         .foregroundStyle(.secondary)

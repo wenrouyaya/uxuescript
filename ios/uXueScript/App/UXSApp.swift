@@ -194,5 +194,9 @@ struct WorkspaceView: View {
                 PromptLayer(session: session)
             }
         }
+        // 1.2 Beta (27): the DeepSeek 网页版 hint (「切回 API」), inline, mounted only while shown.
+        .overlay(alignment: .top) {
+            DeepSeekFallbackBanner()
+        }
     }
 }

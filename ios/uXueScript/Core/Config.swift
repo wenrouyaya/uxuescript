@@ -324,6 +324,11 @@ enum AppInfo {
     static var build: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
     }
+    /// 1.2 Beta (27): what the app shows wherever it names its version, e.g. 「1.2 Beta (27)」
+    /// (CFBundleShortVersionString stays numeric, "1.2"). See `ReleaseHistory.displayVersion`.
+    static var displayVersion: String {
+        ReleaseHistory.displayVersion(marketing: version, build: build)
+    }
     /// Build 26: short hash of the commit CI built this app from (Info.plist `UXSBuildCommit`, set
     /// from `git rev-parse --short=7 HEAD` by the workflow); empty in a local build.
     static var buildCommit: String {

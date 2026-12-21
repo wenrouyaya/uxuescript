@@ -35,7 +35,7 @@ final class AppModel: ObservableObject {
         AppLog.shared.setMinimumLevel(config.logLevel)
         RunNotifier.shared.enabled = config.device.runNotification
         if let warning { logWarn(warning) }
-        logInfo("uXueScript iOS \(AppInfo.version) (\(AppInfo.build))（脚本 \(AppInfo.coreVersion)）启动，恢复 \(config.tabs.items.count) 个账号")
+        logInfo("uXueScript iOS \(AppInfo.displayVersion)（脚本 \(AppInfo.coreVersion)）启动，恢复 \(config.tabs.items.count) 个账号")
         // Build 13 (课程 tap crash): the web views below must be created after UIApplicationMain
         // (see UXSApp.init). Diagnostic only, logged in 日志 → 网页.
         if !Self.uiApplicationExists() {
@@ -344,7 +344,8 @@ final class AppModel: ObservableObject {
             }
         }
         // Read the live account list after the fetch: an account opened meanwhile must be kept.
-        let keep = Set(config.tabs.items.map { $0.id }).union(sessions.keys)
+        // 1.2 Beta (27): the DeepSeek 网页版 login store is not an account; never removed here.
+        let keep = Set(config.tabs.items.map { $0.id }).union(sessions.keys).union([DeepSeekWeb.dataStoreID])
         var removed = 0
         for id in all where !keep.contains(id) && sessions[id] == nil {
             do {
@@ -354,7 +355,7 @@ final class AppModel: ObservableObject {
                 logWarn("[profiles] [\(id)] 清理失败: \(error.localizedDescription)")
             }
         }
-        logInfo("[profiles] 配置账号 \(keep.count)，已清理 \(removed)")
+        logInfo("[profiles] 配置账号 \(keep.count - 1)，已清理 \(removed)")
     }
 
     /// `clear_webview_data` (factory = false) and `factory_reset` (factory = true).
@@ -404,6 +405,8 @@ final class AppModel: ObservableObject {
         }
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         await WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: Date(timeIntervalSince1970: 0))
+        // 1.2 Beta (27): 恢复出厂设置 also goes back to API and clears the DeepSeek 网页版 login.
+        if factory { await DeepSeekWeb.shared.resetForFactory() }
         refreshRunningState()
         logInfo(factory ? "已恢复出厂设置" : "已清除网页数据")
     }

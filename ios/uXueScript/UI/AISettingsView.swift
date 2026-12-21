@@ -112,6 +112,8 @@ struct AISettingsView: View {
     /// confirmation made the single expression too slow to type-check).
     private var page: some View {
         GlassPageStack {
+            // 1.2 Beta (27): 「答题方式」 API / DeepSeek 网页版（实验）, default API.
+            SolverModeSection(order: 0)
             providerSection
             modelSection
             connectionSection
@@ -146,7 +148,7 @@ struct AISettingsView: View {
     // MARK: Sections
 
     private var providerSection: some View {
-        GlassSection("服务商", footer: "选择 AI 答题用的服务商。带图片的题目需要模型支持识图。章节测验填完后会自动提交（作业和考试仍需手动提交），模型答案可能有误。", order: 0) {
+        GlassSection("服务商", footer: "选择 AI 答题用的服务商。带图片的题目需要模型支持识图。章节测验填完后会自动提交（作业和考试仍需手动提交），模型答案可能有误。", order: 1) {
             MenuPickerRow("服务商", selection: Binding(get: { providerID }, set: { id in
                 run { try app.switchProvider(id) }
             })) {
@@ -185,7 +187,7 @@ struct AISettingsView: View {
     }
 
     private var modelSection: some View {
-        GlassSection("模型", footer: provider?.isCustom == true ? "左滑（或长按）模型可以重命名或删除，删除前会先确认。" : "内置服务商的模型列表随应用更新。", order: 1) {
+        GlassSection("模型", footer: provider?.isCustom == true ? "左滑（或长按）模型可以重命名或删除，删除前会先确认。" : "内置服务商的模型列表随应用更新。", order: 2) {
             if let provider {
                 if provider.models.isEmpty {
                     Text("暂无模型").foregroundStyle(.secondary)
@@ -251,7 +253,7 @@ struct AISettingsView: View {
     }
 
     private var connectionSection: some View {
-        GlassSection("接口", footer: "接口地址填完整的请求地址。API Key 至少 12 个英文字符，点「测试连接」、离开输入框或切换服务商时会自动保存，存在 iOS 钥匙串里（自签安装不支持钥匙串时改存应用内受保护的文件）。想删除 API Key：清空输入框后点「保存 API Key」，确认后删除。\n\n\(RunNotices.aiFooter)", order: 2) {
+        GlassSection("接口", footer: "接口地址填完整的请求地址。API Key 至少 12 个英文字符，点「测试连接」、离开输入框或切换服务商时会自动保存，存在 iOS 钥匙串里（自签安装不支持钥匙串时改存应用内受保护的文件）。想删除 API Key：清空输入框后点「保存 API Key」，确认后删除。\n\n\(RunNotices.aiFooter)\n\(RunNotices.deepseekWebNote)", order: 3) {
             if let provider {
                 let editable = provider.isCustom || providerID == "ollama"
                 TextField("https://api.example.com/v1/chat/completions", text: $endpointDraft)
@@ -313,7 +315,7 @@ struct AISettingsView: View {
     }
 
     private var globalSection: some View {
-        GlassSection("全局", footer: "请求并发数：同时发出的答题请求上限，默认 10；遇到限流会自动改为逐个重试。每批题数默认 5，题目长或带图片时可以调小。改完点「保存」或离开输入框即保存，从下一次答题开始生效。", order: 3) {
+        GlassSection("全局", footer: "请求并发数：同时发出的答题请求上限，默认 10；遇到限流会自动改为逐个重试。每批题数默认 5，题目长或带图片时可以调小。改完点「保存」或离开输入框即保存，从下一次答题开始生效。", order: 4) {
             LabeledContent("请求并发数") {
                 TextField("10", text: $concurrencyDraft)
                     .keyboardType(.numberPad)
