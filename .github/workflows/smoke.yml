@@ -58,14 +58,7 @@ jobs:
           to 120 xcrun simctl install "$UDID" "$APP"
           SIMCTL_CHILD_UXS_SMOKE=1 to 60 xcrun simctl launch "$UDID" top.wenrouyaya.uxs || true
           shot() { to 20 xcrun simctl io "$UDID" screenshot "out/$1.png" || true; }
-          sleep 3;  shot t03-disclaimer-countdown
-          sleep 6;  shot t09-disclaimer-enabled
-          sleep 4;  shot t13-after-agree
-          sleep 4;  shot t17-workspace-course-cover
-          sleep 12; shot t29-course-web
-          sleep 3;  shot t32-glass-confirm-countdown
-          sleep 3;  shot t35-glass-confirm-enabled
-          sleep 12; shot t47-end
+          for i in $(seq -w 0 40); do shot "s$i"; sleep 1.5; done
           pgrep -fl "uXueScript.app/uXueScript" > out/ps.txt || true
           DATA=$(to 30 xcrun simctl get_app_container "$UDID" top.wenrouyaya.uxs data || true)
           cp "$DATA/Documents/smoke.txt" out/ 2>/dev/null || true

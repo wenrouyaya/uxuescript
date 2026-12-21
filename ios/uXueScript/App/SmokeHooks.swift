@@ -44,6 +44,7 @@ enum SmokeHooks {
         after(4) { say("gate showing=\(DisclaimerGate.shared.showing)") }
         after(11) {
             say("agree (countdown over) showing=\(DisclaimerGate.shared.showing)")
+            RunNotifier.shared.enabled = false   // no permission alert over the screenshots
             DisclaimerGate.shared.agree()
             after(1) { say("after agree showing=\(DisclaimerGate.shared.showing) disclaimerSeen=\(DisclaimerConsent.read().map(String.init) ?? "nil")") }
         }
@@ -66,7 +67,7 @@ enum SmokeHooks {
                 say("confirm#1 completion value=\(value) calls=\(calls)")
             }
             say("confirm#1 shown open=\(session.prompt?.isOpen ?? false)")
-            after(6) {
+            after(8) {
                 // Answer twice + cancel: exactly one completion.
                 if let p = session.prompt { session.prompt = nil; p.finish(true); p.finish(false) }
                 session.cancelPrompt()
