@@ -144,14 +144,18 @@ private extension CourseToolbar {
     }
 }
 
-/// Replaces the chaoxing-mask confirmation: title, message, Yes/No and the reading countdown
-/// that keeps Yes disabled for `readSeconds`.
+/// Replaces the chaoxing-mask confirmation: title, message, 取消 / 开始（确定） and the reading
+/// countdown that keeps the confirm button disabled for `readSeconds` (0 with 「跳过读秒」).
+/// Build 25: drawn in Liquid Glass (stock iOS 26 `glassEffect` / glass button styles) — every
+/// confirm the course / 作业 / 考试 scripts raise through the bridge comes here. Nothing on the web
+/// page is touched; the answer path is unchanged (`PromptRequest.finish` runs once).
 struct PromptLayer: View {
     @ObservedObject var session: AccountSession
+    @EnvironmentObject private var app: AppModel
 
     var body: some View {
         if let prompt = session.prompt, prompt.isOpen {
-            ConfirmCard(prompt: prompt) { value in
+            ConfirmCard(prompt: prompt, skipCountdown: app.config.general.skipCountdown) { value in
                 session.prompt = nil
                 prompt.finish(value)
             }
@@ -165,16 +169,26 @@ private struct ConfirmCard: View {
     let onAnswer: (Bool) -> Void
     @State private var remaining: Int
     @State private var answered = false
+    /// Build 25: pop-in (scale + fade of the card, text sharpening from a small blur); Reduce Motion
+    /// = fade only. Written only in onAppear.
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(prompt: PromptRequest, onAnswer: @escaping (Bool) -> Void) {
+    init(prompt: PromptRequest, skipCountdown: Bool, onAnswer: @escaping (Bool) -> Void) {
         self.prompt = prompt
         self.onAnswer = onAnswer
-        _remaining = State(initialValue: prompt.readSeconds)
+        _remaining = State(initialValue: RunNotices.readSeconds(prompt.readSeconds, skipCountdown: skipCountdown))
+    }
+
+    private var confirmTitle: String {
+        RunNotices.confirmLabel(prompt.confirmLabel, title: prompt.title, message: prompt.message)
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         ZStack {
-            Color.black.opacity(0.35).ignoresSafeArea()
+            Color.black.opacity(0.2).ignoresSafeArea()
+                .opacity(shown ? 1 : 0)
             VStack(alignment: .leading, spacing: 14) {
                 Text(prompt.title ?? "uXueScript")
                     .font(.headline)
@@ -185,30 +199,44 @@ private struct ConfirmCard: View {
                         .textSelection(.enabled)
                 }
                 .frame(maxHeight: 380)
+                .scrollBounceBehavior(.basedOnSize)
                 HStack(spacing: 12) {
                     Button(role: .cancel) {
                         finish(false)
                     } label: {
-                        Text(prompt.cancelLabel).frame(maxWidth: .infinity)
+                        Text(RunNotices.cancelLabel(prompt.cancelLabel))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
                     Button {
                         finish(true)
                     } label: {
-                        Text(remaining > 0 ? "\(prompt.confirmLabel) (\(remaining))" : prompt.confirmLabel)
+                        Text(remaining > 0 ? "\(confirmTitle) (\(remaining))" : confirmTitle)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
                             .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glassProminent)
                     .disabled(remaining > 0)
                 }
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .animation(.snappy, value: remaining)
             }
-            .padding(20)
-            // tertiarySystemBackground: white in light mode, lifted grey in dark mode (systemBackground
-            // would be pure black on the dimmed page).
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(.tertiarySystemBackground)))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color(.separator), lineWidth: 0.5))
+            .blur(radius: shown || reduceMotion ? 0 : 6)
+            .padding(22)
+            .glassEffect(.regular, in: shape)
             .padding(24)
             .frame(maxWidth: 560)
+            .scaleEffect(shown || reduceMotion ? 1 : 0.92)
+            .opacity(shown ? 1 : 0)
+        }
+        .onAppear {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.82)) {
+                shown = true
+            }
         }
         .task {
             while remaining > 0 {
