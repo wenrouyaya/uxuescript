@@ -105,7 +105,7 @@ export const commands = {
 	reload: () => __TAURI_INVOKE<null>("reload"),
 	/**  发起窗口关闭请求；保存配置与退场动画由窗口事件监听器处理。 */
 	close: () => __TAURI_INVOKE<void>("close"),
-	/**  应用窗口最小化处理指令。 */
+	/**  macOS 隐藏整个应用以保留独立全屏空间，其他平台最小化窗口。 */
 	minimize: () => __TAURI_INVOKE<void>("minimize"),
 };
 
@@ -233,6 +233,7 @@ export type Folio_Serialize = {
 export type GeneralConfig = {
 	labelLanguage?: LabelLanguage,
 	oldHome?: boolean,
+	skipCountdown?: boolean,
 	concurrency?: number,
 	batchSize?: number,
 };
@@ -318,7 +319,7 @@ export type TaskProgressPayload = {
 	category: string,
 };
 
-export type ThemeName = "gentian" | "delphinium" | "camellia" | "gardenia" | "marigold" | "cornflower" | "charcoal" | "iris" | "dahlia" | "poppy" | "peony" | "wisteria" | "lotus" | "hydrangea";
+export type ThemeName = "gentian" | "delphinium" | "camellia" | "gardenia" | "marigold" | "cornflower" | "charcoal" | "iris" | "dahlia" | "poppy" | "peony" | "wisteria" | "lotus" | "hydrangea" | "campsis" | "begonia" | "hibiscus" | "strelitzia" | "orchid" | "roselle" | "linen" | "celadon" | "vellum" | "espresso" | "merlot" | "midnight";
 
 export type UpdateInfo = {
 	rid: number,

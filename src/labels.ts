@@ -27,6 +27,11 @@ const labels = {
   confirmation: { en: "Confirmation", zh: "确认" },
   save: { en: "Save", zh: "保存" },
   logLevel: { en: "Log Level", zh: "日志级别" },
+  skipCountdown: { en: "Skip Countdown", zh: "跳过读秒" },
+  skipCountdownDescription: {
+    en: "Allow immediate confirmation without waiting for the countdown.",
+    zh: "跳过确认弹窗的阅读倒计时，允许立即确认。",
+  },
   logLevelDescription: {
     en: "Controls Rust application logs after restart. WebView logs are unaffected.",
     zh: "控制 Rust 应用日志，重启后生效。WebView 日志不受影响。",
@@ -67,6 +72,8 @@ const labels = {
   quizTask: { en: "Quiz", zh: "测验" },
   otherTask: { en: "Other", zh: "其他" },
   coursePage: { en: "Course", zh: "课程页面" },
+  closeApp: { en: "Close", zh: "关闭" },
+  minimizeApp: { en: "Minimize", zh: "最小化" },
   dataDirectory: { en: "Logs & Config", zh: "日志/配置目录" },
   languageDescription: {
     en: "认真的，你真的确定要改这个选项吗",
@@ -89,6 +96,18 @@ const flowerNames = {
   wisteria: { en: "Wisteria", zh: "紫藤" },
   lotus: { en: "Lotus", zh: "蓮華" },
   hydrangea: { en: "Hydrangea", zh: "繡球" },
+  campsis: { en: "Trumpet Vine", zh: "凌霄" },
+  begonia: { en: "Begonia", zh: "海棠" },
+  hibiscus: { en: "Hibiscus", zh: "木槿" },
+  strelitzia: { en: "Strelitzia", zh: "鶴望" },
+  orchid: { en: "Orchid", zh: "蘭華" },
+  roselle: { en: "Roselle", zh: "朱槿" },
+  linen: { en: "Linen", zh: "亞麻" },
+  celadon: { en: "Celadon", zh: "青瓷" },
+  vellum: { en: "Vellum", zh: "素箋" },
+  espresso: { en: "Espresso", zh: "濃咖" },
+  merlot: { en: "Merlot", zh: "酒紅" },
+  midnight: { en: "Midnight Blue", zh: "夜藍" },
 } satisfies Record<ThemeName, { en: string; zh: string }>;
 
 export function translated(en: string, zh: string): string {
