@@ -616,19 +616,20 @@ do {
 }
 
 do {
-    // Build 19: 版本更新历史. Build 20: detailed record for every build 1…20 (build 21: …21; build 22: …22; build 23: …23; build 24: …24).
+    // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
+    // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...24).reversed()), "every build 24 → 1, newest first")
-    for build in 1...24 {
+    expect(all.map(\.build) == Array((1...25).reversed()), "every build 25 → 1, newest first")
+    for build in 1...25 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 24 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 25 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
-        expect(release.notes.count >= 2 && release.notes.count <= 6, "build \(release.build) has 2–6 summary lines")
+        expect(release.notes.count >= 2 && release.notes.count <= 4, "build \(release.build) has 2–4 summary lines")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
-        expect(release.title == (release.build >= 17 ? "正式版 1.0 (\(release.build))" : "2.5.12 (\(release.build))"), "title \(release.title)")
+        expect(release.version == "1.0" && release.title == "1.0 (\(release.build))", "title \(release.title)")
         expect(release.commit.range(of: "^[0-9a-f]{7}$", options: .regularExpression) != nil, "build \(release.build) commit \(release.commit)")
         expect(!release.sections.isEmpty && release.sections.allSatisfy { !$0.items.isEmpty }, "build \(release.build) has detailed items")
         let kinds = release.sections.map(\.kind)
@@ -636,24 +637,23 @@ do {
         for note in release.notes + release.sections.flatMap(\.items) {
             expect(note.range(of: "[0-9a-f]{7}", options: .regularExpression) == nil, "no commit hash in text: \(note)")
             expect(!note.contains("crash") && !note.contains("suspect") && !note.contains("Gesture"), "plain Chinese: \(note)")
+            expect(!note.contains("你") && !note.contains("正式版"), "用户 / 我们 wording, no 正式版: \(note)")
+            expect(note.range(of: "2\\.5\\.12 \\(", options: .regularExpression) == nil, "build refs are 1.0 (n): \(note)")
         }
     }
     // Unusable builds say so, and where they were fixed.
-    for (build, fixedIn) in [(11, "(14)"), (12, "(14)"), (13, "(14)"), (19, "(20)")] {
+    for (build, fixedIn) in [(11, "1.0 (14)"), (12, "1.0 (14)"), (13, "1.0 (14)"), (19, "1.0 (20)"), (21, "1.0 (22)")] {
         let known = all.first { $0.build == build }?.items(.known).joined() ?? ""
         expect(known.contains(fixedIn), "build \(build) names the build that fixed it")
     }
     expect(all.first { $0.build == 20 }?.items(.fixed).joined().contains("原因") == true, "b20 states the root cause")
-    // Build 22: the b22 entry names its three user-facing changes and the b21 flow cause.
-    let b22 = all.first { $0.build == 22 }
-    let b22Text = (b22?.notes ?? []).joined() + (b22?.sections.flatMap(\.items) ?? []).joined()
-    expect(b22Text.contains("课程封面显示运行状态与当前进度") && b22Text.contains("封面上的首页/刷新按钮直接进入网页")
-           && b22Text.contains("流光") && b22Text.contains("原因"), "b22 changelog lines")
-    expect(all.first { $0.build == 21 }?.items(.known).joined().contains("(22)") == true, "b21 names b22 for the flow / brightness")
-    // Build 23: 关于 → 免责声明.
-    expect(all.first { $0.build == 23 }?.notes.first == "关于新增「免责声明」", "b23 changelog line")
-    // Build 24: 免责声明 → full 《免责声明与隐私政策》.
-    expect(all.first { $0.build == 24 }?.notes.first == "免责声明更新为完整的《免责声明与隐私政策》", "b24 changelog line")
+    expect(all.first { $0.build == 22 }?.items(.fixed).joined().contains("原因") == true, "b22 states the b21 flow cause")
+    // Build 25: its own entry explains every new option (what, default, when to use it).
+    let b25 = (ReleaseHistory.current.notes + ReleaseHistory.current.sections.flatMap(\.items)).joined()
+    for option in ["运行完成通知", "跳过读秒", "网页可滚动修复", "我已阅读并同意"] {
+        expect(b25.contains(option), "b25 describes \(option)")
+    }
+    expect(b25.contains("默认开启") && b25.contains("默认关闭") && b25.contains("2.6.0") && b25.contains("自动提交"), "b25 defaults + sync")
     expect(zip(all, all.dropFirst()).allSatisfy { $0.date >= $1.date }, "dates newest first")
     expect(all.first(where: { $0.build == 1 })?.dateText == "2026年12月18日", "date text")
 }
