@@ -49,7 +49,7 @@ struct AboutView: View {
                 }
                 .cellButton()
             }
-            GlassSection("关于", footer: "uXueScript iOS 移植版，基于 unraous/uxuescript，以 GPL-3.0 协议发布。本工具仅供自动化测试与学习交流使用，请遵守相关法律法规及平台规定。", order: 3) {
+            GlassSection("关于", footer: "基于 unraous/uxuescript，GPL-3.0 协议；仅供自动化测试与学习交流，请遵守平台规定。", order: 3) {
                 // Build 23: 免责声明与隐私 (native page).
                 NavigationLink {
                     DisclaimerView()
@@ -387,7 +387,7 @@ struct ReleaseHistoryView: View {
 
 /// Build 26: 版本更新历史 card header — label and chevron on one centre line, the chevron in a fixed
 /// box at the row's trailing padding (same as the leading padding). Tapping the header toggles.
-private struct ReleaseDisclosureStyle: DisclosureGroupStyle {
+struct ReleaseDisclosureStyle: DisclosureGroupStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {

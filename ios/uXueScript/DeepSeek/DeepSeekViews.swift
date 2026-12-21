@@ -43,9 +43,8 @@ struct SolverModeSection: View {
         }
     }
 
-    private var footer: String {
-        "\(DeepSeekWebText.sectionFooter)\n\n\(DeepSeekWebText.examFooter)"
-    }
+    /// 1.2 Beta (28): one short line; the details are in 设置 › 使用说明.
+    private var footer: String { SettingsFooters.solverMode }
 }
 
 /// The DeepSeek page: login status on top, the separate DeepSeek web view, a short note below.
@@ -100,7 +99,7 @@ struct DeepSeekWebSheet: View {
                 DeepSeekWebHost()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                Text(DeepSeekWebText.loginFooter)
+                Text(SettingsFooters.deepseekLogin)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

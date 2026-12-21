@@ -1,0 +1,149 @@
+import Foundation
+
+/// 1.2 Beta (28): text of 设置 › 「使用说明」. The detail that used to fill the settings footers lives
+/// here (each footer is now one or two short lines). Plain words, 「用户」 / 「本软件」, never 「你」.
+/// Every statement matches the code of this build (defaults in Core/Config.swift, scripts in injected/).
+struct GuideTopic: Equatable {
+    let title: String
+    let body: String
+}
+
+struct GuideSection: Equatable {
+    let title: String
+    let symbol: String
+    let topics: [GuideTopic]
+}
+
+enum UsageGuide {
+    static let intro = "按主题分成几组，轻点标题展开。设置页每项下方只留一两句提示，详细说明都在这里。"
+
+    static let sections: [GuideSection] = [
+        GuideSection(title: "开始使用", symbol: "play.circle", topics: [
+            GuideTopic(title: "第一次打开",
+                       body: "第一次打开（以及恢复出厂设置之后）需要先阅读免责声明，倒计时 3 秒后才能点同意。之后每次打开先看到欢迎页，点「进去看看」进入。"),
+            GuideTopic(title: "配置 AI",
+                       body: "在「AI 设置」里选服务商和模型，填写 API Key，点「测试连接」确认可用。没有配置 AI 时不能自动答题。"),
+            GuideTopic(title: "登录学习通",
+                       body: "在「课程」页点「进入课程」，在网页里登录学习通账号。登录状态只保存在本机。"),
+            GuideTopic(title: "多个账号",
+                       body: "「设置 › 账号」可以新建账号，最多 10 个，每个账号的网页数据各自独立、互不影响。左滑（或长按）账号可以重命名、写备注或删除；备注显示在欢迎页和课程封面上，删除前会先确认。"),
+        ]),
+        GuideSection(title: "课程页操作", symbol: "book.pages", topics: [
+            GuideTopic(title: "课程封面",
+                       body: "「课程」页先显示封面：上次学到哪、今天的统计和快捷按钮。点「进入课程」回到网页，网页一直在后台照常加载。"),
+            GuideTopic(title: "开始与停止",
+                       body: "在网页里打开课程章节后，本软件会先弹出确认，确认后才开始；作业和考试页面也会分别弹出答题确认。想停止时，点封面上的「刷新网页」或「学习通首页」，运行中会先确认再取消当前任务。"),
+            GuideTopic(title: "视频倍速",
+                       body: "可选「不调整」、1.0×、1.5×、2.0×，左右拖动滑块选择；「不调整」按网页原来的速度。要求观看时长的任务点默认按原速播放（见「任务点与提交」）。"),
+            GuideTopic(title: "等待时间",
+                       body: "每次填题、开始任务或发送验证请求前先等一会儿，0–10 秒（0 为不等待），默认 1 秒，实际会上下浮动 25%。轻点「等待时间」展开滚轮选择，再点一次收起。"),
+            GuideTopic(title: "自动静音",
+                       body: "默认开启，课程视频静音播放；开启「后台保活（实验性）」时改为 1% 音量。"),
+            GuideTopic(title: "旧版主页与网页可滚动修复",
+                       body: "「使用旧版主页」默认关闭，在下次点主页或重启后生效。「网页可滚动修复」默认开启，让内容被裁掉、无法滑动的课程网页可以上下滚动；网页排版异常时可以关掉，重启本软件后生效。"),
+            GuideTopic(title: "什么时候生效",
+                       body: "课程设置改完自动保存，下次打开课程页面时生效，正在播放的视频不受影响。"),
+        ]),
+        GuideSection(title: "任务点与提交", symbol: "checklist", topics: [
+            GuideTopic(title: "共同说明",
+                       body: "这一组的四个开关默认都关闭，改完后在下次打开课程或作业页面时生效。章节测验本身填写完成后总会自动提交（与原项目一致），作业和考试默认需要用户手动提交。"),
+            GuideTopic(title: "讨论任务点自动回帖",
+                       body: "开启后，遇到章节里的讨论任务点时自动回一条帖，规则见「讨论自动回帖规则」。关闭时讨论任务点会被跳过。"),
+            GuideTopic(title: "观看时长任务保留倍速",
+                       body: "有些视频任务点只要求「观看时长」，默认会为它们取消倍速、按原速播放；开启后也按「视频倍速」播放，标注「不可倍速」的任务点仍按原速。风险：如果平台按实际观看时间统计，倍速播放可能不被计为完成。"),
+            GuideTopic(title: "作业全部作答后自动提交",
+                       body: "作业页每道题都填好并暂存后，本软件自动点提交；只要有一道题需要人工处理，就只暂存、不提交。风险：提交后通常不能再修改，模型答案可能有错。"),
+            GuideTopic(title: "提交前复核",
+                       body: "开启后，任何自动提交之前（章节测验、开启了上一项的作业）先弹出复核页列出填好的答案，用户点「确认提交」才提交，点「暂不提交」就留给用户自己处理。建议和自动提交一起打开；运行中需要有人确认，没人确认时会一直等待。"),
+            GuideTopic(title: "答案自查",
+                       body: "填写前逐题检查模型的答案：是否作答、选项是否属于这道题、单选和判断只选一个、多选不重复、填空数量对得上。不合格的题会再问一次，仍不合格就跳过并写进日志，留给用户处理。"),
+        ]),
+        GuideSection(title: "AI 设置与答题方式", symbol: "sparkles", topics: [
+            GuideTopic(title: "服务商与模型",
+                       body: "选择 AI 答题用的服务商和模型；带图片的题需要模型支持识图。也可以新建自定义服务商（填协议、接口地址和模型）。内置服务商的模型列表随本软件更新；自定义服务商的模型左滑（或长按）可以重命名或删除。"),
+            GuideTopic(title: "API Key",
+                       body: "API Key 至少 12 个英文字符。点「测试连接」、离开输入框或切换服务商时会自动保存，存在 iOS 钥匙串里；自签安装不支持钥匙串时，改存本软件内受保护的文件。想删除：清空输入框后点「保存 API Key」，确认后删除。"),
+            GuideTopic(title: "请求并发数与每批题数",
+                       body: "请求并发数是同时发出的答题请求上限，默认 10，遇到限流会自动改为逐个重试。每批题数默认 5，题目长或带图片时可以调小。改完点「保存」或离开输入框即保存，从下一次答题开始生效。"),
+            GuideTopic(title: "答题方式：API（默认）",
+                       body: "默认通过「AI 设置」里配置的服务商接口答题。AI 回答仅供参考，相关风险与费用由用户自行承担。"),
+            GuideTopic(title: "答题方式：DeepSeek 网页版（实验）",
+                       body: "实验性，默认关闭。选择后本软件在单独的页面里打开 DeepSeek 网页（chat.deepseek.com），用户登录一次即可，登录状态只保存在本机，和学习通的网页完全分开。登录后请在页面里随便发一句话开一个对话，之后章节测验和作业的文字题都会发到这个对话里，回答取回后同样先自查再填写。DeepSeek 网页属于第三方服务，由用户自行登录和使用，相关风险由用户自行承担。"),
+            GuideTopic(title: "网页版的限制",
+                       body: "只发纯文字题，带图片或公式图片的题改用 API（已配好服务商和 API Key 时），否则跳过并写进日志；比 API 慢，每批题最多等 90 秒；同一时间只开一个对话；DeepSeek 改版后可能失效，也可能遇到验证码或风控。考试始终使用 API，不使用网页版。"),
+            GuideTopic(title: "网页版出错时",
+                       body: "没登录、超时或页面变化时，这批题会跳过并提示，可以一键切回 API；本软件不会自动反复重试。超时等情况会暂停网页版，在「AI 设置」点「重新载入 DeepSeek 页面（解除暂停）」后恢复。"),
+            GuideTopic(title: "网页版登录",
+                       body: "建议用手机号验证码或密码登录（微信扫码需要另一台设备）。对话太长时，可以在页面里新开一个对话再发一句话。「退出登录」会清除本机保存的 DeepSeek 登录状态，并切回 API。"),
+        ]),
+        GuideSection(title: "讨论自动回帖规则", symbol: "bubble.left.and.bubble.right", topics: [
+            GuideTopic(title: "什么时候回帖",
+                       body: "只在开启「讨论任务点自动回帖」时生效。本软件打开讨论任务点对应的话题页，回帖后自动回到章节继续；回到章节后不会再打开同一个话题。"),
+            GuideTopic(title: "回什么",
+                       body: "话题下已有别人的回复时，原样复制最新的一条；还没有回复时，让「AI 设置」里配置的 API 模型按话题写一条简短回答（不超过 120 字）。讨论回帖不使用 DeepSeek 网页版。"),
+            GuideTopic(title: "不会重复回帖",
+                       body: "页面上已有本账号的回复，或本机记录过已回复，就不再回。"),
+            GuideTopic(title: "风险",
+                       body: "回帖会以用户的账号公开显示；复制的内容可能与别人重复，AI 写的内容可能不准确，请用户自行判断是否合适。"),
+        ]),
+        GuideSection(title: "运行、通知与日志", symbol: "bell.badge", topics: [
+            GuideTopic(title: "保持屏幕常亮",
+                       body: "「运行时保持屏幕常亮」默认开启，运行期间屏幕不会自动锁定。建议运行时让本软件留在前台。"),
+            GuideTopic(title: "后台保活",
+                       body: "iOS 会暂停后台应用里的网页。「后台保活（静音音频 · 实验性）」只让本软件本身留在后台；「后台保活（实验性）」在课程网页里播放听不见的声音，并让课程视频以 1% 音量播放，尽量让网页在后台和锁屏时继续运行，但不能保证一定有效。两项默认开启；如果听到课程声音，请关掉后一项。"),
+            GuideTopic(title: "保活心跳",
+                       body: "运行时每 10 秒在「日志 › 保活」记一次心跳，可以用来检查后台有没有被暂停。"),
+            GuideTopic(title: "灵动岛与锁屏",
+                       body: "运行中灵动岛和锁屏会显示实时进度，可以在系统「设置 › uXueScript › 实时活动」中关闭。"),
+            GuideTopic(title: "运行完成通知",
+                       body: "默认开启。一次运行结束时发一条通知，写明完成了几节、几处出错或卡住被跳过；运行中途不打扰，用户自己停止的运行不提醒，点通知只会打开本软件。第一次开启时系统会询问是否允许通知。"),
+            GuideTopic(title: "日志",
+                       body: "「日志」页可以按全部、网页、保活筛选，右上角可以分享导出或清空（清空前会确认）。「设置 › 日志级别」决定记录得多详细（INFO / DEBUG / ERROR）。日志文件也保存在「文件」App 的本软件目录 logs 文件夹里。"),
+        ]),
+        GuideSection(title: "常见问题与恢复出厂", symbol: "questionmark.circle", topics: [
+            GuideTopic(title: "确认弹窗为什么要等几秒",
+                       body: "课程、作业和考试的确认弹窗默认有几秒读秒。「设置 › 跳过读秒」（默认关闭）开启后可以立即点按，但仍需用户自己选择，也不影响考试平台本身的计时。"),
+            GuideTopic(title: "网页显示不全或无法滑动",
+                       body: "确认「网页可滚动修复」已开启；如果反而排版异常，关掉它并重启本软件。"),
+            GuideTopic(title: "测试连接失败",
+                       body: "先确认服务商、模型和接口地址正确，API Key 已保存（状态显示「已配置」）。失败提示里会写明原因，也可以在「日志」里查看。"),
+            GuideTopic(title: "清除网页数据",
+                       body: "所有账号会退出登录、网页数据被删除，只留一个新账号；其他设置不变。每次都会先确认。"),
+            GuideTopic(title: "恢复出厂设置",
+                       body: "所有账号、网页数据和设置（含 API Key 和 DeepSeek 网页版登录）都会删除并恢复默认，答题方式回到 API，免责声明也需要重新阅读并同意。要确认两次，无法撤销。"),
+        ]),
+    ]
+
+    /// Every word of the guide (tests).
+    static var allText: String {
+        ([intro] + sections.flatMap { [$0.title] + $0.topics.flatMap { [$0.title, $0.body] } }).joined(separator: "\n")
+    }
+}
+
+/// 1.2 Beta (28): the short footers of 设置 / AI 设置 / 进度 (one or two lines each: what it does and
+/// the key default or risk). The long explanations moved to `UsageGuide`.
+enum SettingsFooters {
+    static let course = "改完自动保存，下次打开课程页面时生效；「网页可滚动修复」重启后生效。"
+    static let automation = "四项默认关闭。自动回帖会公开显示，自动提交后通常不能修改。"
+    static func accounts(limit: Int) -> String { "各账号网页数据独立，最多 \(limit) 个；左滑或长按可重命名、备注或删除。" }
+    static let welcome = "称呼只存在本机；开启系统「减弱动态效果」时不播放动画。"
+    static let device = "后台保活为实验性功能，不保证有效；听到课程声音时请关闭。"
+    static let general = "「跳过读秒」默认关闭；恢复出厂设置要确认两次，无法撤销。"
+    static let guideRow = "各项功能的详细说明见「使用说明」。"
+
+    static let provider = "带图片的题需要模型支持识图；章节测验填完会自动提交。"
+    static let customModels = "左滑（或长按）模型可以重命名或删除。"
+    static let builtinModels = "内置服务商的模型列表随本软件更新。"
+    static let connection = "API Key 会自动保存；清空后点「保存 API Key」即可删除。"
+    static let global = "并发默认 10，遇到限流自动逐个重试；每批题数默认 5。"
+    static let solverMode = "网页版为实验性功能，默认关闭，风险由用户自行承担；考试始终使用 API。"
+    static let deepseekLogin = "建议用手机号验证码或密码登录；「退出登录」会清除登录状态并切回 API。"
+    static let progressHint = "在「课程」页进入课程章节，确认后开始；运行时尽量让本软件留在前台。"
+    static let speedSheet = "「不调整」按网页原速；下次打开课程页面时生效。"
+
+    /// Every footer (tests), with the account limit filled in.
+    static var all: [String] {
+        [course, automation, accounts(limit: 10), welcome, device, general, guideRow, provider, customModels,
+         builtinModels, connection, global, solverMode, deepseekLogin, progressHint, speedSheet]
+    }
+}

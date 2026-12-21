@@ -468,15 +468,3 @@ enum DeepSeekStatusText {
     }
 }
 
-/// Settings / changelog wording (用户 / 本软件 / 我们, never 你).
-enum DeepSeekWebText {
-    static let sectionFooter = """
-    实验性，默认关闭。选「DeepSeek 网页版（实验）」后，本软件会在单独的页面里打开 DeepSeek 网页（chat.deepseek.com），用户登录一次即可，登录状态只保存在本机，和学习通的网页完全分开。登录后请在页面里随便发一句话开一个对话，之后章节测验和作业的文字题都会发到这个对话里，回答取回后同样先自查再填写。
-
-    限制：只发纯文字题，带图片或公式图片的题改用 API（AI 设置里配好了服务商和 API Key 时），否则跳过并写进日志；比 API 慢，每批题最多等 90 秒；同一时间只开一个对话；DeepSeek 改版后可能失效，也可能遇到验证码或风控。没登录、超时或页面变化时，这批题会跳过并提示，可以一键切回 API，本软件不会自动反复重试。考试始终使用 API，不使用网页版。
-    """
-
-    static let examFooter = "考试始终使用 API 答题，DeepSeek 网页版不会用于考试。"
-
-    static let loginFooter = "建议用手机号验证码或密码登录（微信扫码需要另一台设备）。答题都在同一个对话里进行，对话太长时可以在页面里新开一个对话再发一句话。「退出登录」会清除本机保存的 DeepSeek 登录状态，并切回 API。"
-}

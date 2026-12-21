@@ -28,7 +28,7 @@ enum GreetingLibrary {
     static let lines: [GreetingSlot: [String]] = [
         // 凌晨 0–5 点
         .lateNight: [
-            "都几点了还不睡呀 😴", "这个点还醒着？赶紧睡吧 🛌", "夜猫子你好 🌙",
+            "都几点了还不睡呀 😴", "这个点还醒着？赶紧睡吧 🛌", "夜猫子出没 🌙",
             "手机放下，眼睛要紧 👀", "夜深了，动静小点哦 🤫", "别熬啦，明天还要早起呢 ⏰",
         ],
         // 早上 5–9 点
@@ -79,12 +79,13 @@ enum GreetingExtras {
     static let slot: [GreetingSlot: [String]] = [
         // 凌晨 0–5 点
         .lateNight: [
-            "星星都困了，你也睡吧 ⭐", "夜里凉，记得盖好被子 🌙", "这么晚，喝口温水再睡 🥛",
-            "月亮值班，你先下班 🌛", "明天的事明天再说 💤", "夜深了，给眼睛放个假 👀",
-            "再看一眼就睡，说好了 🤙", "凌晨啦，被窝在等你 🛏️", "🌙 夜猫子集合，然后解散睡觉",
-            "宿舍熄灯了，你还亮着 💡", "凌晨的外卖🛵可不兴点哦", "手机电量和你都该充电了 🔋",
+            "夜风轻轻的，早点歇 🍃", "凌晨的城市好安静 🏙️", "床头灯也该关了 💡", "被窝里最暖和 🧣", "闭眼，数到一百 🔢", "打个哈欠就去睡 🥱", "这个点适合做梦 💭", "月亮都打瞌睡了 🌙",
+            "星星都困了，快睡吧 ⭐", "夜里凉，记得盖好被子 🌙", "这么晚，喝口温水再睡 🥛",
+            "月亮值班，先下班吧 🌛", "明天的事明天再说 💤", "夜深了，给眼睛放个假 👀",
+            "再看一眼就睡，说好了 🤙", "凌晨啦，被窝在等着 🛏️", "🌙 夜猫子集合，然后解散睡觉",
+            "宿舍熄灯了，屏幕还亮 💡", "凌晨的外卖🛵可不兴点哦", "手机和人都该充电了 🔋",
             "别emo了，睡一觉就好 🫂", "😴 眼皮在打架了吧", "夜里安安静静的，真好 🌌",
-            "给自己盖好小被子 🧸", "关掉屏幕，听听雨声 🌧️", "梦里有火锅🍲等你",
+            "给自己盖好小被子 🧸", "关掉屏幕，听听雨声 🌧️", "梦里有火锅🍲在等",
             "睡饱了才会更开心 😊", "眼睛说它想下班了 🥺", "🍪 夜宵适可而止哈",
             "枕头已经就位 🛌", "放首歌助眠吧 🎵", "睡不着就数羊🐑吧",
             "窗外的星星在眨眼 ✨", "明天醒来又是新的 🌄", "把烦恼留给明天 🎐",
@@ -95,7 +96,8 @@ enum GreetingExtras {
         ],
         // 早上 5–9 点
         .morning: [
-            "早安，今天也闪闪发光 ✨", "太阳起床了，你呢 🌅", "早餐吃点热乎的吧 🥣",
+            "早安，窗外鸟叫了 🐤", "牙膏挤好了吗 🪥", "热乎的早饭最香 🍞", "今天出门带把伞 ☔", "早安，阳光正好 🌞", "睡眼惺忪也可爱 😪", "早餐来个鸡蛋 🥚", "早起喝杯蜂蜜水 🍯",
+            "早安，今天也闪闪发光 ✨", "太阳都起床啦 🌅", "早餐吃点热乎的吧 🥣",
             "新的一天，元气满满 💪", "早呀，先伸个懒腰 🙆", "出门前看看天气哦 🌤️",
             "早安，今天会很顺 🍀", "慢慢醒，不着急 ☕", "☀️ 早安，干饭人",
             "豆浆油条🥢来一套", "早上好，今天穿啥 👕", "🥐 早饭别空腹出门",
@@ -110,10 +112,11 @@ enum GreetingExtras {
         ],
         // 上午 9–11 点
         .forenoon: [
-            "记得多喝水哦 💧", "坐直一点，肩膀放松 🧘", "今天也是靠谱的你 👍",
+            "上午好，阳光明媚 🌻", "窗外的风很舒服 🌬️", "上午好，水杯满了吗 🥤", "揉揉肩膀放松下 💆", "上午好，喝杯柠檬水 🍋", "看看远处，眼睛休息 🌳", "上午好，脚步轻快 🎶", "小鸟在窗外散步 🕊️",
+            "记得多喝水哦 💧", "坐直一点，肩膀放松 🧘", "今天也很靠谱 👍",
             "上午的阳光刚刚好 🌞", "上午好，一起加把劲 💪", "窗边的阳光暖暖的 🌤️",
             "上午好，心情不错吧 😄", "🍫 小零食补充能量", "深呼吸，慢慢来 🫧",
-            "今天的你很有精神 🌟", "上午好，眼睛眨一眨 👀", "桌面收拾一下更舒服 🧹",
+            "今天很有精神嘛 🌟", "上午好，眼睛眨一眨 👀", "桌面收拾一下更舒服 🧹",
             "上午的时光过得真快 ⌛", "☕️ 来杯咖啡续命", "上午好，状态拿捏了 🤌",
             "别忘了取快递📦哦", "🗓️ 今天有什么小计划", "离干饭不远啦 🍽️",
             "宿舍阳台晒晒被子 🧺", "上午好，多喝热水 🫖", "🎧 来首歌提提神",
@@ -125,6 +128,7 @@ enum GreetingExtras {
         ],
         // 中午 11–13 点
         .noon: [
+            "午饭吃个饱 🍖", "中午好，来碗热汤 🍲", "午饭后别马上趴下 🧘", "中午好，眯一会儿 😪", "饭后溜达一圈 🐾", "中午好，水果吃了吗 🍇", "今天中午吃饺子吗 🥟", "午后阳光暖洋洋 🌤️",
             "午饭吃点好的 🍜", "中午好，休息一下 😌", "吃饱饱，下午才有劲 🍱",
             "饭后散散步也不错 🚶", "午睡二十分钟刚好 😴", "中午好，晒晒太阳 🌻",
             "别对付午饭啦 🥗", "吃完歇会儿再说 🍵", "中午好，今天吃面吗 🍝",
@@ -140,6 +144,7 @@ enum GreetingExtras {
         ],
         // 下午 13–17 点
         .afternoon: [
+            "下午好，来块巧克力 🍫", "午后的猫在打盹 🐈", "下午好，泡杯花茶 🌺", "窗外树影晃悠悠 🌳", "下午好，吃个橘子 🍊", "抻抻脖子，转转头 🦒", "下午的阳光懒洋洋 ☀️", "下午好，心情晴朗 🌞",
             "下午好，来点水果 🍊", "犯困就起来走走 🌿", "下午茶时间到 🍰",
             "下午好，稳稳前进 🐢", "伸个懒腰，继续加油 🙌", "窗外的云在慢慢飘 ☁️",
             "今天已经很棒啦 🌈", "喝口水，眼睛歇歇 💧", "下午好，打个哈欠吧 🥱",
@@ -155,6 +160,7 @@ enum GreetingExtras {
         ],
         // 傍晚 17–19 点
         .evening: [
+            "晚风吹过来了 🌬️", "傍晚好，路灯亮了 🏮", "傍晚好，归途愉快 🚲", "晚饭来碗面条吧 🍝", "天边的云橘橘的 🧡", "傍晚好，抱抱自己 🫂", "饭后散步消消食 👣", "傍晚的鸟在回巢 🐦",
             "傍晚好，晚霞好看吗 🌇", "辛苦一天啦，抱抱 🤗", "晚饭想吃点什么呀 🍲",
             "出去走走，吹吹风 🍃", "傍晚好，慢慢来 🌆", "先吃饭，别饿着 🍚",
             "傍晚的天空粉粉的 🌸", "晚饭吃点热乎的 🍜", "散散步，看看晚霞 🌅",
@@ -170,8 +176,9 @@ enum GreetingExtras {
         ],
         // 晚上 19–23 点
         .night: [
+            "晚上好，泡杯热茶 🍵", "晚上好，揉揉眼睛 👀", "今晚的月亮好亮 🌕", "晚上好，热水澡安排 🚿", "看部轻松的剧吧 📺", "晚上好，零食少吃点 🍪", "晚上好，拉伸一下 🧘", "今晚早点放下手机 📵",
             "晚上好，今天辛苦啦 🌙", "洗个热水澡放松下 🛁", "晚上好，喝杯热牛奶 🥛",
-            "今天的你也很棒 ⭐", "早点休息，明天见 👋", "放首喜欢的歌吧 🎧",
+            "今天也很棒呀 ⭐", "早点休息，明天见 👋", "放首喜欢的歌吧 🎧",
             "晚上好，别太累哦 🫶", "给今天打个满分 💯", "晚上好，泡个脚吧 🦶",
             "🌕 今晚月亮圆不圆", "晚上好，喝杯热饮 ☕", "看会儿闲书再睡吧 📖",
             "今天辛苦了，抱抱 🤗", "晚上好，护肤了吗 🧴", "给家里打个电话吧 📞",
@@ -187,6 +194,7 @@ enum GreetingExtras {
         ],
         // 深夜 23–24 点
         .midnight: [
+            "快去洗漱睡觉 🪥", "晚安，愿有好梦 🌙", "灯一关，世界安静了 🌃", "今天就聊到这吧 💬", "被窝在招手了 🛏️", "夜深人静，好眠 🌌", "睡前别喝太多水 💧", "抱着枕头就睡吧 😴",
             "快睡吧，梦里见 🌙", "该和今天说晚安啦 💤", "被窝已经暖好了 🛏️",
             "关灯，闭眼，晚安 🌃", "熬夜不好，乖乖睡 🐑", "明天会更好，晚安 🌟",
             "手机也该充电休息 🔋", "今天到此为止吧 😴", "十二点前睡最好 🕚",
@@ -197,7 +205,7 @@ enum GreetingExtras {
             "闹钟定好就睡 ⏰", "💡 灯关掉，晚安啦", "放下手机，抱抱枕头 🛏️",
             "晚安，好好休息 💤", "宿舍熄灯了吧 🌑", "🎮 再来一局？不了睡吧",
             "追剧的明天再追 📺", "夜宵吃完记得漱口 🪥", "晚安，做个甜甜的梦 🍭",
-            "今天的不开心清零 🧹", "😪 熬夜会变成熊猫眼", "黑眼圈要来找你了 🐼",
+            "今天的不开心清零 🧹", "😪 熬夜会变成熊猫眼", "黑眼圈要找上门了 🐼",
             "耳机摘了吧，晚安 🎧", "🛌 躺平是这个点的正事", "群聊先免打扰吧 🔕",
             "晚安玛卡巴卡 🌸", "今天也辛苦了，晚安 🫶", "星星都下班了 ⭐",
         ],
@@ -251,9 +259,22 @@ enum GreetingExtras {
         .midnight: ["今天很充实，晚安 🏅", "🌛 辛苦的一天结束啦"],
     ]
 
+    /// 1.2 Beta (28): lines that fit any time of day, mixed into every slot's pool.
+    static let anytime: [String] = [
+        "慢慢来，比较快 🐢", "记得多喝热水 ♨️", "抬头看看窗外吧 🪟", "深呼吸，放轻松 🫁",
+        "保持好心情 🌈", "给自己点个赞 👍", "值得被温柔对待 🌷", "嗨，欢迎回来 👋",
+        "又见面啦 😄", "来啦来啦 🎉", "一切都会好起来 🍀", "累了就歇一会儿 ☁️",
+        "生活要有点甜 🧁", "记得好好吃饭 🍚", "眨眨眼，放松一下 😌", "心情好，天气也好 ⛅",
+        "小猫说今天要开心 🐱", "喝口水再出发 💧", "坐姿端正一点 🪑", "别忘了按时吃饭 🥢",
+        "笑一笑，十年少 😁", "今天也元气满满 ⚡", "平平淡淡也很好 🫖", "好运正在路上 🛤️",
+        "保持热爱 💖", "做个快乐小孩 🎈", "欢迎回来，坐会儿 🛋️", "手机别贴太近哦 📱",
+        "开心最重要 🥳", "照顾好自己 🤍", "风里有花香 🌼", "世界很大，慢慢逛 🗺️",
+        "日子慢慢过 ⏳", "好好爱自己 💝", "今天也是好日子 🌟", "放轻松，一切顺利 🍃",
+    ]
+
     /// Every extra line (for tests).
     static var all: [String] {
-        [slot, weekend, weekday, noProgress, progress].flatMap { $0.values.flatMap { $0 } }
+        [slot, weekend, weekday, noProgress, progress].flatMap { $0.values.flatMap { $0 } } + anytime
     }
 }
 
@@ -262,8 +283,8 @@ enum GreetingProgress: String {
     case nothing, studied
 }
 
-/// What the greeting depends on. The line is a pure function of this context (build 18): the same
-/// day, slot and context always give the same line, so a re-render or a re-entry never flickers.
+/// What the greeting depends on: time slot, weekday / weekend and how busy today was. 1.2 Beta
+/// (28): the line itself is picked at random from this pool on every entry (`GreetingPicker.pick`).
 struct GreetingContext: Equatable {
     var dayKey: String
     var slot: GreetingSlot
@@ -278,8 +299,8 @@ struct GreetingContext: Equatable {
         self.progress = progress
     }
 
-    /// The slot's pool: the user's own lines, the extra slot lines, weekday / weekend lines and
-    /// the quiet-day / busy-day lines (build 19: no 考试季 pool any more).
+    /// The slot's pool: the user's own lines, the extra slot lines, weekday / weekend lines, the
+    /// quiet-day / busy-day lines and (1.2 Beta (28)) the any-time lines.
     var pool: [String] {
         var lines = slot.lines + (GreetingExtras.slot[slot] ?? [])
         lines += (weekend ? GreetingExtras.weekend[slot] : GreetingExtras.weekday[slot]) ?? []
@@ -288,34 +309,54 @@ struct GreetingContext: Equatable {
         case .studied?: lines += GreetingExtras.progress[slot] ?? []
         case nil: break
         }
-        return lines
-    }
-
-    /// Stable (FNV-1a, not Swift's per-launch seeded Hasher) key of this context.
-    var seed: UInt64 {
-        let key = "\(dayKey)|\(slot.rawValue)|\(weekend)|\(progress?.rawValue ?? "-")"
-        var hash: UInt64 = 0xcbf29ce484222325
-        for byte in key.utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x100000001b3
-        }
-        return hash
+        return lines + GreetingExtras.anytime
     }
 }
 
-/// Build 18: the line for a context — deterministic per day + slot (+ weekday/weekend, 考试季,
-/// progress), so it stays the same for the whole slot of the day and never flickers.
+/// 1.2 Beta (28): the lines shown most recently (newest last), persisted in UserDefaults, so a new
+/// launch never shows the same line as the one before and avoids the last few.
+struct GreetingHistory: Equatable {
+    static let defaultsKey = "uxs.greeting.recent"
+    static let keep = 5
+    var recent: [String] = []
+
+    mutating func record(_ line: String) {
+        recent.removeAll { $0 == line }
+        recent.append(line)
+        if recent.count > Self.keep { recent.removeFirst(recent.count - Self.keep) }
+    }
+
+    static func load(from defaults: UserDefaults = .standard) -> GreetingHistory {
+        let stored = defaults.stringArray(forKey: defaultsKey) ?? []
+        return GreetingHistory(recent: Array(stored.suffix(keep)))
+    }
+
+    func save(to defaults: UserDefaults = .standard) {
+        defaults.set(recent, forKey: Self.defaultsKey)
+    }
+}
+
+/// 1.2 Beta (28): a random line on every launch / entry to the welcome area (build 18–27 used one
+/// fixed line per day + slot, so a relaunch in the same slot showed the same line). The line stays
+/// put while that welcome entry is on screen (LayerModel picks once per entry), so it never flickers.
 struct GreetingPicker {
-    static func line(for context: GreetingContext) -> String {
-        let pool = context.pool
-        guard !pool.isEmpty else { return "你好呀 👋" }
-        return pool[Int(context.seed % UInt64(pool.count))]
+    static let fallback = "嗨，欢迎回来 👋"
+
+    /// Random line from `pool`, never the last shown line and, when the pool allows, none of the
+    /// recent ones.
+    static func pick<R: RandomNumberGenerator>(from pool: [String], history: GreetingHistory,
+                                               using rng: inout R) -> String {
+        guard !pool.isEmpty else { return fallback }
+        var candidates = pool.filter { !history.recent.contains($0) }
+        if candidates.isEmpty { candidates = pool.filter { $0 != history.recent.last } }
+        if candidates.isEmpty { candidates = pool }
+        return candidates.randomElement(using: &rng) ?? fallback
     }
 
-    static func line(at date: Date, progress: GreetingProgress?, calendar: Calendar = .current) -> String {
-        line(for: GreetingContext(date: date, progress: progress, calendar: calendar))
+    static func pick<R: RandomNumberGenerator>(for context: GreetingContext, history: GreetingHistory,
+                                               using rng: inout R) -> String {
+        pick(from: context.pool, history: history, using: &rng)
     }
-
     /// Optional 称呼: "小明，早上好呀 ☀️"; blank = the line alone.
     static func compose(_ line: String, nickname: String) -> String {
         let name = nickname.trimmingCharacters(in: .whitespacesAndNewlines)

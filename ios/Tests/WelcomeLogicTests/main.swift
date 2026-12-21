@@ -69,11 +69,12 @@ do {
     }
     expect(GreetingSlot.morning.lines.first == "早上好呀 ☀️", "first morning line")
     expect(GreetingSlot.midnight.lines.last == "晚安，做个好梦 🌟", "last midnight line (+ emoji, build 19)")
-    expect(GreetingSlot.lateNight.lines.contains("夜猫子你好 🌙"), "emoji line kept")
+    expect(GreetingSlot.lateNight.lines.contains("夜猫子出没 🌙"), "emoji line kept (1.2 Beta (28): no 「你」)")
 }
 
 do {
-    // Build 18: the greeting is a pure function of (day, slot, weekday/weekend, 考试季, progress).
+    // Rules for every line (build 19 + 1.2 Beta (28)): ≤ 14 characters besides emoji, ≥ 1 emoji, no
+    // study / exam wording, no 「你」 (lines need no pronoun).
     func isEmoji(_ c: Character) -> Bool {
         guard let first = c.unicodeScalars.first else { return false }
         return first.properties.isEmoji && first.value > 0x2000
@@ -82,7 +83,7 @@ do {
     // Build 19: greetings are never about studying (the user finds it stressful).
     let banned = ["期末", "考试", "考研", "四六级", "DDL", "作业", "上课", "下课", "早八", "图书馆", "刷", "学习", "学",
                   "课", "进度", "复习", "挂", "放学", "自习", "笔记", "听讲", "考", "作弊", "脚本", "外挂", "代学",
-                  "秒过", "论文", "老师", "成绩", "绩点", "专注", "效率"]
+                  "秒过", "论文", "老师", "成绩", "绩点", "专注", "效率", "study", "exam", "Study", "Exam", "你", "正式版"]
     var allLines = GreetingSlot.allCases.flatMap { $0.lines }
     allLines += GreetingExtras.all
     for line in allLines {
@@ -108,36 +109,83 @@ do {
     }
     expect(allLines.count >= 380, "pools doubled (\(allLines.count))")
 
-    // Deterministic: same context → same line, every time.
+    // 1.2 Beta (28): ≥ 20 own lines per slot (user's + extra slot lines), a shared any-time pool of
+    // ≥ 30, and every slot's pool ≥ 60 lines.
+    for slot in GreetingSlot.allCases {
+        let own = slot.lines.count + (GreetingExtras.slot[slot]?.count ?? 0)
+        expect(own >= 44, "\(slot): ≥ 44 slot lines after the b28 expansion (\(own))")
+        let pool = GreetingContext(date: date(2026, 12, 21, [2, 6, 10, 12, 15, 18, 21, 23][GreetingSlot.allCases.firstIndex(of: slot)!]),
+                                   progress: .nothing, calendar: calendar).pool
+        expect(pool.count >= 60, "\(slot): pool ≥ 60 (\(pool.count))")
+        expect(Set(pool).count == pool.count, "\(slot): pool has no duplicates")
+    }
+    expect(GreetingExtras.anytime.count >= 30, "any-time pool (\(GreetingExtras.anytime.count))")
+    expect(!GreetingPicker.fallback.contains("你"), "fallback wording")
+
     let sat = date(2026, 12, 19, 14, 10)   // Saturday afternoon, December
     let monJune = date(2026, 6, 15, 8, 0)  // Monday morning, June
     let c1 = GreetingContext(date: sat, progress: .studied, calendar: calendar)
     expect(c1.slot == .afternoon && c1.weekend && c1.dayKey == "2026-12-19", "context fields \(c1)")
     let c2 = GreetingContext(date: monJune, progress: .nothing, calendar: calendar)
     expect(c2.slot == .morning && !c2.weekend, "weekday")
-    for context in [c1, c2] {
-        let line = GreetingPicker.line(for: context)
-        for _ in 0..<50 { expect(GreetingPicker.line(for: context) == line, "no flicker") }
-        expect(context.pool.contains(line), "line from its pool")
-        expect(context.seed == context.seed, "stable seed")
-    }
-    expect(GreetingPicker.line(for: GreetingContext(date: sat.addingTimeInterval(3600), progress: .studied, calendar: calendar))
-           == GreetingPicker.line(for: c1), "same slot later that day → same line")
     expect(c1.pool.contains(GreetingExtras.weekend[.afternoon]![0]) && !c1.pool.contains(GreetingExtras.weekday[.afternoon]![0]), "weekend pool")
     expect(c1.pool.contains(GreetingExtras.progress[.afternoon]![0]) && !c1.pool.contains(GreetingExtras.noProgress[.afternoon]![0]), "progress pool")
     expect(c2.pool.contains(GreetingExtras.noProgress[.morning]![0]) && !c2.pool.contains(GreetingExtras.progress[.morning]![0]), "quiet-day pool")
     expect(c2.pool.contains(GreetingExtras.weekday[.morning]![0]), "weekday pool")
+    expect(c1.pool.contains(GreetingExtras.anytime[0]) && c2.pool.contains(GreetingExtras.anytime.last!), "any-time lines in every pool")
     for slot in GreetingSlot.allCases {
         expect(slot.lines.allSatisfy { c1.slot != slot || c1.pool.contains($0) }, "user's own lines stay in the pool")
     }
-    var seen = Set<String>()
-    for day in 0..<60 {
-        let d = date(2026, 3, 1, 15).addingTimeInterval(Double(day) * 86_400)
-        let line = GreetingPicker.line(at: d, progress: .nothing, calendar: calendar)
-        expect(GreetingSlot.afternoon.lines.contains(line) || GreetingContext(date: d, progress: .nothing, calendar: calendar).pool.contains(line), "afternoon line")
-        seen.insert(line)
+
+    // 1.2 Beta (28): random per launch, never the previous line, none of the last 5.
+    var history = GreetingHistory()
+    var rng = SeededRNG(state: 2026_12_21)
+    var previous: String?
+    var shown: [String] = []
+    for launch in 0..<2000 {
+        let context = launch % 2 == 0 ? c1 : GreetingContext(date: sat.addingTimeInterval(600), progress: .studied, calendar: calendar)
+        let recent = history.recent
+        let line = GreetingPicker.pick(for: context, history: history, using: &rng)
+        expect(context.pool.contains(line), "line from its pool")
+        expect(line != previous, "no immediate repeat (launch \(launch))")
+        expect(!recent.contains(line), "none of the last \(GreetingHistory.keep) (launch \(launch))")
+        history.record(line)
+        previous = line
+        shown.append(line)
     }
-    expect(seen.count >= 10, "lines vary from day to day (\(seen.count))")
+    expect(Set(shown).count >= 50, "relaunches in one slot cover many lines (\(Set(shown).count))")
+    expect(history.recent.count == GreetingHistory.keep && history.recent.last == previous, "history keeps the newest \(GreetingHistory.keep)")
+    // Same slot, relaunch right after: different line (the user's report).
+    var h2 = GreetingHistory()
+    for seed in 0..<300 {
+        var r = SeededRNG(state: UInt64(seed))
+        let first = GreetingPicker.pick(for: c2, history: h2, using: &r)
+        h2.record(first)
+        let second = GreetingPicker.pick(for: c2, history: h2, using: &r)
+        expect(first != second, "relaunch in the same slot changes the line (seed \(seed))")
+        h2.record(second)
+    }
+    // Tiny pools: never the last line while another exists; a one-line pool still answers.
+    var small = GreetingHistory()
+    for _ in 0..<200 {
+        let line = GreetingPicker.pick(from: ["早安 ☀️", "午安 🍱", "晚安 🌙"], history: small, using: &rng)
+        expect(line != small.recent.last, "3-line pool: no immediate repeat")
+        small.record(line)
+    }
+    expect(GreetingPicker.pick(from: ["早安 ☀️"], history: GreetingHistory(recent: ["早安 ☀️"]), using: &rng) == "早安 ☀️", "one-line pool")
+    expect(GreetingPicker.pick(from: [], history: GreetingHistory(), using: &rng) == GreetingPicker.fallback, "empty pool → fallback")
+    // record: no duplicates, newest last, capped.
+    var h3 = GreetingHistory()
+    for line in ["a", "b", "a", "c", "d", "e", "f"] { h3.record(line) }
+    expect(h3.recent == ["b", "a", "c", "d", "e", "f"].suffix(5).map { $0 }, "record order/cap \(h3.recent)")
+    // Persistence round trip (own suite, not the app's defaults).
+    if let defaults = UserDefaults(suiteName: "uxs-greeting-test-\(UInt32.random(in: 0...UInt32.max))") {
+        expect(GreetingHistory.load(from: defaults).recent.isEmpty, "empty history at first launch")
+        h3.save(to: defaults)
+        expect(GreetingHistory.load(from: defaults) == h3, "history persists across launches")
+        defaults.set(["1", "2", "3", "4", "5", "6", "7"], forKey: GreetingHistory.defaultsKey)
+        expect(GreetingHistory.load(from: defaults).recent == ["3", "4", "5", "6", "7"], "load keeps the newest 5")
+    }
     expect(GreetingPicker.compose("早上好呀 ☀️", nickname: "") == "早上好呀 ☀️", "blank nickname")
     expect(GreetingPicker.compose("早上好呀 ☀️", nickname: "  小明 ") == "小明，早上好呀 ☀️", "nickname prefix")
 }
@@ -619,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...27).reversed()), "every build 27 → 1, newest first")
-    for build in 1...27 {
+    expect(all.map(\.build) == Array((1...28).reversed()), "every build 28 → 1, newest first")
+    for build in 1...28 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 27 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 28 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 4, "build \(release.build) has 2–4 summary lines")
@@ -660,11 +708,21 @@ do {
     expect(b26Release.title == "1.1 (26)" && b26Release.version == "1.1", "b26 is 1.1 (26)")
     // 1.2 Beta (27): b26 now records the commit it was built from (9810f1c, CI run 50744884220).
     expect(b26Release.commit == "9810f1c", "b26 commit is the built commit")
-    let b27Release = ReleaseHistory.current
+    let b27Release = all.first { $0.build == 27 }!
+    // 1.2 Beta (28): b27 records the commit it was built from (8887b04, CI run 50753605657).
+    expect(b27Release.commit == "8887b04", "b27 commit is the built commit")
+    let b28Release = ReleaseHistory.current
+    expect(b28Release.build == 28 && b28Release.title == "1.2 Beta (28)" && b28Release.version == "1.2 Beta", "b28 is 1.2 Beta (28)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "28") == "1.2 Beta (28)", "display 1.2 Beta (28)")
+    let b28 = (b28Release.notes + b28Release.sections.flatMap(\.items)).joined()
+    for phrase in ["精简设置说明文字", "使用说明", "欢迎语更丰富，每次打开随机且不重复上一条", "默认设置都没有变"] {
+        expect(b28.contains(phrase), "b28 describes \(phrase)")
+    }
     expect(b27Release.build == 27 && b27Release.title == "1.2 Beta (27)" && b27Release.version == "1.2 Beta", "b27 is 1.2 Beta (27)")
-    expect(ReleaseHistory.shownCommit(for: b27Release, runningBuild: 27, runningCommit: "abcdef1234") == "abcdef1", "running build → stamped commit")
-    expect(ReleaseHistory.shownCommit(for: b27Release, runningBuild: 27, runningCommit: "") == b27Release.commit, "no stamp → stored")
-    expect(ReleaseHistory.shownCommit(for: b27Release, runningBuild: 27, runningCommit: "$(UXS_BUILD_COMMIT)") == b27Release.commit, "unexpanded stamp → stored")
+    expect(ReleaseHistory.shownCommit(for: b28Release, runningBuild: 28, runningCommit: "abcdef1234") == "abcdef1", "running build → stamped commit")
+    expect(ReleaseHistory.shownCommit(for: b27Release, runningBuild: 28, runningCommit: "abcdef1234") == "8887b04", "older build → stored commit")
+    expect(ReleaseHistory.shownCommit(for: b28Release, runningBuild: 28, runningCommit: "") == b28Release.commit, "no stamp → stored")
+    expect(ReleaseHistory.shownCommit(for: b28Release, runningBuild: 28, runningCommit: "$(UXS_BUILD_COMMIT)") == b28Release.commit, "unexpanded stamp → stored")
     expect(ReleaseHistory.shownCommit(for: b25Release, runningBuild: 27, runningCommit: "abcdef1") == "6fb4a8e", "other builds → stored")
     expect(ReleaseHistory.version(ofBuild: 1) == "1.0" && ReleaseHistory.version(ofBuild: 25) == "1.0"
            && ReleaseHistory.version(ofBuild: 26) == "1.1" && ReleaseHistory.version(ofBuild: 27) == "1.2 Beta", "version by build")
@@ -1200,6 +1258,56 @@ do {
     expect(RunNotices.deepseekWebNote.contains("DeepSeek 网页版") && RunNotices.deepseekWebNote.contains("第三方")
            && RunNotices.deepseekWebNote.contains("由用户自行承担") && RunNotices.deepseekWebNote.contains("与开发者及原开源项目作者无关"), "DeepSeek note")
     expect(RunNotices.cancelHint.contains("刷新网页") && RunNotices.cancelHint.contains("学习通首页"), "cancel hint names both")
+}
+
+// MARK: 1.2 Beta (28) — short settings footers, 使用说明
+
+do {
+    func hanCount(_ text: String) -> Int {
+        text.unicodeScalars.filter { (0x4E00...0x9FFF).contains($0.value) }.count
+    }
+    for footer in SettingsFooters.all {
+        expect(hanCount(footer) <= 40, "footer ≤ 40 汉字 (\(hanCount(footer))): \(footer)")
+        expect(footer.count <= 50, "footer ≤ 50 characters (\(footer.count)): \(footer)")
+        expect(!footer.contains("你") && !footer.contains("正式版") && !footer.contains("\n"), "footer wording: \(footer)")
+    }
+    expect(SettingsFooters.accounts(limit: 10).contains("最多 10 个"), "account limit filled in")
+    expect(SettingsFooters.automation.contains("默认关闭") && SettingsFooters.solverMode.contains("默认关闭")
+           && SettingsFooters.solverMode.contains("考试始终使用 API") && SettingsFooters.solverMode.contains("由用户自行承担"), "key defaults / risks kept")
+    expect(SettingsFooters.course.contains("重启后生效") && SettingsFooters.device.contains("不保证有效"), "restart / keep-alive risk kept")
+
+    let text = UsageGuide.allText
+    expect(!text.contains("你") && !text.contains("正式版"), "guide wording (用户 / 本软件)")
+    let titles = UsageGuide.sections.map(\.title)
+    expect(titles == ["开始使用", "课程页操作", "任务点与提交", "AI 设置与答题方式", "讨论自动回帖规则", "运行、通知与日志", "常见问题与恢复出厂"], "guide sections \(titles)")
+    expect(Set(titles).count == titles.count, "unique section titles")
+    for section in UsageGuide.sections {
+        expect(!section.topics.isEmpty && Set(section.topics.map(\.title)).count == section.topics.count, "\(section.title): unique topics")
+    }
+    // The detail that left the footers is in the guide (nothing was dropped).
+    for phrase in [
+        // 课程
+        "0–10 秒", "默认 1 秒", "上下浮动 25%", "「不调整」", "1% 音量", "下次点主页或重启后生效", "网页可滚动修复", "下次打开课程页面时生效",
+        // 任务点与提交 (1.1)
+        "讨论任务点自动回帖", "观看时长任务保留倍速", "不可倍速", "作业全部作答后自动提交", "只暂存、不提交", "提交前复核", "确认提交", "暂不提交", "没人确认时会一直等待",
+        // 账号 / 欢迎
+        "最多 10 个", "左滑（或长按）",
+        // AI / DeepSeek
+        "至少 12 个英文字符", "钥匙串", "受保护的文件", "默认 10", "默认 5", "逐个重试", "实验性", "默认关闭", "只保存在本机", "纯文字", "90 秒",
+        "验证码", "风控", "切回 API", "考试始终使用 API", "比 API 慢", "不会自动反复重试", "退出登录", "第三方", "由用户自行承担",
+        // 讨论
+        "原样复制最新的一条", "不超过 120 字", "不使用 DeepSeek 网页版", "不再回", "公开显示",
+        // 运行 / 通知 / 日志
+        "每 10 秒", "实时活动", "运行完成通知", "用户自己停止的运行不提醒", "点通知只会打开本软件", "日志级别", "INFO / DEBUG / ERROR",
+        // 常见问题
+        "跳过读秒", "只留一个新账号", "确认两次", "无法撤销", "重新阅读并同意",
+    ] {
+        expect(text.contains(phrase), "guide explains \(phrase)")
+    }
+    // Defaults stated in the guide (Config.swift: keepScreenOn / backgroundAudio / pageKeepAlive /
+    // pageScrollFix / muteWebview / runNotification true; oldHome / skipCountdown false).
+    expect(text.contains("「运行时保持屏幕常亮」默认开启") && text.contains("两项默认开启") && text.contains("「网页可滚动修复」默认开启")
+           && text.contains("「使用旧版主页」默认关闭") && text.contains("跳过读秒」（默认关闭）"), "defaults")
 }
 
 if failures == 0 {

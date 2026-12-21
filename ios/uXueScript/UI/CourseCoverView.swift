@@ -628,7 +628,7 @@ struct CourseSpeedSheet: View {
                 SpeedStopSlider(selection: $index)
                     // Glass thumb: fades / rises without blur (like the glass cards).
                     .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 1))
-                Text("左右拖动滑块选择；「不调整」按网页原来的速度。保存后下次打开课程页面时生效，正在播放的视频不受影响。")
+                Text(SettingsFooters.speedSheet)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

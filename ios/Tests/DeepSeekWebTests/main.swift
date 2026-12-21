@@ -272,13 +272,6 @@ do {
     expect(DeepSeekStatusText.line(auth: .authenticated, snapshot: ready, loaded: true, paused: true).contains("已暂停"), "paused wins")
     expect(DeepSeekStatusText.isChatPath("/a/chat/s/11111111-1111-4111-8111-111111111111"), "chat path")
     expect(!DeepSeekStatusText.isChatPath("/") && !DeepSeekStatusText.isChatPath("/a/chat/s/abc") && !DeepSeekStatusText.isChatPath("/sign_in"), "other paths")
-    for text in [DeepSeekWebText.sectionFooter, DeepSeekWebText.examFooter, DeepSeekWebText.loginFooter] {
-        expect(!text.contains("你"), "用户 wording: \(text.prefix(20))")
-    }
-    let footer = DeepSeekWebText.sectionFooter
-    for phrase in ["实验性", "默认关闭", "登录", "只保存在本机", "纯文字", "90 秒", "验证码", "风控", "切回 API", "考试始终使用 API", "比 API 慢", "不会自动反复重试"] {
-        expect(footer.contains(phrase), "settings footer explains \(phrase)")
-    }
 }
 
 if failures == 0 {

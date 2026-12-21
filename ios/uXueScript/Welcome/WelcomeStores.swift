@@ -144,14 +144,21 @@ final class LayerModel: ObservableObject {
         refreshGreeting()
     }
 
-    /// The line for each entry to the welcome area. Build 18: deterministic per day + time slot
-    /// (+ weekday / weekend, 考试季, today's progress), so it never flickers and only changes when
-    /// that context changes. Progress comes from the local daily-stats file only (no AppModel).
+    /// The line for each entry to the welcome area. 1.2 Beta (28): picked at random from the pool of
+    /// the time slot (+ weekday / weekend, today's progress, any-time lines) on every launch / entry,
+    /// never the last shown line and none of the last few (GreetingHistory in UserDefaults). Picked
+    /// once per entry, so it never flickers while shown. Progress comes from the local daily-stats
+    /// file only (no AppModel).
     private func refreshGreeting() {
         guard state.layer == .welcome, greetedEntry != state.welcomeEntries else { return }
         greetedEntry = state.welcomeEntries
         let now = Date()
-        let line = GreetingPicker.line(at: now, progress: DailyStatsStore.shared.greetingProgress(now: now))
+        let context = GreetingContext(date: now, progress: DailyStatsStore.shared.greetingProgress(now: now))
+        var history = GreetingHistory.load()
+        var rng = SystemRandomNumberGenerator()
+        let line = GreetingPicker.pick(for: context, history: history, using: &rng)
+        history.record(line)
+        history.save()
         if greetingLine != line { greetingLine = line }
     }
 }
