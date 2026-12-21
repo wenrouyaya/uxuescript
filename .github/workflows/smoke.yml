@@ -31,26 +31,33 @@ jobs:
           xcodebuild -project uXueScript.xcodeproj -scheme uXueScript -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/DD CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS=x86_64 -quiet build
+      - name: Boot simulator
+        timeout-minutes: 10
+        run: |
+          set -x
+          RT=$(xcrun simctl list runtimes -j | python3 -c "
+          import json,sys
+          r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]
+          print(sorted(r,key=lambda x:x['version'])[-1]['identifier'])")
+          DT=$(xcrun simctl list devicetypes -j | python3 -c "
+          import json,sys
+          d=[x for x in json.load(sys.stdin)['devicetypes'] if x['name'].startswith('iPhone 17') or x['name'].startswith('iPhone 16')]
+          print(d[0]['identifier'])")
+          UDID=$(xcrun simctl create smoke "$DT" "$RT")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
       - name: Smoke run
-        timeout-minutes: 15
+        timeout-minutes: 8
         working-directory: ios
         run: |
           set -x
           APP=build/DD/Build/Products/Debug-iphonesimulator/uXueScript.app
-          UDID=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)['devices']
-          for rt in sorted(d, reverse=True):
-            if 'iOS' in rt:
-              for dev in d[rt]:
-                if dev['name'].startswith('iPhone'): print(dev['udid']); sys.exit()")
           to() { perl -e 'alarm shift; exec @ARGV' "$@"; }
-          to 300 xcrun simctl boot "$UDID" || true
-          to 300 xcrun simctl bootstatus "$UDID" -b || true
-          to 120 xcrun simctl install "$UDID" "$APP"
           mkdir -p out
+          to 120 xcrun simctl install "$UDID" "$APP"
           SIMCTL_CHILD_UXS_SMOKE=1 to 60 xcrun simctl launch "$UDID" top.wenrouyaya.uxs || true
-          shot() { to 30 xcrun simctl io "$UDID" screenshot "out/$1.png" || true; }
+          shot() { to 20 xcrun simctl io "$UDID" screenshot "out/$1.png" || true; }
           sleep 3;  shot t03-disclaimer-countdown
           sleep 6;  shot t09-disclaimer-enabled
           sleep 4;  shot t13-after-agree
@@ -59,13 +66,12 @@ jobs:
           sleep 3;  shot t32-glass-confirm-countdown
           sleep 3;  shot t35-glass-confirm-enabled
           sleep 12; shot t47-end
-          ps aux | grep -v grep | grep "uXueScript.app/uXueScript" > out/ps.txt || true
+          pgrep -fl "uXueScript.app/uXueScript" > out/ps.txt || true
           DATA=$(to 30 xcrun simctl get_app_container "$UDID" top.wenrouyaya.uxs data || true)
           cp "$DATA/Documents/smoke.txt" out/ 2>/dev/null || true
           cp "$DATA"/Documents/logs/*.log out/ 2>/dev/null || true
           cat out/smoke.txt || true
-          ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i uxuescript && cp ~/Library/Logs/DiagnosticReports/*uXueScript* out/ 2>/dev/null || true
-          to 20 xcrun simctl terminate "$UDID" top.wenrouyaya.uxs || true
+          cp ~/Library/Logs/DiagnosticReports/*uXueScript* out/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
