@@ -61,9 +61,18 @@ jobs:
           if printf '%s\n' "$MINIT" | grep -v '^ *//' | grep -nE "WebStage|keyWindow|connectedScenes|whenInWindow|addSubview|insertSubview"; then exit 1; fi
           grep -q "AppModel.shared.attachWebStage()" ios/uXueScript/App/UXSApp.swift
           # Build 14: the 课程 tab / web stage are build 7's (47577bc) — no later layout tricks around
-          # the web views, no tab-bar minimising (tracks the web view's scroll view).
+          # the web views. 1.2 Beta (29, user): 「滑动收纳底栏」 is back ONLY as the system
+          # `.tabBarMinimizeBehavior` on the outer TabView in UXSApp.swift (one line, settings toggle);
+          # nowhere else, and no scroll observation of the web view of our own.
           if grep -nE "layoutHost|relayout|repaint|provisionalSize|whenInWindow|uniformShare" ios/uXueScript/Web/WebStage.swift; then exit 1; fi
-          if grep -rn "tabBarMinimizeBehavior" ios/uXueScript | grep -vE "^[^:]+:[0-9]+: *//"; then exit 1; fi
+          if grep -rn "tabBarMinimizeBehavior" ios/uXueScript | grep -vE "^[^:]+:[0-9]+: *//" | grep -v "^ios/uXueScript/App/UXSApp.swift:"; then exit 1; fi
+          test "$(grep -c "\.tabBarMinimizeBehavior(app.config.welcome.tabBarMinimize ? .onScrollDown : .automatic)" ios/uXueScript/App/UXSApp.swift)" = "1"
+          if grep -rnE "contentOffset|scrollViewDidScroll|observe\(\\\.|addObserver" ios/uXueScript/App/UXSApp.swift ios/uXueScript/UI/CourseCoverView.swift ios/uXueScript/Welcome/CourseCover.swift; then exit 1; fi
+          # 1.2 Beta (29): re-tapping 「课程」 only shows the native cover (CourseCoverModel) through the
+          # TabView selection binding — no gesture, no web view call.
+          grep -q "CourseTabReselect.showsCover(" ios/uXueScript/App/UXSApp.swift
+          WS="$(awk '/^struct WorkspaceView: View/{f=1} f{print} f&&/^}/{exit}' ios/uXueScript/App/UXSApp.swift)"
+          if printf '%s\n' "$WS" | grep -v '^ *//' | grep -nE "webView|reload|goHome|evaluateJavaScript|load\(URLRequest"; then exit 1; fi
           grep -q "WKWebView(frame: .zero, configuration: configuration)" ios/uXueScript/Web/AccountSession.swift
           # Build 15: the welcome page enters the workspace only through its button (no swipe-up).
           if grep -nE "DragGesture|上滑进入" ios/uXueScript/Welcome/WelcomeView.swift; then exit 1; fi
@@ -114,7 +123,9 @@ jobs:
           injected/chaoxing/questions/validate.js
           injected/chaoxing/questions/review.js
           injected/chaoxing/runtime.js
-          injected/chaoxing/frame.js"
+          injected/chaoxing/frame.js
+          injected/chaoxing/course/chapter/tasks/media.js
+          injected/chaoxing/course/chapter/tasks/interactive.js"
           for f in $(git diff --name-only 8819833 HEAD -- injected); do
             # 1.2 Beta (27): the DeepSeek web solver bundle (Nuwanda218, ported unchanged) is new and
             # lives only in injected/deepseek-web/ (never loaded into a 学习通 page).
@@ -124,11 +135,17 @@ jobs:
           # frame.js only gains the discuss page hook; runtime.js only the four option flags.
           if git diff -U0 8819833 HEAD -- injected/chaoxing/frame.js | grep -E '^[-+][^-+]' | grep -vE 'discuss|讨论话题页'; then
             echo "frame.js changed beyond the discuss hook"; exit 1; fi
-          if git diff -U0 8819833 HEAD -- injected/chaoxing/runtime.js | grep -E '^[-+][^-+]' | grep -vE 'autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|flags|unknown|Record<string|^\+ *\);?$|^\+ *\*/$|^\+ *(/\*\*|//).*$|^\+ *$'; then
+          if git diff -U0 8819833 HEAD -- injected/chaoxing/runtime.js | grep -E '^[-+][^-+]' | grep -vE 'autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz|flags|unknown|Record<string|^\+ *\);?$|^\+ *\*/$|^\+ *(/\*\*|//).*$|^\+ *$'; then
             echo "runtime.js changed beyond the 1.1 option flags"; exit 1; fi
           test "$(git diff --name-only 656b43d HEAD -- ios/uXueScript/Web)" = "ios/uXueScript/Web/AccountSession.swift"
-          if git diff -U0 656b43d HEAD -- ios/uXueScript/Web | grep -E '^[-+][^-+]' | grep -vE 'ScrollFix|pageScrollFix|^\+ *\}$|"(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit)": \.bool\(options\.(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit)\),$'; then
+          if git diff -U0 656b43d HEAD -- ios/uXueScript/Web | grep -E '^[-+][^-+]' | grep -vE 'ScrollFix|pageScrollFix|^\+ *\}$|"(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)": \.bool\(options\.(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)\),$'; then
             echo "ios/uXueScript/Web changed beyond the scroll-fix registration and the 1.1 option flags"; exit 1; fi
+          # 1.2 Beta (29): media.js keeps the user's rate only (never its own default); interactive.js
+          # logs / popups carry no answers or Ext snapshot.
+          if git diff -U0 8819833 HEAD -- injected/chaoxing/course/chapter/tasks/media.js | grep -E '^\+' | grep -E 'lockSpeed|= *2;'; then exit 1; fi
+          if grep -nE 'quizDatas: datas|JSON\.stringify\(results\)|answerContent: existingAnswer|Ext 数据快照' injected/chaoxing/course/chapter/tasks/interactive.js; then exit 1; fi
+          grep -q "answerUnmarkedQuiz: Bool = false" ios/uXueScript/Core/Config.swift
+          grep -q "var tabBarMinimize: Bool = true" ios/uXueScript/Core/Config.swift
           # Script version shown in 关于 / config / AI UA = the synced upstream version.
           grep -q "static let coreVersion = \"$(node -p "require('./config/build.json').version")\"" ios/uXueScript/Core/Config.swift
           # Run-end notification: no payload, no category, no URL — a tap only opens the app.
@@ -221,6 +238,18 @@ jobs:
             ios/uXueScript/DeepSeek/DeepSeekLogic.swift ios/Tests/DeepSeekWebTests/main.swift \
             -o "$RUNNER_TEMP/deepseek-web-tests"
           "$RUNNER_TEMP/deepseek-web-tests"
+
+      - name: Unit tests (1.2 Beta (29) image type by magic bytes, one bad picture skips one question)
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          xcrun --sdk macosx swiftc -swift-version 5 \
+            ios/uXueScript/Quiz/Folio.swift ios/uXueScript/Core/JSON.swift \
+            ios/uXueScript/Quiz/Batch.swift ios/uXueScript/Quiz/Prompt.swift \
+            ios/uXueScript/Core/ImageDownloader.swift ios/uXueScript/Core/URLClassifier.swift \
+            ios/Tests/ImageMediaTests/main.swift \
+            -o "$RUNNER_TEMP/image-media-tests"
+          "$RUNNER_TEMP/image-media-tests"
 
       - name: Install XcodeGen
         run: brew install xcodegen

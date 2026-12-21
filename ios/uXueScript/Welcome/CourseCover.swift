@@ -292,6 +292,15 @@ final class CourseCoverModel: ObservableObject {
     }
 }
 
+/// 1.2 Beta (29): tapping the already-selected 「课程」 tab again brings the cover back — only while
+/// nothing runs (a run keeps the page in front; re-tap does nothing then, as before), only when the
+/// workspace is in front and the cover is not already shown. Nothing is sent to the web page.
+enum CourseTabReselect {
+    static func showsCover(reselectedCourse: Bool, running: Bool, coverShown: Bool, workspaceInFront: Bool) -> Bool {
+        reselectedCourse && !running && !coverShown && workspaceInFront
+    }
+}
+
 enum CourseCoverTiming {
     /// Cover fade-out on 「进入课程」 and fade-in from the toolbar.
     static let fadeOut: TimeInterval = 0.32

@@ -205,7 +205,7 @@ export const handleQuiz = async (taskDoc, container) => {
       const skipped = await answerPage(quizDoc, SELECTORS.quiz, false);
       assert(
         skipped.length === 0,
-        `存在未支持题型，停止提交：${skipped.join("、")}`,
+        `存在未作答的题目（未支持题型、答案未通过自查或图片无法读取），停止提交：${skipped.join("、")}`,
       );
     } else {
       console.info(
@@ -221,4 +221,37 @@ export const handleQuiz = async (taskDoc, container) => {
     quizDoc = await waitForResult(taskDoc, quizDoc, container);
   }
   console.info("测验任务点已完成");
+};
+
+/**
+ * uXueScript iOS 1.2 Beta (29)「无任务点标记的章节测验也作答」（默认关闭，上游 issue #72）：
+ * 没有任务点标记的测验没有平台完成标记可等，所以只作答并提交一次——已提交过（没有提交按钮）
+ * 就跳过；有题未作答就不提交；不做未及格重试。提交前复核照常生效。
+ * @param {Document} taskDoc 测验附件文档。
+ * @returns {Promise<void>}
+ */
+export const handleUnmarkedQuiz = async (taskDoc) => {
+  console.info("开始处理无任务点标记的测验");
+  const quizDoc = await wait.iframeDoc(
+    null,
+    SELECTORS.quiz.frameContentId,
+    taskDoc,
+    "获取答题框架文档超时",
+  );
+  const ready = await wait.until(
+    () =>
+      quizDoc.querySelector(SELECTORS.quiz.btnSubmitClass) ? "open" : null,
+    10000,
+  );
+  if (ready !== "open") {
+    console.info("该测验没有提交按钮（可能已提交过），跳过");
+    return;
+  }
+  const skipped = await answerPage(quizDoc, SELECTORS.quiz, false);
+  assert(
+    skipped.length === 0,
+    `存在未作答的题目（未支持题型、答案未通过自查或图片无法读取），停止提交：${skipped.join("、")}`,
+  );
+  await submitQuiz(quizDoc, createRetryState());
+  console.info("无任务点标记的测验已提交");
 };

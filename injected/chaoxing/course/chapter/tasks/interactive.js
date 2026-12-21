@@ -94,9 +94,11 @@ export const resolveInteractiveQuizAnswer = async (
         buildValidationUrl(validationUrl, quizData, answerContent, host),
       );
       results.push({ answerContent, isRight: result.isRight });
+      // uXueScript iOS 1.2 Beta (29)：日志只记序号和结果，不写候选答案
+      // （思路来自 xingyu-li-cs/uxuescript a2e32fb）。
       console.info("互动题候选答案验证结果", {
         resourceId: quizData.resourceId,
-        answerContent,
+        attempt: results.length,
         isRight: result.isRight,
       });
       if (result.isRight) return answerContent;
@@ -106,16 +108,13 @@ export const resolveInteractiveQuizAnswer = async (
       "互动题候选答案验证请求失败",
       {
         resourceId: quizData.resourceId,
-        description: quizData.description,
-        results,
+        tried: results.length,
       },
       error,
     );
     throw error;
   }
-  throw new Error(
-    `互动题验证未返回正确答案（候选数：${candidates.length}）：${JSON.stringify(results)}`,
-  );
+  throw new Error(`互动题验证未返回正确答案（候选数：${candidates.length}）`);
 };
 
 /**
@@ -127,16 +126,20 @@ const resolveInteractiveQuizData = async (timeline, datas, validationUrl2) => {
   const host = timeline.ownerDocument.location.origin;
 
   /** @param {unknown} error */
+  // uXueScript iOS 1.2 Beta (29)：日志和弹窗不再输出整份 Ext 数据（含答案），
+  // 只给题数、题目 id 和原因（思路来自 xingyu-li-cs/uxuescript a2e32fb）。
   const showAnswerFailure = async (error) => {
-    const snapshot = {
+    const reason = error instanceof Error ? error.message : String(error);
+    const ids = datas.map(({ resourceId }) => String(resourceId ?? "?"));
+    console.error("互动题答案未能解析", {
       timelineId: timeline.id,
-      validationUrl2,
-      quizDatas: datas,
-      error: error instanceof Error ? error.message : String(error),
-    };
-    const details = JSON.stringify(snapshot, null, 2);
-    console.error("互动题答案未能解析，Ext 数据快照：", snapshot);
-    await confirm(`互动题答案获取失败，请检查 Ext 数据：\n\n${details}`);
+      resourceCount: datas.length,
+      resourceIds: ids,
+      error: reason,
+    });
+    await confirm(
+      `互动题答案获取失败（共 ${datas.length} 道，题目 id：${ids.join("、")}），未填写、未提交；请人工处理。\n\n原因：${reason}`,
+    );
   };
 
   for (const quizData of datas) {
@@ -144,8 +147,6 @@ const resolveInteractiveQuizData = async (timeline, datas, validationUrl2) => {
     if (existingAnswer) {
       console.info("互动题使用 Ext 中已有答案", {
         resourceId: quizData.resourceId,
-        description: quizData.description,
-        answerContent: existingAnswer,
       });
       continue;
     }

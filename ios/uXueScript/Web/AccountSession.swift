@@ -583,6 +583,7 @@ extension AccountSession: WKScriptMessageHandler {
                 "keepSpeedOnWatchDuration": .bool(options.keepSpeedOnWatchDuration),
                 "autoSubmitWork": .bool(options.autoSubmitWork),
                 "reviewBeforeSubmit": .bool(options.reviewBeforeSubmit),
+                "answerUnmarkedQuiz": .bool(options.answerUnmarkedQuiz),
             ])))
 
         case "platform":

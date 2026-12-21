@@ -221,6 +221,9 @@ struct SettingsView: View {
                          value: \.autoSubmitWork)
             optionToggle("提交前复核", symbol: "checklist", color: .green,
                          value: \.reviewBeforeSubmit)
+            // 1.2 Beta (29): upstream issue #72, default off.
+            optionToggle("无任务点标记的测验也作答", symbol: "questionmark.square.dashed", color: .purple,
+                         value: \.answerUnmarkedQuiz)
         }
     }
 
@@ -371,6 +374,15 @@ struct SettingsView: View {
                 app.setWelcome(welcome)
             })) {
                 SettingsIcon("背景流动", symbol: "water.waves", color: .cyan)
+            }
+            .iconRow()
+            // 1.2 Beta (29): 「滑动收纳底栏」 (default on) — the tab bar shrinks while a page scrolls down.
+            Toggle(isOn: Binding(get: { app.config.welcome.tabBarMinimize }, set: { value in
+                var welcome = app.config.welcome
+                welcome.tabBarMinimize = value
+                app.setWelcome(welcome)
+            })) {
+                SettingsIcon("滑动收纳底栏", symbol: "dock.arrow.down.rectangle", color: .blue)
             }
             .iconRow()
             // Build 19: one row (name + small swatch); tap → the grouped theme previews open inline

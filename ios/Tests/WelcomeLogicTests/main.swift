@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...28).reversed()), "every build 28 → 1, newest first")
-    for build in 1...28 {
+    expect(all.map(\.build) == Array((1...29).reversed()), "every build 29 → 1, newest first")
+    for build in 1...29 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 28 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 29 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 4, "build \(release.build) has 2–4 summary lines")
@@ -711,7 +711,18 @@ do {
     let b27Release = all.first { $0.build == 27 }!
     // 1.2 Beta (28): b27 records the commit it was built from (8887b04, CI run 50753605657).
     expect(b27Release.commit == "8887b04", "b27 commit is the built commit")
-    let b28Release = ReleaseHistory.current
+    let b28Release = all.first { $0.build == 28 }!
+    // 1.2 Beta (29): b28 records the commit it was built from (b63f390, CI run 50783854591).
+    expect(b28Release.commit == "b63f390", "b28 commit is the built commit")
+    let b29Release = ReleaseHistory.current
+    expect(b29Release.build == 29 && b29Release.title == "1.2 Beta (29)" && b29Release.version == "1.2 Beta", "b29 is 1.2 Beta (29)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "29") == "1.2 Beta (29)", "display 1.2 Beta (29)")
+    let b29 = (b29Release.notes + b29Release.sections.flatMap(\.items)).joined()
+    for phrase in ["公式图片", "只跳过", "空闲时再次点击「课程」回到课程封面", "滑动收纳底栏", "无任务点标记的测验也作答", "最后一秒",
+                   "倍速锁定更稳", "不再写出答案", "1.2 Beta (29)"] {
+        expect(b29.contains(phrase), "b29 describes \(phrase)")
+    }
+    expect(!b29.contains("1.3"), "b29 stays 1.2 Beta")
     expect(b28Release.build == 28 && b28Release.title == "1.2 Beta (28)" && b28Release.version == "1.2 Beta", "b28 is 1.2 Beta (28)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "28") == "1.2 Beta (28)", "display 1.2 Beta (28)")
     let b28 = (b28Release.notes + b28Release.sections.flatMap(\.items)).joined()
@@ -719,7 +730,8 @@ do {
         expect(b28.contains(phrase), "b28 describes \(phrase)")
     }
     expect(b27Release.build == 27 && b27Release.title == "1.2 Beta (27)" && b27Release.version == "1.2 Beta", "b27 is 1.2 Beta (27)")
-    expect(ReleaseHistory.shownCommit(for: b28Release, runningBuild: 28, runningCommit: "abcdef1234") == "abcdef1", "running build → stamped commit")
+    expect(ReleaseHistory.shownCommit(for: b29Release, runningBuild: 29, runningCommit: "abcdef1234") == "abcdef1", "running build → stamped commit")
+    expect(ReleaseHistory.shownCommit(for: b28Release, runningBuild: 29, runningCommit: "abcdef1234") == "b63f390", "b28 → stored commit")
     expect(ReleaseHistory.shownCommit(for: b27Release, runningBuild: 28, runningCommit: "abcdef1234") == "8887b04", "older build → stored commit")
     expect(ReleaseHistory.shownCommit(for: b28Release, runningBuild: 28, runningCommit: "") == b28Release.commit, "no stamp → stored")
     expect(ReleaseHistory.shownCommit(for: b28Release, runningBuild: 28, runningCommit: "$(UXS_BUILD_COMMIT)") == b28Release.commit, "unexpanded stamp → stored")
@@ -1272,6 +1284,7 @@ do {
         expect(!footer.contains("你") && !footer.contains("正式版") && !footer.contains("\n"), "footer wording: \(footer)")
     }
     expect(SettingsFooters.accounts(limit: 10).contains("最多 10 个"), "account limit filled in")
+    expect(SettingsFooters.automation.hasPrefix("五项默认关闭"), "automation footer counts five switches")
     expect(SettingsFooters.automation.contains("默认关闭") && SettingsFooters.solverMode.contains("默认关闭")
            && SettingsFooters.solverMode.contains("考试始终使用 API") && SettingsFooters.solverMode.contains("由用户自行承担"), "key defaults / risks kept")
     expect(SettingsFooters.course.contains("重启后生效") && SettingsFooters.device.contains("不保证有效"), "restart / keep-alive risk kept")
@@ -1301,6 +1314,9 @@ do {
         "每 10 秒", "实时活动", "运行完成通知", "用户自己停止的运行不提醒", "点通知只会打开本软件", "日志级别", "INFO / DEBUG / ERROR",
         // 常见问题
         "跳过读秒", "只留一个新账号", "确认两次", "无法撤销", "重新阅读并同意",
+        // 1.2 Beta (29)
+        "无任务点标记的测验也作答", "五个开关默认都关闭", "滑动收纳底栏", "再点一次底栏的「课程」就回到封面", "运行中再点不会切换",
+        "按文件内容识别格式", "只跳过它所在的那道题", "视频停在最后一秒", "只尝试一次", "改回用户设置的倍速", "不再写出答案",
     ] {
         expect(text.contains(phrase), "guide explains \(phrase)")
     }
@@ -1308,6 +1324,31 @@ do {
     // pageScrollFix / muteWebview / runNotification true; oldHome / skipCountdown false).
     expect(text.contains("「运行时保持屏幕常亮」默认开启") && text.contains("两项默认开启") && text.contains("「网页可滚动修复」默认开启")
            && text.contains("「使用旧版主页」默认关闭") && text.contains("跳过读秒」（默认关闭）"), "defaults")
+}
+
+// MARK: 1.2 Beta (29) — re-tapping 「课程」 brings the cover back while idle
+
+do {
+    for running in [false, true] {
+        for shown in [false, true] {
+            for front in [false, true] {
+                for reselected in [false, true] {
+                    let expected = reselected && !running && !shown && front
+                    expect(CourseTabReselect.showsCover(reselectedCourse: reselected, running: running, coverShown: shown,
+                                                        workspaceInFront: front) == expected,
+                           "reselect rule r=\(reselected) run=\(running) shown=\(shown) front=\(front)")
+                }
+            }
+        }
+    }
+    let model = CourseCoverModel()
+    model.enter()
+    expect(!model.shown, "进入课程 hides the cover")
+    if CourseTabReselect.showsCover(reselectedCourse: true, running: false, coverShown: model.shown, workspaceInFront: true) { model.show() }
+    expect(model.shown, "idle re-tap shows it")
+    model.enter()
+    if CourseTabReselect.showsCover(reselectedCourse: true, running: true, coverShown: model.shown, workspaceInFront: true) { model.show() }
+    expect(!model.shown, "re-tap while running does nothing")
 }
 
 if failures == 0 {

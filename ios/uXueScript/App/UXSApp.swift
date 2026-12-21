@@ -168,9 +168,32 @@ struct RootView: View {
 /// 工作区: the original tabs, unchanged behaviour.
 struct WorkspaceView: View {
     @EnvironmentObject private var app: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 1.2 Beta (29): the selection binding also sees a tap on the tab that is already selected
+    /// (setter called with the current value). Re-tapping 「课程」 while idle brings the cover back,
+    /// exactly like the 课程 toolbar's cover button (only the cover fades in; the web page is not
+    /// reloaded, navigated or touched). Any other tap sets the tab as before.
+    private var selection: Binding<AppTab> {
+        Binding(get: { app.selectedTab }, set: { tab in
+            guard tab == app.selectedTab else {
+                app.selectedTab = tab
+                return
+            }
+            let cover = CourseCoverModel.shared
+            if CourseTabReselect.showsCover(reselectedCourse: tab == .course, running: app.anyRunning || app.isRunning,
+                                            coverShown: cover.shown,
+                                            workspaceInFront: LayerModel.shared.layer == .workspace) {
+                logInfo("再次点击「课程」：回到课程封面")
+                withAnimation(reduceMotion ? .linear(duration: 0.15) : .easeInOut(duration: CourseCoverTiming.fadeIn)) {
+                    cover.show()
+                }
+            }
+        })
+    }
 
     var body: some View {
-        TabView(selection: $app.selectedTab) {
+        TabView(selection: selection) {
             // Build 18: the unchanged CourseTabView with the native cover as a sibling above it
             // (CourseCoverView.swift). Nothing is applied to the web layer.
             CourseTabContainer()
@@ -189,6 +212,10 @@ struct WorkspaceView: View {
                 .tabItem { Label("日志", systemImage: "doc.text") }
                 .tag(AppTab.logs)
         }
+        // 1.2 Beta (29): 「滑动收纳底栏」 (设置 › 欢迎区与外观, default on). iOS 26 system behaviour on
+        // this outer TabView only — no gesture recognizer, overlay or scroll observation of our own;
+        // whether the 课程 web page's own scroll view triggers it is up to the system.
+        .tabBarMinimizeBehavior(app.config.welcome.tabBarMinimize ? .onScrollDown : .automatic)
         .overlay {
             if let session = app.activeSession {
                 PromptLayer(session: session)

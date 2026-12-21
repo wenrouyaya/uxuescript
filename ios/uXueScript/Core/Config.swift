@@ -88,6 +88,9 @@ struct OptionsConfig: Codable, Equatable {
     var autoSubmitWork: Bool = false
     /// 提交前复核: before any automatic submit (chapter quiz, homework) a native review asks first.
     var reviewBeforeSubmit: Bool = false
+    /// 1.2 Beta (29), default OFF: 无任务点标记的章节测验也作答 (upstream issue #72) — tasks.js answers
+    /// and submits a chapter quiz that has no task-point marker once, after the marked task points.
+    var answerUnmarkedQuiz: Bool = false
 
     init() {}
 
@@ -100,6 +103,7 @@ struct OptionsConfig: Codable, Equatable {
         keepSpeedOnWatchDuration = (try? c.decodeIfPresent(Bool.self, forKey: .keepSpeedOnWatchDuration)) ?? false
         autoSubmitWork = (try? c.decodeIfPresent(Bool.self, forKey: .autoSubmitWork)) ?? false
         reviewBeforeSubmit = (try? c.decodeIfPresent(Bool.self, forKey: .reviewBeforeSubmit)) ?? false
+        answerUnmarkedQuiz = (try? c.decodeIfPresent(Bool.self, forKey: .answerUnmarkedQuiz)) ?? false
     }
 }
 
@@ -148,6 +152,9 @@ struct WelcomeConfig: Codable, Equatable {
     var customTheme = CustomTheme()
     /// Build 21: 「背景流动」 — the background mesh drifts slowly on the page in front (default on).
     var backgroundFlow: Bool = true
+    /// 1.2 Beta (29): 「滑动收纳底栏」 — the workspace tab bar minimises on scroll down (iOS 26
+    /// `tabBarMinimizeBehavior(.onScrollDown)` on the outer TabView only; default on).
+    var tabBarMinimize: Bool = true
 
     init() {}
 
@@ -159,6 +166,7 @@ struct WelcomeConfig: Codable, Equatable {
         background = (try? c.decodeIfPresent(BackgroundPreset.self, forKey: .background)) ?? .timeOfDay
         customTheme = (try? c.decodeIfPresent(CustomTheme.self, forKey: .customTheme)) ?? CustomTheme()
         backgroundFlow = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundFlow)) ?? true
+        tabBarMinimize = (try? c.decodeIfPresent(Bool.self, forKey: .tabBarMinimize)) ?? true
     }
 }
 

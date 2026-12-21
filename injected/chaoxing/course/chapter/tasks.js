@@ -3,7 +3,10 @@ import { emit, safeRun } from "@injected/chaoxing/course/runtime.js";
 import { handleVideo } from "@injected/chaoxing/course/chapter/tasks/video.js";
 import { handleAudio } from "@injected/chaoxing/course/chapter/tasks/audio.js";
 import { handlePDF } from "@injected/chaoxing/course/chapter/tasks/pdf.js";
-import { handleQuiz } from "@injected/chaoxing/course/chapter/tasks/quiz.js";
+import {
+  handleQuiz,
+  handleUnmarkedQuiz,
+} from "@injected/chaoxing/course/chapter/tasks/quiz.js";
 import { handleClassroom } from "@injected/chaoxing/course/chapter/tasks/classroom.js";
 import { handleDiscuss } from "@injected/chaoxing/course/chapter/tasks/discuss.js";
 import { wait, assert, sleep } from "@injected/utils/async.js";
@@ -74,7 +77,8 @@ export const handleTab = async (chapterDoc) => {
       ? SELECTORS.taskPoint.attachmentSelector
       : SELECTORS.taskPoint.containerSelector,
     chapterDoc,
-    debugging ? false : "",
+    // 1.2 Beta (29)：开启「无任务点标记的章节测验也作答」时，没有任务点的页签不算失败。
+    debugging || config.answerUnmarkedQuiz ? false : "",
   );
   for (const [index, container] of containers.entries()) {
     const taskInfo = `第 ${index + 1}/${containers.length} 个任务点`;
@@ -142,10 +146,50 @@ export const handleTab = async (chapterDoc) => {
           sleep(DISCUSS_COMPLETE_WAIT_MS).then(() => false),
         ]);
         if (!done)
-          console.warn(`${taskInfo} 讨论已处理，平台暂未标记完成，继续下一个任务点`);
+          console.warn(
+            `${taskInfo} 讨论已处理，平台暂未标记完成，继续下一个任务点`,
+          );
         return;
       }
       await taskPointComplete(container);
     }, `${taskInfo} 处理异常，自动跳过，任务点类别：${type}`);
   }
+  if (config.answerUnmarkedQuiz && !debugging)
+    await handleUnmarkedQuizzes(chapterDoc);
+};
+
+/**
+ * uXueScript iOS 1.2 Beta (29)「无任务点标记的章节测验也作答」（默认关闭，上游 issue #72）：
+ * 任务点都处理完后，再找本页签里没有任务点标记的测验附件，逐个作答并提交一次。
+ * 其他没有任务点标记的附件（视频、文档等）不处理。
+ * @param {Document} chapterDoc 页签对应的章节框架文档。
+ * @returns {Promise<void>}
+ */
+const handleUnmarkedQuizzes = async (chapterDoc) => {
+  const unmarked = [
+    ...chapterDoc.querySelectorAll(SELECTORS.taskPoint.attachmentSelector),
+  ].filter(
+    (attachment) => !attachment.matches(SELECTORS.taskPoint.containerSelector),
+  );
+  if (!unmarked.length) return;
+  let handled = 0;
+  for (const [index, attachment] of unmarked.entries()) {
+    const info = `第 ${index + 1}/${unmarked.length} 个无任务点标记的附件`;
+    const taskDoc = await wait
+      .iframeDoc(
+        null,
+        SELECTORS.taskPoint.iframeTag,
+        attachment,
+        "获取附件文档失败，文档对象为空",
+      )
+      .catch(() => null);
+    if (!taskDoc || classifyTask(taskDoc) !== "Quiz") continue;
+    handled += 1;
+    await cooldown();
+    await safeRun(async () => {
+      assert(config.hasBackend, "未开启后端服务，无法处理Quiz任务点");
+      await handleUnmarkedQuiz(taskDoc);
+    }, `${info}（测验）处理异常，自动跳过`);
+  }
+  if (handled) console.info(`本页签处理了 ${handled} 个无任务点标记的测验`);
 };

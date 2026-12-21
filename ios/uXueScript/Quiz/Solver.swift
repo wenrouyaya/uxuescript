@@ -247,9 +247,10 @@ enum Solver {
     }
 
     /// Only answer-format errors (unparsable reply) are re-requested, at most twice per request.
-    private static func requestAnswers(_ snapshot: ProviderSnapshot, model: String, batch: Batch, pool: RequestPool) async throws -> [AnswerItem] {
+    /// 1.2 Beta (29): the prompt (pictures loaded) is built once by the caller (`PromptBuilder.prepare`).
+    private static func requestAnswers(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt,
+                                       pool: RequestPool) async throws -> [AnswerItem] {
         let maxRetries = 2
-        let prompt = try await PromptBuilder.build(batch)
         var attempt = 0
         while true {
             do {
@@ -261,27 +262,56 @@ enum Solver {
         }
     }
 
+    /// One batch's answers and how many of its questions were skipped because a picture could not
+    /// be read (1.2 Beta (29)).
+    struct BatchAnswers {
+        var answers: [AnswerItem]
+        var imageSkipped: Int
+    }
+
     /// 1.1 (26): every answer is checked against its question (`AnswerCheck`); the questions that
     /// fail are asked once more on their own, and what still fails is skipped (not filled) and
     /// logged. A batch with no acceptable answer at all fails like before.
+    /// 1.2 Beta (29): a question whose picture cannot be read is skipped (not filled, logged) before
+    /// asking, like a question that fails the self-check; the rest of the batch is asked as usual.
+    /// A batch whose every question was skipped for pictures sends nothing and is not an error.
     private static func solveBatch(_ snapshot: ProviderSnapshot, model: String, batch: Batch, pool: RequestPool,
-                                   original: [String: String]) async throws -> [AnswerItem] {
-        let questions = batch.questions.map { $0.question }
-        var review = AnswerCheck.review(try await requestAnswers(snapshot, model: model, batch: batch, pool: pool),
-                                        questions: questions)
+                                   original: [String: String]) async throws -> BatchAnswers {
         func list(_ failed: [(id: String, reason: String)]) -> String {
             failed.map { "\(QuestionAliases.describe($0.id, original: original))：\($0.reason)" }.joined(separator: "；")
         }
+        let prepared = try await PromptBuilder.prepare(batch)
+        if !prepared.skipped.isEmpty {
+            logWarn("以下题目的图片无法读取，已跳过不填（同批其他题照常作答）：\(list(prepared.skipped))")
+        }
+        guard let prompt = prepared.prompt else {
+            return BatchAnswers(answers: [], imageSkipped: prepared.skipped.count)
+        }
+        let work = prepared.batch
+        let questions = work.questions.map { $0.question }
+        var review = AnswerCheck.review(try await requestAnswers(snapshot, model: model, batch: work, prompt: prompt, pool: pool),
+                                        questions: questions)
+        var imageSkipped = prepared.skipped.count
         if !review.failed.isEmpty {
             logWarn("答案自查未通过 \(review.failed.count) 题，重新询问一次：\(list(review.failed))")
             let failedIDs = Set(review.failed.map { $0.id })
-            var retry = batch
-            retry.questions = batch.questions.filter { failedIDs.contains($0.question.data.id) }
+            var retry = work
+            retry.questions = work.questions.filter { failedIDs.contains($0.question.data.id) }
             do {
-                let again = AnswerCheck.review(try await requestAnswers(snapshot, model: model, batch: retry, pool: pool),
-                                               questions: retry.questions.map { $0.question })
-                review.answers += again.answers
-                review.failed = again.failed
+                let again = try await PromptBuilder.prepare(retry)
+                if !again.skipped.isEmpty {
+                    logWarn("重新询问时以下题目的图片无法读取，已跳过不填：\(list(again.skipped))")
+                    imageSkipped += again.skipped.count
+                }
+                if let retryPrompt = again.prompt {
+                    let checked = AnswerCheck.review(
+                        try await requestAnswers(snapshot, model: model, batch: again.batch, prompt: retryPrompt, pool: pool),
+                        questions: again.batch.questions.map { $0.question })
+                    review.answers += checked.answers
+                    review.failed = checked.failed + again.skipped
+                } else {
+                    review.failed = again.skipped
+                }
             } catch {
                 logWarn("重新询问失败：\(describe(error))")
             }
@@ -294,7 +324,8 @@ enum Solver {
         }
         // Question order, like before.
         let order = Dictionary(uniqueKeysWithValues: questions.enumerated().map { ($1.data.id, $0) })
-        return review.answers.sorted { (order[$0.index] ?? 0) < (order[$1.index] ?? 0) }
+        return BatchAnswers(answers: review.answers.sorted { (order[$0.index] ?? 0) < (order[$1.index] ?? 0) },
+                            imageSkipped: imageSkipped)
     }
 
     static func describe(_ error: Error) -> String {
@@ -323,7 +354,7 @@ enum Solver {
         let pool = RequestPool(concurrency: general.concurrency, session: session)
         await observer?.started(questionCount, batches.count)
 
-        let results: [Result<[AnswerItem], Error>] = await withTaskGroup(of: (Int, Result<[AnswerItem], Error>).self) { group in
+        let results: [Result<BatchAnswers, Error>] = await withTaskGroup(of: (Int, Result<BatchAnswers, Error>).self) { group in
             for (offset, batch) in batches.enumerated() {
                 group.addTask {
                     do {
@@ -338,12 +369,12 @@ enum Solver {
                     }
                 }
             }
-            var collected = [Result<[AnswerItem], Error>?](repeating: nil, count: batches.count)
+            var collected = [Result<BatchAnswers, Error>?](repeating: nil, count: batches.count)
             for await (offset, result) in group {
                 collected[offset] = result
                 if let observer {
                     switch result {
-                    case .success(let items): await observer.batchFinished(items.count, false)
+                    case .success(let items): await observer.batchFinished(items.answers.count, items.answers.isEmpty)
                     case .failure: await observer.batchFinished(0, true)
                     }
                 }
@@ -353,11 +384,21 @@ enum Solver {
 
         var answers: [AnswerItem] = []
         var failures: [String] = []
+        var imageSkipped = 0
         for result in results {
             switch result {
-            case .success(let items): answers += items
+            case .success(let items):
+                answers += items.answers
+                imageSkipped += items.imageSkipped
             case .failure(let error): failures.append(describe(error))
             }
+        }
+        // 1.2 Beta (29): nothing answered and only pictures to blame — fail like an empty solve.
+        if answers.isEmpty && failures.isEmpty && imageSkipped > 0 {
+            throw QuizError("\(imageSkipped) 题的图片都无法读取，没有可作答的题目")
+        }
+        if imageSkipped > 0 {
+            logWarn("成功求解 \(answers.count) 题，\(imageSkipped) 题因图片无法读取已跳过（未填写）")
         }
         if !failures.isEmpty {
             let message = "成功求解 \(answers.count) 题，失败 \(failures.count) 批。\(failures.joined(separator: "；"))"

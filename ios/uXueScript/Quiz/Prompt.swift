@@ -107,6 +107,11 @@ enum PromptBuilder {
     static func build(_ batch: Batch) async throws -> Prompt {
         // Check kinds first so an unsupported batch does not download images.
         let system = try instructions(batch)
+        let images = try await MediaLoader.load(sources(batch))
+        return assemble(batch, images: images, system: system)
+    }
+
+    static func sources(_ batch: Batch) -> [(owner: String, images: [QuestionImage])] {
         var sources: [(owner: String, images: [QuestionImage])] = []
         for material in batch.materials {
             sources.append((owner: "材料 \(material.id)", images: material.images))
@@ -114,8 +119,48 @@ enum PromptBuilder {
         for item in batch.questions {
             sources.append((owner: "题号 \(item.question.data.id)", images: item.question.images))
         }
-        let images = try await MediaLoader.load(sources)
-        return assemble(batch, images: images, system: system)
+        return sources
+    }
+
+    /// 1.2 Beta (29): a batch with its pictures loaded, minus the questions whose pictures could not
+    /// be read. A question's own unreadable picture skips that question only; an unreadable picture
+    /// of a shared material skips every question of the batch (they all read that material — the
+    /// batcher groups questions by their material chain). `prompt` is nil when nothing is left.
+    struct Prepared {
+        var batch: Batch
+        var prompt: Prompt?
+        /// (question id, reason) of the questions skipped for a picture.
+        var skipped: [(id: String, reason: String)]
+    }
+
+    static func prepare(_ batch: Batch, fetch: MediaLoader.Fetch? = nil) async throws -> Prepared {
+        let system = try instructions(batch)
+        let all = sources(batch)
+        let loaded: MediaLoader.Outcome
+        if let fetch {
+            loaded = try await MediaLoader.loadEach(all, fetch: fetch)
+        } else {
+            loaded = try await MediaLoader.loadEach(all)
+        }
+        let materialCount = batch.materials.count
+        if let index = loaded.failed.keys.filter({ $0 < materialCount }).min(), let reason = loaded.failed[index] {
+            return Prepared(batch: batch, prompt: nil,
+                            skipped: batch.questions.map { (id: $0.question.data.id, reason: reason) })
+        }
+        var skipped: [(id: String, reason: String)] = []
+        var kept = batch
+        kept.questions = []
+        for (offset, item) in batch.questions.enumerated() {
+            if let reason = loaded.failed[materialCount + offset] {
+                skipped.append((id: item.question.data.id, reason: reason))
+            } else {
+                kept.questions.append(item)
+            }
+        }
+        if kept.questions.isEmpty { return Prepared(batch: kept, prompt: nil, skipped: skipped) }
+        // The images of skipped questions were dropped by loadEach, so assemble's order holds.
+        let keptSystem = skipped.isEmpty ? system : try instructions(kept)
+        return Prepared(batch: kept, prompt: assemble(kept, images: loaded.images, system: keptSystem), skipped: skipped)
     }
 
     /// 1.1 (26): the reply as a list (a bare array or `{"answers": [...]}`); format errors throw
