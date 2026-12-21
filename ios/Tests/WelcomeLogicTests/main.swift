@@ -538,8 +538,9 @@ do {
         expect(!CourseCoverRules.confirmMessage(action).isEmpty && CourseCoverRules.confirmButton(action).hasPrefix("仍要"), "\(action) wording")
     }
     expect(CourseCoverRules.confirmTitle == "AI 正在运行" && CourseCoverRules.cancelTitle == "取消", "dialog title / cancel")
-    expect(CourseCoverRules.confirmMessage(.reload) == "现在刷新网页会中断当前任务，确定要刷新吗？", "reload message")
-    expect(CourseCoverRules.confirmMessage(.home) == "现在回到主页会中断当前任务，确定要回到主页吗？", "home message")
+    expect(CourseCoverRules.confirmMessage(.reload) == "现在刷新网页会中断当前任务，确定要刷新吗？\n\n点「仍要刷新」会取消当前正在运行的任务；想停止任务时也可以这样做。", "reload message + cancel note")
+    expect(CourseCoverRules.confirmMessage(.home).hasPrefix("现在回到主页会中断当前任务，确定要回到主页吗？") && CourseCoverRules.confirmMessage(.home).contains("会取消当前正在运行的任务"), "home message + cancel note")
+    expect(CourseCoverRules.confirmMessage(.enter).isEmpty && CourseCoverRules.confirmMessage(.speed).isEmpty, "no message for enter / speed")
     expect(CourseCoverRules.confirmButton(.reload) == "仍要刷新", "reload button")
     expect(CourseWebAction.allCases.filter { CourseCoverRules.touchesWeb($0) }.count == 4, "exactly 4 page-changing actions")
 
@@ -658,16 +659,18 @@ do {
 }
 
 do {
-    // Build 24: 关于 › 「免责声明」 = the full 《免责声明与隐私政策》 (DISCLAIMER-draft-v4.txt, verbatim).
+    // Build 25: 《免责声明与隐私政策》 v5 (DISCLAIMER-draft-v5.txt, verbatim): 「用户」 wording,
+    // forced read once on launch, always readable in 关于.
     let d = DisclaimerContent.self
     expect(d.title == "免责声明与隐私政策", "disclaimer title")
-    expect(d.intro.hasPrefix("使用前请仔细阅读本声明全部内容。") && d.intro.hasSuffix("如不同意，请立即停止使用并卸载本应用。"), "disclaimer intro")
-    expect(d.sections.map(\.title) == ["一、免责声明", "二、隐私与数据安全", "三、其他"], "disclaimer sections 一/二/三")
-    expect(d.sections.map(\.items.count) == [7, 3, 2], "disclaimer items 7/3/2")
-    expect(d.sections[0].items.map(\.title) == ["1. 非官方性质与权属", "2. 风险告知", "3. 用途限制与合规义务",
+    expect(d.intro.hasPrefix("用户在使用本软件前，应当审慎阅读并充分理解本声明全部条款。") && d.intro.hasSuffix("应立即停止使用并卸载本软件。"), "disclaimer intro v5")
+    expect(d.intro.contains("「我已阅读并同意」"), "intro names the agree button")
+    expect(d.sections.map(\.title) == ["一、免责声明", "二、隐私与数据安全", "三、其他条款"], "disclaimer sections 一/二/三")
+    expect(d.sections.map(\.items.count) == [7, 3, 3], "disclaimer items 7/3/3")
+    expect(d.sections[0].items.map(\.title) == ["1. 非官方性质与知识产权", "2. 风险告知", "3. 用途限制与合规义务",
         "4. 「现状」提供与 AI 准确性", "5. 责任限制", "6. 开源许可与二次分发", "7. 未成年人"], "section 一 sub-titles")
     expect(d.sections[1].items.map(\.title) == ["1. 不收集、不上传", "2. 本地存储", "3. 第三方 AI 服务"], "section 二 sub-titles")
-    expect(d.sections[2].items.map(\.title) == ["1. 条款更新", "2. 可分割性"], "section 三 sub-titles")
+    expect(d.sections[2].items.map(\.title) == ["1. 条款更新", "2. 可分割性", "3. 解释"], "section 三 sub-titles")
     for section in d.sections {
         for (i, item) in section.items.enumerated() {
             expect(item.title.hasPrefix("\(i + 1). ") && !item.body.isEmpty && !item.body.contains("\n"), "\(section.title) \(item.title) numbered, one paragraph")
@@ -675,8 +678,10 @@ do {
     }
     expect(d.sections[0].items[5].body.contains("GPL-3.0") && d.sections[1].items[1].body.contains("API Key")
            && d.sections[2].items[1].body.hasSuffix("不影响其余条款的效力。"), "disclaimer key sentences")
-    expect(d.fullText.count == 1311, "disclaimer full text = draft v4 length (1311 characters)")
-    expect(!d.fullText.contains("钥匙串") && !d.fullText.contains("超星"), "old 6-line text gone")
+    expect(d.sections[0].items[1].body.contains("自动提交"), "risk notice mentions automatic submission")
+    expect(d.fullText.count == 1554, "disclaimer full text = draft v5 length (1554 characters, got \(d.fullText.count))")
+    expect(!d.fullText.contains("你") && !d.fullText.contains("超星") && !d.fullText.contains("学习通"), "v5: 用户 wording, platform-neutral")
+    expect(d.fullText.contains("本软件开发者及原开源项目作者"), "v5 formal terms")
 }
 
 do {
@@ -1088,6 +1093,73 @@ do {
            "cover: 倍速 / ‹ › keep the cover")
     expect(CourseCoverRules.needsConfirm(.home, running: true) && CourseCoverRules.needsConfirm(.reload, running: true)
            && !CourseCoverRules.needsConfirm(.enter, running: true), "cover: confirm while running before hiding")
+}
+
+do {
+    // Build 25: forced disclaimer flag + countdown.
+    expect(DisclaimerConsent.needsForcedRead(nil) && DisclaimerConsent.needsForcedRead(0) && DisclaimerConsent.needsForcedRead(7)
+           && !DisclaimerConsent.needsForcedRead(1), "disclaimerSeen: missing / 0 / other → forced, 1 → never")
+    expect(DisclaimerConsent.countdown == 3, "3 s countdown")
+    expect(DisclaimerConsent.remaining(elapsed: 0) == 3 && DisclaimerConsent.remaining(elapsed: 0.9) == 3
+           && DisclaimerConsent.remaining(elapsed: 1) == 2 && DisclaimerConsent.remaining(elapsed: 2.5) == 1
+           && DisclaimerConsent.remaining(elapsed: 3) == 0 && DisclaimerConsent.remaining(elapsed: 99) == 0
+           && DisclaimerConsent.remaining(elapsed: -5) == 3 && DisclaimerConsent.remaining(elapsed: .nan) == 3, "countdown is time-based and bounded")
+    expect(!DisclaimerConsent.canAgree(remaining: 3) && !DisclaimerConsent.canAgree(remaining: 1) && DisclaimerConsent.canAgree(remaining: 0), "agree disabled until 0")
+    expect(DisclaimerConsent.buttonTitle(remaining: 3) == "我已阅读并同意（3）" && DisclaimerConsent.buttonTitle(remaining: 0) == "我已阅读并同意", "agree title")
+    let suite = "uxs.test.\(UUID().uuidString)"
+    if let defaults = UserDefaults(suiteName: suite) {
+        expect(DisclaimerConsent.read(defaults) == nil && DisclaimerConsent.needsForcedRead(DisclaimerConsent.read(defaults)), "fresh install / upgrade → forced")
+        DisclaimerConsent.markSeen(defaults)
+        expect(DisclaimerConsent.read(defaults) == 1 && !DisclaimerConsent.needsForcedRead(DisclaimerConsent.read(defaults)), "agree → 1")
+        DisclaimerConsent.reset(defaults)
+        expect(DisclaimerConsent.read(defaults) == 0 && DisclaimerConsent.needsForcedRead(DisclaimerConsent.read(defaults)), "factory reset → 0")
+        defaults.removePersistentDomain(forName: suite)
+    }
+}
+
+do {
+    // Build 25: run summary (end-of-run notification + cover), confirm labels, 跳过读秒, texts.
+    expect(RunTally.classify("章节处理失败，自动跳过该章节 Error: x") == .error, "chapter skip = error")
+    expect(RunTally.classify("[第 2 个] 处理异常，自动跳过，任务点类别：Video Error: 等待视频时长超时") == .stuck, "timeout skip = stuck")
+    expect(RunTally.classify("页签处理失败，自动跳过该页签 获取章节主框架超时") == .stuck, "tab timeout = stuck")
+    expect(RunTally.classify("保存课程元数据失败") == nil && RunTally.classify("") == nil, "other errors not counted")
+    var t = RunTally(); t.add("章节处理失败，自动跳过该章节"); t.add("x 自动跳过 超时"); t.add("x 自动跳过"); t.add("无关")
+    expect(t == RunTally(errors: 2, stuck: 1), "tally adds")
+    expect(t - RunTally(errors: 1, stuck: 0) == RunTally(errors: 1, stuck: 1) && RunTally() - t == RunTally(), "tally difference never negative")
+    let course = RunSummary.Input(kind: "课程", ending: .completed, chaptersDone: 12, answered: 0, failedBatches: 0, tally: RunTally(errors: 2, stuck: 1))
+    expect(RunSummary.line(course) == "完成 12 节，2 处出错已跳过，1 处卡住已跳过", "course summary (\(RunSummary.line(course)))")
+    expect(RunSummary.title(course) == "课程运行完成", "course title")
+    var clean = course; clean.tally = RunTally(); clean.answered = 6
+    expect(RunSummary.line(clean) == "完成 12 节，AI 作答 6 题", "clean course summary")
+    var negative = clean; negative.chaptersDone = -3; negative.answered = 0
+    expect(RunSummary.line(negative) == "完成 0 节", "never negative")
+    let work = RunSummary.Input(kind: "作业", ending: .completed, chaptersDone: 0, answered: 20, failedBatches: 1, tally: RunTally())
+    expect(RunSummary.line(work) == "已作答 20 题，1 批题目 AI 未答出" && RunSummary.title(work) == "作业运行完成", "work summary")
+    let failed = RunSummary.Input(kind: "考试", ending: .failed("考试处理失败：网络错误"), chaptersDone: 0, answered: 0, failedBatches: 0, tally: RunTally())
+    expect(RunSummary.line(failed) == "考试处理失败：网络错误" && RunSummary.title(failed) == "考试运行出错", "failed summary")
+    var stopped = course; stopped.ending = .stopped
+    expect(RunSummary.title(stopped) == nil, "user-stopped run → no notification")
+    var interrupted = course; interrupted.ending = .interrupted("应用已退出")
+    expect(RunSummary.title(interrupted) == "课程运行已中断", "interrupted title")
+    expect(RunSummary.body([("账号 1", "完成 3 节")]) == "完成 3 节"
+           && RunSummary.body([("账号 1", "完成 3 节"), ("小号", "已作答 5 题")]) == "账号 1：完成 3 节\n小号：已作答 5 题", "multi-account body")
+    expect(RunSummary.combinedTitle(["课程运行完成", "课程运行完成"]) == "课程运行完成" && RunSummary.combinedTitle(["课程运行完成", "作业运行出错"]) == "运行结束", "combined title")
+    expect(RunSummary.short(String(repeating: "长", count: 60), 40).count == 40, "long failure shortened")
+
+    expect(RunNotices.confirmLabel(nil, title: "课程开始", message: "…是否确认开始运行？") == "开始", "course start → 开始")
+    expect(RunNotices.confirmLabel(nil, title: nil, message: "是否开始作业答题？答案…") == "开始", "work start → 开始")
+    expect(RunNotices.confirmLabel(nil, title: "考试开始", message: "是否开始考试答题？") == "开始", "exam start → 开始")
+    expect(RunNotices.confirmLabel(nil, title: "课程处理已完成", message: "课程处理流程已完成。") == "确定", "course end → 确定")
+    expect(RunNotices.confirmLabel("Yes", title: nil, message: "未检测到后端，无法自动答题。") == "确定", "Yes default → 确定")
+    expect(RunNotices.confirmLabel("确认删除", title: nil, message: "是否开始") == "确认删除", "script label kept")
+    expect(RunNotices.cancelLabel(nil) == "取消" && RunNotices.cancelLabel("No") == "取消" && RunNotices.cancelLabel("放弃") == "放弃", "cancel labels")
+    expect(RunNotices.readSeconds(5, skipCountdown: false) == 5 && RunNotices.readSeconds(5, skipCountdown: true) == 0
+           && RunNotices.readSeconds(-2, skipCountdown: false) == 0, "跳过读秒")
+    for text in [RunNotices.cancelHint, RunNotices.aiFooter, RunNotices.autoSubmitNote] {
+        expect(!text.contains("你"), "用户 wording: \(text)")
+    }
+    expect(RunNotices.aiFooter == "AI 回答仅供参考，相关风险与费用由用户自行承担，与开发者及原开源项目作者无关。", "AI footer verbatim")
+    expect(RunNotices.cancelHint.contains("刷新网页") && RunNotices.cancelHint.contains("学习通首页"), "cancel hint names both")
 }
 
 if failures == 0 {

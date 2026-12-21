@@ -19,6 +19,9 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          # Build 25: full history for the HARD RULE diff checks below.
+          fetch-depth: 0
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -91,6 +94,25 @@ jobs:
           grep -q "WelcomeFloat(" ios/uXueScript/Welcome/WelcomeView.swift
           if grep -rnE "pageEntrance|revealItem|workspacePage|AmbientBackground" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
             echo "the 课程 web page gets no entrance / background"; exit 1; fi
+          # Build 25 HARD RULES. Shared web scripts / prompts / presets are upstream v2.6.0 (8819833)
+          # verbatim; the iOS web layer differs from build 15 (656b43d) only by registering the
+          # separate scroll-fix script in AccountSession.installScripts.
+          git diff --quiet 8819833 HEAD -- injected src-tauri/src/core/quiz/llm/prompts src-tauri/src/core/quiz/table.json src-tauri/src/config/llm/providers.default.json \
+            || { echo "injected/ or bundled resources differ from upstream v2.6.0"; exit 1; }
+          test "$(git diff --name-only 656b43d HEAD -- ios/uXueScript/Web)" = "ios/uXueScript/Web/AccountSession.swift"
+          if git diff -U0 656b43d HEAD -- ios/uXueScript/Web | grep -E '^[-+][^-+]' | grep -vE 'ScrollFix|pageScrollFix|^\+ *\}$'; then
+            echo "ios/uXueScript/Web changed beyond the scroll-fix registration"; exit 1; fi
+          # Script version shown in 关于 / config / AI UA = the synced upstream version.
+          grep -q "static let coreVersion = \"$(node -p "require('./config/build.json').version")\"" ios/uXueScript/Core/Config.swift
+          # Run-end notification: no payload, no category, no URL — a tap only opens the app.
+          if grep -nE "userInfo|categoryIdentifier|openURL|uxs://|UNUserNotificationCenterDelegate" ios/uXueScript/App/RunNotifier.swift; then exit 1; fi
+          if grep -rn "uxs://" ios/uXueScript ios/Shared ios/LiveActivity; then exit 1; fi
+          # Forced disclaimer: no skip / dismiss path; the agree button waits for the countdown.
+          if grep -nE "跳过|dismiss|interactiveDismiss|\.sheet\(|fullScreenCover" ios/uXueScript/UI/DisclaimerGateView.swift | grep -vE "^[0-9]+: *///?"; then exit 1; fi
+          grep -q "canAgree(remaining: remaining)" ios/uXueScript/UI/DisclaimerGateView.swift
+          # The scroll-fix script parses.
+          python3 -c "import sys;s=open('ios/uXueScript/Bridge/ScrollFix.swift').read();open(sys.argv[1],'w').write(s.split('#\"\"\"\n',1)[1].split('\n\"\"\"#',1)[0])" "$RUNNER_TEMP/scrollfix.js"
+          node --check "$RUNNER_TEMP/scrollfix.js"
           echo "guards ok"
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)
@@ -110,7 +132,8 @@ jobs:
             ios/uXueScript/Welcome/Greetings.swift ios/uXueScript/Welcome/DailyStats.swift \
             ios/uXueScript/Welcome/AppLayer.swift ios/uXueScript/Welcome/CourseCover.swift \
             ios/uXueScript/Welcome/ReleaseHistory.swift ios/uXueScript/Welcome/Themes.swift \
-            ios/uXueScript/Welcome/Disclaimer.swift \
+            ios/uXueScript/Welcome/Disclaimer.swift ios/uXueScript/Welcome/DisclaimerConsent.swift \
+            ios/uXueScript/Welcome/RunSummary.swift \
             ios/Tests/WelcomeLogicTests/main.swift \
             -o "$RUNNER_TEMP/welcome-logic-tests"
           "$RUNNER_TEMP/welcome-logic-tests"
