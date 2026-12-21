@@ -38,7 +38,15 @@ enum CourseCoverRules {
     static let confirmTitle = "AI 正在运行"
     static let cancelTitle = "取消"
 
+    /// Build 25: every 「AI 正在运行」 message also says that the action button cancels the task
+    /// (刷新网页 / 回到学习通首页 are how a running task is stopped).
     static func confirmMessage(_ action: CourseWebAction) -> String {
+        let base = baseMessage(action)
+        guard !base.isEmpty else { return base }
+        return base + "\n\n点「\(confirmButton(action))」会取消当前正在运行的任务；想停止任务时也可以这样做。"
+    }
+
+    private static func baseMessage(_ action: CourseWebAction) -> String {
         switch action {
         case .reload: return "现在刷新网页会中断当前任务，确定要刷新吗？"
         case .home: return "现在回到主页会中断当前任务，确定要回到主页吗？"
@@ -137,6 +145,8 @@ struct CoverRunRecord: Equatable {
     var startedAt: Date
     var endedAt: Date?
     var outcome: CoverRunOutcome?
+    /// Build 25: the run's summary line (same as its end notification), e.g. 「完成 12 节，…」.
+    var summary: String? = nil
 }
 
 /// Published copy of `CoverRunRecord`s, written by `RunActivityController` when a run starts or ends
@@ -153,11 +163,12 @@ final class CoverRunBoard: ObservableObject {
         if records[id] != record { records[id] = record }
     }
 
-    func ended(_ id: UUID, outcome: CoverRunOutcome, at date: Date) {
+    func ended(_ id: UUID, outcome: CoverRunOutcome, at date: Date, summary: String? = nil) {
         var record = records[id] ?? CoverRunRecord(startedAt: date)
         guard record.outcome == nil else { return }
         record.endedAt = date
         record.outcome = outcome
+        record.summary = summary
         records[id] = record
     }
 

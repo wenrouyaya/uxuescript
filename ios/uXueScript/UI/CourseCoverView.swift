@@ -242,6 +242,16 @@ private struct CourseCoverContent: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // Build 25: the run's summary (same text as its end notification).
+            if !state.isLive, let summary = record?.summary, !summary.isEmpty {
+                Label {
+                    Text(summary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "list.bullet.clipboard")
+                }
+                .font(.subheadline.weight(.medium))
+            }
             VStack(alignment: .leading, spacing: 6) {
                 Text(state.isLive ? "正在学习" : "刚才在学")
                     .font(.subheadline)
@@ -304,6 +314,13 @@ private struct CourseCoverContent: View {
             .buttonStyle(.glassProminent)
             .buttonBorderShape(.capsule)
             .controlSize(.large)
+            // Build 25: how to stop a running task (both actions ask 「AI 正在运行」 first).
+            if state.isLive {
+                Text(RunNotices.cancelHint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)

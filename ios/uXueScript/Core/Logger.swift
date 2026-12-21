@@ -86,6 +86,8 @@ final class AppLog: ObservableObject {
         let minimum = minimumLevel
         lock.unlock()
         if target != "webview" && target != "keepalive" && level < minimum { return }
+        // Build 25: the course script's 「…自动跳过…」 errors count toward the end-of-run summary.
+        if target == "webview" && level == .error { RunTallyCounter.shared.note(message) }
         let date = Date()
         let line = "[\(AppLog.lineFormatter.string(from: date)) \(level.name) \(target)] \(message)\n"
         queue.async { [weak self] in

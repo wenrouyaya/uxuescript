@@ -71,6 +71,12 @@ final class RunActivityController {
         var failedSolves = 0
         var firstError: String?
         var outcome: Outcome?
+        /// Build 25: end-of-run summary inputs — chapters already finished when the run was first
+        /// seen with a chapter count, and the skip counter at the start.
+        var startCompleted: Int?
+        var tallyAtStart = RunTally()
+        var summaryTitle: String?
+        var summaryLine: String?
         /// Outcome used when the running state stays off for the grace period.
         var stopReason: Outcome?
 
@@ -99,6 +105,8 @@ final class RunActivityController {
     private var lastEnded: UUID?
 
     private var runID = 0
+    /// Build 25: the activity whose end notification was posted (one per run).
+    private var notifiedRun = -1
     private var runStarted = Date()
     private var runActive = false
     /// Whether the current run already has (or had) an activity; a user-dismissed one is not recreated.
@@ -197,6 +205,9 @@ final class RunActivityController {
                     run.name = account.name
                     run.stopReason = nil
                     run.snapshot = Self.merge(run.snapshot, snapshot)
+                    if run.startCompleted == nil && run.snapshot.chapter.total > 0 {
+                        run.startCompleted = run.snapshot.chapter.completed
+                    }
                     runs[id] = run
                     changed = true
                 } else {
@@ -245,7 +256,10 @@ final class RunActivityController {
             lastPush = .distantPast
             lastSent = nil
         }
-        runs[id] = AccountRun(accountID: id, name: name, snapshot: snapshot)
+        var account = AccountRun(accountID: id, name: name, snapshot: snapshot)
+        account.tallyAtStart = RunTallyCounter.shared.current
+        if snapshot.chapter.total > 0 { account.startCompleted = snapshot.chapter.completed }
+        runs[id] = account
         // Build 22: the 课程 cover shows how long this run has been going (published next turn,
         // never inside a view update).
         let began = Date()
@@ -286,6 +300,10 @@ final class RunActivityController {
             run.snapshot.chapter = ChapterTracker.finalChapter(run.snapshot.chapter)
         }
         run.outcome = outcome
+        // Build 25: the run's summary (notification + 课程 cover + 日志), from state already here.
+        let summary = Self.summaryInput(run, outcome: outcome)
+        run.summaryTitle = RunSummary.title(summary)
+        run.summaryLine = RunSummary.line(summary)
         runs[id] = run
         lastEnded = id
         // Build 22: the 课程 cover shows how the run ended (已完成 / 出错了) for a while.
@@ -297,13 +315,49 @@ final class RunActivityController {
         case .stopped: coverOutcome = .stopped
         }
         let ended = Date()
-        DispatchQueue.main.async { CoverRunBoard.shared.ended(id, outcome: coverOutcome, at: ended) }
+        let coverSummary = run.summaryTitle == nil ? nil : run.summaryLine
+        DispatchQueue.main.async { CoverRunBoard.shared.ended(id, outcome: coverOutcome, at: ended, summary: coverSummary) }
+        if let line = run.summaryLine, run.summaryTitle != nil {
+            logInfo("[运行结束] \(app?.displayLabel(for: id) ?? run.name)：\(line)")
+        }
         logInfo("[灵动岛] \(run.name) 的\(run.snapshot.kind.rawValue)任务结束：\(Self.describe(outcome))")
         if runs.values.contains(where: { $0.isLive }) {
             pushUpdate(immediately: true)
         } else {
             finishRun()
         }
+    }
+
+    private static func summaryInput(_ run: AccountRun, outcome: Outcome) -> RunSummary.Input {
+        let ending: RunSummary.Ending
+        switch outcome {
+        case .completed: ending = .completed
+        case .failed(let message): ending = .failed(message)
+        case .interrupted(let reason): ending = .interrupted(reason)
+        case .stopped: ending = .stopped
+        }
+        let chapter = run.snapshot.chapter
+        let done = chapter.total > 0 ? chapter.completed - (run.startCompleted ?? chapter.completed) : 0
+        let live = run.jobs.values.reduce(0) { $0 + $1.solvedQuestions }
+        let liveFailed = run.jobs.values.reduce(0) { $0 + $1.failedBatches }
+        return RunSummary.Input(kind: run.snapshot.kind.rawValue, ending: ending, chaptersDone: max(0, done),
+                                answered: run.solved + live, failedBatches: run.failedBatches + liveFailed,
+                                tally: RunTallyCounter.shared.current - run.tallyAtStart)
+    }
+
+    /// Build 25: one notification per run end, for every account that ended with a summary title
+    /// (not the ones the user stopped). Posted once per activity (`notifiedRun`).
+    private func notifyRunEnd() {
+        guard notifiedRun != runID else { return }
+        notifiedRun = runID
+        let order = app?.accounts.map { $0.id } ?? []
+        let ended = runs.values
+            .filter { $0.summaryTitle != nil && $0.summaryLine != nil }
+            .sorted { (order.firstIndex(of: $0.accountID) ?? Int.max) < (order.firstIndex(of: $1.accountID) ?? Int.max) }
+        guard !ended.isEmpty else { return }
+        let title = RunSummary.combinedTitle(ended.compactMap { $0.summaryTitle })
+        let body = RunSummary.body(ended.map { (label: app?.displayLabel(for: $0.accountID) ?? "账号", line: $0.summaryLine ?? "") })
+        RunNotifier.shared.post(title: title, body: body)
     }
 
     private static func merge(_ old: LiveRunSnapshot, _ new: LiveRunSnapshot) -> LiveRunSnapshot {
@@ -585,6 +639,7 @@ final class RunActivityController {
         let state = makeState()
         let run = runID
         runActive = false
+        notifyRunEnd()
         guard let state else { return }
         logInfo("[灵动岛] 任务结束：\(state.phaseTitle)，\(state.summary)")
         enqueue { [weak self] in
