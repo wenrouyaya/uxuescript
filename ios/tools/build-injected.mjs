@@ -12,6 +12,17 @@ const root = resolve(here, "../..");
 const injected = resolve(root, "injected");
 const out = resolve(process.argv[2] ?? resolve(here, "../uXueScript/Resources/Scripts"));
 const entries = JSON.parse(readFileSync(join(injected, "entries.json"), "utf8"));
+// 1.2 Beta (27): the experimental DeepSeek web solver (injected/deepseek-web, ported unchanged from
+// Nuwanda218 feat/nuwanda-web-solver). Loaded only into the separate DeepSeek web view, never into
+// a 学习通 page; injected/entries.json stays upstream.
+const iosEntries = {
+  "deepseek-web-adapter": "deepseek-web/adapter.js",
+  "deepseek-web-bootstrap": "deepseek-web/bootstrap.js",
+};
+for (const [name, source] of Object.entries(iosEntries)) {
+  if (name in entries) throw new Error(`entry ${name} already in entries.json`);
+  entries[name] = source;
+}
 
 const alias = {
   name: "injected-alias",

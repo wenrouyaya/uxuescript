@@ -250,7 +250,9 @@ export const postReply = async (doc, text) => {
  * @returns {Promise<"skipped" | "replied" | "posted-unconfirmed" | "failed" | "ignored">}
  */
 export const runDiscussPage = async (win = window) => {
-  if (win !== win.top || !win.location.hash.includes(DISCUSS_MARKER))
+  // 1.2 (27)：没有 location / hash 的环境（测试桩、特殊 frame）直接忽略，不抛未处理的异常。
+  const hash = win?.location?.hash;
+  if (!win || win !== win.top || typeof hash !== "string" || !hash.includes(DISCUSS_MARKER))
     return "ignored";
   const doc = win.document;
   /** @type {"skipped" | "replied" | "posted-unconfirmed" | "failed"} */
