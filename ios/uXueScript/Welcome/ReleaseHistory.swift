@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); build 27 on: 1.2 Beta (n) (the upstream script version is shown
-/// separately in 关于 only). Pure data, unit-tested (every build 1…28 present, order, dates, commits,
+/// separately in 关于 only). Pure data, unit-tested (every build 1…29 present, order, dates, commits,
 /// sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
     case added, improved, fixed, known
@@ -82,7 +82,7 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
-        BuildRelease(build: 29, date: "2026-12-21", commit: "9b3bc5b", notes: [
+        BuildRelease(build: 29, date: "2026-12-21", commit: "aef4acf", notes: [
             "公式图片按文件内容识别格式，含公式的章节测验不再整份跳过；一张图读不出来只跳过那一道题",
             "空闲时再次点击「课程」回到课程封面；底栏在页面下滑时自动收起（可在设置里关掉）",
             "新开关：无任务点标记的测验也作答（默认关闭）；视频卡在最后一秒会自动收尾一次",
