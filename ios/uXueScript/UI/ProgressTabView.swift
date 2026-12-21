@@ -35,7 +35,7 @@ struct ProgressTabView: View {
                     }
                 }
                 GlassSection(nil, order: app.accounts.count + 1) {
-                    Text("在「课程」页点「进入课程」，打开学习通的课程章节后会先确认再开始；作业和考试页面也会分别弹出答题确认。运行时尽量让应用留在前台，或在设置里开启后台保活（实验性）。运行中刷新网页或回主页前会先问你。")
+                    Text("在「课程」页点「进入课程」，打开学习通的课程章节后会先确认再开始；作业和考试页面也会分别弹出答题确认。运行时尽量让应用留在前台，或在设置里开启后台保活（实验性）。运行中刷新网页或回主页前会先请用户确认。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

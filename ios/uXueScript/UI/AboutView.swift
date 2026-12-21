@@ -5,13 +5,27 @@ import SwiftUI
 /// then the rows the old 关于 section had (author, project page, licence / disclaimer). Native
 /// SwiftUI only; palette-aware (ambient background + accent).
 struct AboutView: View {
+    /// Build 26: how far the page has scrolled under the navigation bar (pt, 0 at rest). The header
+    /// icon fades out before it reaches the bar, and the bar title only appears once the header
+    /// has scrolled away — so icon and title never draw over each other.
+    @State private var scrolled: CGFloat = 0
+
+    private var headerOpacity: Double {
+        let fade = (scrolled - AboutHeaderMetrics.fadeStart) / AboutHeaderMetrics.fadeLength
+        return Double(1 - min(max(fade, 0), 1))
+    }
+
+    private var showsBarTitle: Bool { scrolled > AboutHeaderMetrics.titleAfter }
+
     var body: some View {
         GlassPageStack {
             header
+                .opacity(headerOpacity)
                 .revealItem(.text, delay: 0)
             GlassSection("功能介绍", order: 1) {
                 ForEach(AboutContent.features, id: \.title) { item in
                     AboutRow(symbol: item.symbol, title: item.title, detail: item.detail)
+                        .iconRow()
                 }
             }
             // Build 19: only a short 「本次更新」 here; every build is on 「版本更新历史」.
@@ -40,11 +54,11 @@ struct AboutView: View {
                 NavigationLink {
                     DisclaimerView()
                 } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: RowMetrics.iconSpacing) {
                         Image(systemName: "hand.raised")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.tint)
-                            .frame(width: 24)
+                            .frame(width: RowMetrics.iconColumn, height: RowMetrics.iconColumn)
                         Text("免责声明").foregroundStyle(.primary)
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.forward")
@@ -67,12 +81,19 @@ struct AboutView: View {
                 .cellButton()
             }
         }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            // Quantised to 4 pt so scrolling does not re-render the page every frame.
+            ((geometry.contentOffset.y + geometry.contentInsets.top) / 4).rounded() * 4
+        } action: { _, value in
+            if value != scrolled { scrolled = value }
+        }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background { AmbientBackground(animated: false) }
         .paletteTint()
         // Build 21: the same staggered blur-in entrance as the workspace pages.
         .pageEntrance()
-        .navigationTitle("关于 uXueScript")
+        // Build 26: the big header names the page; the bar shows the title once it has scrolled away.
+        .navigationTitle(showsBarTitle ? "关于 uXueScript" : "")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -94,10 +115,25 @@ struct AboutView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 12)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, alignment: .center)
+        // Build 26: clear space under the navigation bar at rest (the icon overlapped the title).
+        .padding(.top, AboutHeaderMetrics.topPadding)
+        .padding(.horizontal, RowMetrics.sideMargin)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
+}
+
+/// Build 26: geometry of the 关于 header (pt).
+enum AboutHeaderMetrics {
+    static let topPadding: CGFloat = 20
+    /// Icon fade: starts once the page has scrolled this far, fully gone `fadeLength` later
+    /// (before the 96 pt icon reaches the bar).
+    static let fadeStart: CGFloat = 8
+    static let fadeLength: CGFloat = 72
+    /// Bar title appears once the name line has scrolled under the bar.
+    static let titleAfter: CGFloat = 150
 }
 
 private struct AboutRow: View {
@@ -105,20 +141,28 @@ private struct AboutRow: View {
     let title: String
     let detail: String
 
+    /// Build 26: the symbol sits in the shared 28 × 28 icon column, centred on the title line (one
+    /// HStack, centre-aligned), whatever its own width (chart / Dynamic Island symbols are wider);
+    /// the detail starts under the title (`RowMetrics.iconColumn + iconSpacing`). The separator
+    /// starts at the text too (`.iconRow()` where the row is used).
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.tint)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: RowMetrics.iconSpacing) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .imageScale(.medium)
+                    .foregroundStyle(.tint)
+                    .frame(width: RowMetrics.iconColumn, height: RowMetrics.iconColumn, alignment: .center)
+                    .accessibilityHidden(true)
                 Text(title).font(.subheadline.weight(.semibold))
-                Text(detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
+            Text(detail)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, RowMetrics.iconColumn + RowMetrics.iconSpacing)
         }
+        .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
     }
 }
@@ -136,7 +180,7 @@ enum AboutContent {
         Feature(symbol: "book.pages", title: "课程封面与网页学习",
                 detail: "「课程」页先显示封面：上次学到哪、今天的统计和快捷按钮；点「进入课程」就回到网页，网页一直在后台照常加载。"),
         Feature(symbol: "sparkles", title: "AI 答题",
-                detail: "作业、考试和章节测验可以交给你在「AI 设置」里选的模型来作答，作答前会先确认。"),
+                detail: "作业、考试和章节测验可以交给用户在「AI 设置」里选的模型来作答，作答前会先确认。"),
         Feature(symbol: "chart.bar", title: "进度与今日统计",
                 detail: "「进度」页显示每个账号的课程、章节和任务点，还有今天的学习时长、完成章节和自动答题数。"),
         Feature(symbol: "sun.horizon", title: "欢迎页",
@@ -146,7 +190,7 @@ enum AboutContent {
         Feature(symbol: "bolt", title: "后台保活（实验性）",
                 detail: "尽量让网页在后台和锁屏时继续运行，iOS 不保证一定有效。"),
         Feature(symbol: "paintpalette", title: "配色",
-                detail: "24 套柔和渐变配色（浅色柔和、深色），浅色模式显示柔和浅色、深色模式自动换成深色版本；还有纯白、纯黑、「随时间」「每日轮换」和「自定义」。背景会缓缓流动（可在设置里关闭），按钮和进度条跟着变色。"),
+                detail: "\(ThemeCatalog.fixedThemeCount) 套配色：\(ThemeCatalog.gradientThemeCount) 套柔和渐变（浅色柔和、深色）加纯白、纯黑；浅色模式显示柔和浅色、深色模式自动换成深色版本，另外还有「随时间」「每日轮换」和「自定义」。背景会缓缓流动（可在设置里关闭），按钮和进度条跟着变色。"),
     ]
 }
 
@@ -225,16 +269,24 @@ private struct DisclaimerItemRow: View {
     }
 }
 
-/// Bullet lines of one build.
+/// Bullet lines of one build. Build 26: each dot is centred on the FIRST line of its item (it sat on
+/// the baseline before, so it looked low): the dot's centre is placed half a cap height above the
+/// text's first baseline (the optical middle of the line for CJK and Latin text), with a fixed
+/// indent so every item's text starts at the same x.
 private struct ReleaseNotes: View {
     let notes: [String]
+
+    /// Half the cap height of `.subheadline` (SF 15 pt: ≈ 10.6 pt), scaled with Dynamic Type.
+    @ScaledMetric(relativeTo: .subheadline) private var lineMiddle: CGFloat = 5.3
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(notes, id: \.self) { note in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Circle().fill(.tint).frame(width: 5, height: 5)
-                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                        .frame(width: 8, alignment: .center)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + lineMiddle }
+                        .accessibilityHidden(true)
                     Text(note)
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
@@ -250,7 +302,7 @@ private struct ReleaseDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("提交 \(release.commit)")
+            Text("提交 \(ReleaseHistory.shownCommit(for: release, runningBuild: Int(AppInfo.build), runningCommit: AppInfo.buildCommit))")
                 .font(.footnote.monospaced())
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
@@ -283,23 +335,28 @@ struct ReleaseHistoryView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
                     } label: {
-                        HStack(alignment: .firstTextBaseline) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(release.title)
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                                Text(release.dateText)
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
+                        // Build 26: one centred line — title, date, 「当前版本」 tag and the chevron
+                        // (`ReleaseDisclosureStyle`) share the same vertical centre.
+                        HStack(alignment: .center, spacing: 8) {
+                            Text(release.title)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .layoutPriority(1)
+                            Text(release.dateText)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                             Spacer(minLength: 8)
                             if index == 0 {
                                 Text("当前版本")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tint)
+                                    .fixedSize()
                             }
                         }
                     }
+                    .disclosureGroupStyle(ReleaseDisclosureStyle())
                 }
             }
         }
@@ -309,5 +366,33 @@ struct ReleaseHistoryView: View {
         .pageEntrance()
         .navigationTitle("版本更新历史")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Build 26: 版本更新历史 card header — label and chevron on one centre line, the chevron in a fixed
+/// box at the row's trailing padding (same as the leading padding). Tapping the header toggles.
+private struct ReleaseDisclosureStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.snappy) { configuration.isExpanded.toggle() }
+            } label: {
+                HStack(alignment: .center, spacing: 10) {
+                    configuration.label
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 0 : -90))
+                        .frame(width: 16, height: 16, alignment: .center)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? "已展开" : "已收起")
+            if configuration.isExpanded {
+                configuration.content
+            }
+        }
     }
 }

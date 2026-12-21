@@ -274,9 +274,11 @@ struct SettingsView: View {
                 showingNewAccount = true
             } label: {
                 Label("新建账号", systemImage: "plus")
+                    .labelStyle(.rowIcon)
             }
             .disabled(app.accounts.count >= AppModel.accountLimit)
             .cellButton()
+            .iconRow()
         }
     }
 
@@ -405,9 +407,13 @@ struct SettingsView: View {
                 SettingsIcon("跳过读秒", symbol: "forward.end.fill", color: .orange)
             }
             .iconRow()
+            // Build 26: an icon like the other rows of 通用, so its title lines up with 跳过读秒.
             MenuPickerRow("日志级别", selection: Binding(get: { app.config.logLevel.uppercased() }, set: { app.setLogLevel($0) })) {
                 ForEach(logLevels, id: \.self) { Text($0).tag($0) }
+            } label: {
+                SettingsIcon("日志级别", symbol: "list.bullet.rectangle", color: .gray)
             }
+            .iconRow()
             Button("清除网页数据", role: .destructive) { confirmAction = .clear }
                 .disabled(busy)
                 .cellButton()

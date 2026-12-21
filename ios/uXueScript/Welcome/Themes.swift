@@ -715,3 +715,12 @@ enum FlowMotion {
         }
     }
 }
+
+/// Build 26: theme counts shown in 关于 › 功能介绍 (read from the real list, never typed by hand):
+/// 24 soft gradients (17 浅色柔和 + 7 深色) plus 纯白 and 纯黑 = 26 fixed themes; 随时间 / 每日轮换 /
+/// 自定义 are modes on top of them and are not counted.
+enum ThemeCatalog {
+    static var gradientThemeCount: Int { BackgroundPreset.rotation.count }
+    static var solidThemeCount: Int { BackgroundPreset.allCases.filter { $0.group == .solid }.count }
+    static var fixedThemeCount: Int { gradientThemeCount + solidThemeCount }
+}

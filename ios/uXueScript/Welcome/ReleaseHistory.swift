@@ -3,9 +3,9 @@ import Foundation
 /// Every iOS build, newest first, for 设置 → 关于 → 版本更新历史 (and 「本次更新」 = the first entry's
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
-/// Generated from the same source as CHANGELOG.md. Build 25: every build is version 1.0, titled
-/// 「1.0 (n)」 (the upstream script version is shown separately in 关于 only).
-/// Pure data, unit-tested (every build 1…25 present, order, dates, commits, sections).
+/// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
+/// 「1.0 (n)」; build 26: 1.1 (26) (the upstream script version is shown separately in 关于 only).
+/// Pure data, unit-tested (every build 1…26 present, order, dates, commits, sections).
 enum ReleaseSectionKind: String, CaseIterable {
     case added, improved, fixed, known
 
@@ -35,7 +35,8 @@ struct BuildRelease: Equatable {
     /// Detailed items, in the order 新增 / 改进 / 修复 / 已知问题 (empty kinds left out).
     let sections: [ReleaseSection]
 
-    var version: String { "1.0" }
+    /// Build 26: 1.0 for builds 1–25, 1.1 from build 26 (the 1.1 feature release).
+    var version: String { ReleaseHistory.version(ofBuild: build) }
 
     var title: String { "\(version) (\(build))" }
 
@@ -54,8 +55,41 @@ struct BuildRelease: Equatable {
 enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
+    /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26 on).
+    static func version(ofBuild build: Int) -> String { build >= 26 ? "1.1" : "1.0" }
+
+    /// Build 26: the commit shown for a build. The current entry is generated before its own commit
+    /// exists, so its stored hash is the parent; the app CI built carries the real one in
+    /// Info.plist (`UXSBuildCommit`) and that wins for the build that is running.
+    static func shownCommit(for release: BuildRelease, runningBuild: Int?, runningCommit: String) -> String {
+        let valid = runningCommit.range(of: "^[0-9a-f]{7,40}$", options: .regularExpression) != nil
+        if release.build == runningBuild, valid { return String(runningCommit.prefix(7)) }
+        return release.commit
+    }
+
     static let all: [BuildRelease] = [
-        BuildRelease(build: 25, date: "2026-12-21", commit: "de64370", notes: [
+        BuildRelease(build: 26, date: "2026-12-21", commit: "6fb4a8e", notes: [
+            "这次我们把图标和文字都对齐摆正了，关于页的图标也不再压住标题",
+            "版本更新历史里，版本号、日期、「当前版本」和箭头排成一行，小圆点也对准了文字",
+        ], sections: [
+            ReleaseSection(kind: .improved, items: [
+                "关于页：顶部的应用图标往下挪了，不再压住导航栏的标题；往上滑时图标会先淡出，等名字滑走后标题才出现在顶栏，两者不会再叠在一起。",
+                "功能介绍：每个图标都放进同样宽的一列、和标题那一行居中对齐，说明文字从标题下方开始，分隔线也和文字对齐。灵动岛、统计这些较宽的图标不再参差不齐。",
+                "设置、AI 设置里带图标的行统一了图标列：「日志级别」也加了图标，和「跳过读秒」对齐；「新建账号」「添加模型」「新建自定义服务商」「从 Ollama 获取模型列表」的文字起点一致。",
+                "所有卡片里的分隔线左边对齐文字、右边留出和左边一样的边距，日志页也一样。",
+                "版本更新历史：每张卡片顶部的版本号、日期、「当前版本」标签和展开箭头在同一行居中；列表前的小圆点对准每条文字第一行的中间。",
+                "启动时免责声明页的「我已阅读并同意」按钮和上面的卡片左右对齐。",
+            ]),
+            ReleaseSection(kind: .fixed, items: [
+                "关于页「配色」写的是 24 套，实际是 26 套（24 套柔和渐变加纯白、纯黑），现在直接按应用里的配色列表计数。",
+                "版本更新历史里 1.0 (25) 显示的提交编号是上一个提交，现在改成实际打包的那个提交；以后每一版都会记录打包时的真实编号。",
+                "关于页、进度页和课程封面里还有几处对用户的称呼不统一，现在都改成「用户」或更中性的说法。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "这一版的对齐调整还没在真机上逐页核对过，如果哪里看着还歪，告诉我们就好。",
+            ]),
+        ]),
+        BuildRelease(build: 25, date: "2026-12-21", commit: "6fb4a8e", notes: [
             "跟上原项目 2.6.0：章节测验填完会自动提交，记得先核对设置哦",
             "第一次打开会先请用户读完免责声明，读 3 秒才能同意",
             "运行结束只发一条通知，完成、出错、卡住一目了然",

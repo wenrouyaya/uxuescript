@@ -63,7 +63,8 @@ struct DisclaimerGateView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
-        .padding(.horizontal, 20)
+        // Build 26: the button lines up with the glass cards above (same side margin).
+        .padding(.horizontal, RowMetrics.sideMargin)
         .padding(.top, 10)
         .padding(.bottom, 8)
     }

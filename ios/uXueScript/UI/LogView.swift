@@ -143,7 +143,7 @@ private struct LogCard: View {
                 Rectangle()
                     .fill(Color(.separator))
                     .frame(height: 1 / max(displayScale, 1))
-                    .padding(.leading, RowMetrics.horizontalPadding)
+                    .padding(.horizontal, RowMetrics.horizontalPadding)
                     .accessibilityHidden(true)
             }
         }

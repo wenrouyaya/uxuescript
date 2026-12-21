@@ -16,11 +16,11 @@ struct SettingsIcon: View {
     var body: some View {
         // Fixed geometry (28 pt badge, 14 pt gap) so the row's own separator can start exactly at
         // the title (`RowMetrics.iconTextLeading`), like iOS Settings.
-        HStack(spacing: 14) {
+        HStack(alignment: .center, spacing: RowMetrics.iconSpacing) {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
+                .frame(width: RowMetrics.iconColumn, height: RowMetrics.iconColumn)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(color))
                 .accessibilityHidden(true)
             Text(title)

@@ -260,8 +260,12 @@ enum RowMetrics {
     static let horizontalPadding: CGFloat = 20
     static let verticalPadding: CGFloat = 8
     static let minHeight: CGFloat = 50
-    /// Text leading of a `SettingsIcon` row (padding + 28 pt badge + 14 pt spacing).
-    static let iconTextLeading: CGFloat = horizontalPadding + 28 + 14
+    /// Build 26: one icon column for every icon + text row (settings badges, 关于 features, list
+    /// buttons with a symbol): a fixed 28 pt box, symbol centred in it, 14 pt to the text.
+    static let iconColumn: CGFloat = 28
+    static let iconSpacing: CGFloat = 14
+    /// Text leading of an icon row (padding + 28 pt icon column + 14 pt spacing).
+    static let iconTextLeading: CGFloat = horizontalPadding + iconColumn + iconSpacing
     static let cornerRadius: CGFloat = 26
     static let sideMargin: CGFloat = 16
     static let swipeButtonWidth: CGFloat = 76
@@ -405,6 +409,8 @@ private struct GlassRow: View {
                     .fill(Color(.separator))
                     .frame(height: 1 / max(displayScale, 1))
                     .padding(.leading, leading)
+                    // Build 26: the hairline stops at the card's inner padding on the right too.
+                    .padding(.trailing, RowMetrics.horizontalPadding)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -562,6 +568,24 @@ struct CellButtonStyle: ButtonStyle {
             return AnyShapeStyle(TintShapeStyle())
         }
     }
+}
+
+/// Build 26: `Label` in a glass row (新建账号, 添加模型, …): the symbol centred in the shared
+/// 28 pt icon column, 14 pt to the title, both vertically centred — so the text of every icon row
+/// starts at `RowMetrics.iconTextLeading` whatever the symbol's own width. Pair with `.iconRow()`.
+struct RowIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: RowMetrics.iconSpacing) {
+            configuration.icon
+                .frame(width: RowMetrics.iconColumn, alignment: .center)
+                .accessibilityHidden(true)
+            configuration.title
+        }
+    }
+}
+
+extension LabelStyle where Self == RowIconLabelStyle {
+    static var rowIcon: RowIconLabelStyle { RowIconLabelStyle() }
 }
 
 /// `LabeledContent` inside a glass row (outside a Form): title leading, value trailing in secondary,

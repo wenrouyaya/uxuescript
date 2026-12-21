@@ -389,7 +389,7 @@ private struct CourseCoverContent: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("还没有学习记录")
                         .font(.title2.weight(.bold))
-                    Text("点「进入课程」，在网页里打开课程章节，这里就会记下你学到哪儿。")
+                    Text("点「进入课程」，在网页里打开课程章节，这里就会记下学到哪儿。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

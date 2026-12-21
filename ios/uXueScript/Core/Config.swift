@@ -309,6 +309,12 @@ enum AppInfo {
     static var build: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
     }
+    /// Build 26: short hash of the commit CI built this app from (Info.plist `UXSBuildCommit`, set
+    /// from `git rev-parse --short=7 HEAD` by the workflow); empty in a local build.
+    static var buildCommit: String {
+        (Bundle.main.object(forInfoDictionaryKey: "UXSBuildCommit") as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     /// Version of the shared uXueScript scripts / config / provider presets this port is built from
     /// (upstream unraous/uxuescript v2.6.0 since build 25; v2.5.12 before). Kept separate from the app version (build 17): the
     /// config file's `version` (built-in provider refresh on change) and the LLM User-Agent stay on

@@ -619,17 +619,19 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...25).reversed()), "every build 25 → 1, newest first")
-    for build in 1...25 {
+    expect(all.map(\.build) == Array((1...26).reversed()), "every build 26 → 1, newest first")
+    for build in 1...26 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 25 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 26 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 4, "build \(release.build) has 2–4 summary lines")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
-        expect(release.version == "1.0" && release.title == "1.0 (\(release.build))", "title \(release.title)")
+        // Build 26: 1.0 for builds 1–25, 1.1 from build 26.
+        let expectedVersion = release.build >= 26 ? "1.1" : "1.0"
+        expect(release.version == expectedVersion && release.title == "\(expectedVersion) (\(release.build))", "title \(release.title)")
         expect(release.commit.range(of: "^[0-9a-f]{7}$", options: .regularExpression) != nil, "build \(release.build) commit \(release.commit)")
         expect(!release.sections.isEmpty && release.sections.allSatisfy { !$0.items.isEmpty }, "build \(release.build) has detailed items")
         let kinds = release.sections.map(\.kind)
@@ -649,7 +651,20 @@ do {
     expect(all.first { $0.build == 20 }?.items(.fixed).joined().contains("原因") == true, "b20 states the root cause")
     expect(all.first { $0.build == 22 }?.items(.fixed).joined().contains("原因") == true, "b22 states the b21 flow cause")
     // Build 25: its own entry explains every new option (what, default, when to use it).
-    let b25 = (ReleaseHistory.current.notes + ReleaseHistory.current.sections.flatMap(\.items)).joined()
+    let b25Release = all.first { $0.build == 25 }!
+    let b25 = (b25Release.notes + b25Release.sections.flatMap(\.items)).joined()
+    // Build 26: b25 records the commit it was really built from (6fb4a8e, CI run 50735199354).
+    expect(b25Release.commit == "6fb4a8e", "b25 commit is the built commit")
+    // Build 26: the running build shows the commit CI stamped into Info.plist; others their stored one.
+    let b26Release = ReleaseHistory.current
+    expect(b26Release.title == "1.1 (26)" && b26Release.version == "1.1", "b26 is 1.1 (26)")
+    expect(ReleaseHistory.shownCommit(for: b26Release, runningBuild: 26, runningCommit: "abcdef1234") == "abcdef1", "running build → stamped commit")
+    expect(ReleaseHistory.shownCommit(for: b26Release, runningBuild: 26, runningCommit: "") == b26Release.commit, "no stamp → stored")
+    expect(ReleaseHistory.shownCommit(for: b26Release, runningBuild: 26, runningCommit: "$(UXS_BUILD_COMMIT)") == b26Release.commit, "unexpanded stamp → stored")
+    expect(ReleaseHistory.shownCommit(for: b25Release, runningBuild: 26, runningCommit: "abcdef1") == "6fb4a8e", "other builds → stored")
+    expect(ReleaseHistory.version(ofBuild: 25) == "1.0" && ReleaseHistory.version(ofBuild: 26) == "1.1", "version by build")
+    // Build 26: 关于 › 配色 counts the real theme list: 24 gradients + 纯白 + 纯黑 = 26.
+    expect(ThemeCatalog.gradientThemeCount == 24 && ThemeCatalog.solidThemeCount == 2 && ThemeCatalog.fixedThemeCount == 26, "theme count 26")
     for option in ["运行完成通知", "跳过读秒", "网页可滚动修复", "我已阅读并同意"] {
         expect(b25.contains(option), "b25 describes \(option)")
     }

@@ -177,8 +177,10 @@ struct AISettingsView: View {
                 showingNewProvider = true
             } label: {
                 Label("新建自定义服务商", systemImage: "plus")
+                        .labelStyle(.rowIcon)
             }
             .cellButton()
+            .iconRow()
         }
     }
 
@@ -209,8 +211,10 @@ struct AISettingsView: View {
                         showingNewModel = true
                     } label: {
                         Label("添加模型", systemImage: "plus")
+                        .labelStyle(.rowIcon)
                     }
                     .cellButton()
+                    .iconRow()
                 }
                 if providerID == "ollama" {
                     Button {
@@ -225,9 +229,11 @@ struct AISettingsView: View {
                         }
                     } label: {
                         Label(fetching ? "正在获取…" : "从 Ollama 获取模型列表", systemImage: "arrow.down.circle")
+                        .labelStyle(.rowIcon)
                     }
                     .disabled(fetching)
                     .cellButton()
+                    .iconRow()
                 }
             }
         }

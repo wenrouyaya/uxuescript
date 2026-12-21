@@ -169,6 +169,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            UXS_BUILD_COMMIT="$(git rev-parse --short=7 HEAD)" \
             -quiet \
             build
 
@@ -182,6 +183,8 @@ jobs:
           echo "app version $VERSION, script version $(cat build/version.txt)"
           plutil -p "$APP/Info.plist"
           BUILD="$(plutil -extract CFBundleVersion raw "$APP/Info.plist")"
+          # Build 26: the app records the exact commit it was built from (版本更新历史 shows it).
+          test "$(plutil -extract UXSBuildCommit raw "$APP/Info.plist")" = "$(git rev-parse --short=7 HEAD)"
           ls "$APP/Bundled/Scripts" "$APP/Bundled/Prompts" "$APP/Bundled/Data"
           test "$(plutil -extract NSSupportsLiveActivities raw "$APP/Info.plist")" = "true"
           # The Live Activity widget extension must be embedded so re-signers sign it as well.
