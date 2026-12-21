@@ -227,6 +227,10 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         } else {
             logError("缺少内置脚本 frame.js")
         }
+        // Build 25: separate scroll fix for locked-height course pages (Bridge/ScrollFix.swift).
+        if app?.config.device.pageScrollFix ?? true {
+            add(ScrollFix.source, mainOnly: false)
+        }
     }
 
     func load(_ url: URL) {
