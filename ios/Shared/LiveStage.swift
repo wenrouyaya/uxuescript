@@ -1,0 +1,144 @@
+import Foundation
+
+// 1.2 Beta (30): pure pieces of the Live Activity shared by the app and the widget extension
+// (Foundation only; unit-tested in WelcomeLogicTests).
+
+/// What the run is doing — one icon + colour, the same on the Dynamic Island (compact, minimal,
+/// expanded) and the Lock Screen (「分阶段图标」, default on).
+enum LiveStage: String, Codable, Hashable, CaseIterable {
+    case document, video, audio, answering, loading, done, error
+
+    var symbol: String {
+        switch self {
+        case .document: return "book.fill"
+        case .video: return "play.rectangle.fill"
+        case .audio: return "waveform"
+        case .answering: return "pencil.and.list.clipboard"
+        case .loading: return "arrow.triangle.2.circlepath"
+        case .done: return "checkmark.seal.fill"
+        case .error: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    /// Colour name (the widget maps it to a system colour).
+    var colorName: String {
+        switch self {
+        case .document: return "orange"
+        case .video: return "blue"
+        case .audio: return "purple"
+        case .answering: return "green"
+        case .loading: return "gray"
+        case .done: return "green"
+        case .error: return "red"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .document: return "文档"
+        case .video: return "视频"
+        case .audio: return "音频"
+        case .answering: return "作答"
+        case .loading: return "加载"
+        case .done: return "完成"
+        case .error: return "出错"
+        }
+    }
+
+    /// Running stage from what the app knows: answering (AI request, 作业 / 考试) → 作答; else the
+    /// task point type of the step 「第 N 个 · 视频」; no type (between tasks, page loading) → 加载.
+    static func running(kind: String, step: String?, aiActive: Bool) -> LiveStage {
+        if aiActive || kind == "作业" || kind == "考试" { return .answering }
+        guard let step, let range = step.range(of: " · ") else { return .loading }
+        switch String(step[range.upperBound...]) {
+        case "视频", "课堂回看": return .video
+        case "音频": return .audio
+        case "文档", "阅读": return .document
+        case "章节测验", "测验": return .answering
+        default: return .loading
+        }
+    }
+}
+
+/// The video the course page plays, from the keep-alive heartbeat (Bridge/Shim.swift `mediaSummary`
+/// → `beat.video`, logged by PageKeepAlive as 「视频 播放 192/940s ×1.5」). Seconds, as read at `at`.
+struct LiveVideo: Codable, Hashable {
+    var position: Double
+    var duration: Double
+    var rate: Double
+    var paused: Bool
+    var at: Date
+
+    /// Parses the 保活 heartbeat log line: `[账号 1] 心跳 #12 · … · 视频 播放 192/940s ×1.5 静音（共 2 个）`.
+    /// Returns the account label and the video (nil video = the beat had none / an unusable one).
+    static func parseBeat(_ line: String, at date: Date) -> (account: String, video: LiveVideo?)? {
+        guard line.hasPrefix("["), let close = line.firstIndex(of: "]") else { return nil }
+        let account = String(line[line.index(after: line.startIndex)..<close])
+        let rest = line[line.index(after: close)...]
+        guard rest.contains(" 心跳 #") else { return nil }
+        guard let marker = rest.range(of: "视频 ") else { return (account, nil) }
+        let tail = rest[marker.upperBound...]
+        let paused: Bool
+        if tail.hasPrefix("播放 ") { paused = false } else if tail.hasPrefix("暂停 ") { paused = true } else { return (account, nil) }
+        let numbers = tail.dropFirst(3)
+        guard let slash = numbers.firstIndex(of: "/"), let s = numbers.firstIndex(of: "s"), slash < s,
+              let t = Double(numbers[numbers.startIndex..<slash]),
+              let d = Double(numbers[numbers.index(after: slash)..<s]) else { return (account, nil) }
+        var rate = 1.0
+        let after = numbers[numbers.index(after: s)...]
+        if after.hasPrefix(" ×") {
+            let digits = after.dropFirst(2).prefix { $0.isNumber || $0 == "." }
+            if let value = Double(digits), value > 0 { rate = value }
+        }
+        guard d > 0, t >= 0 else { return (account, nil) }
+        return (account, LiveVideo(position: min(t, d), duration: d, rate: rate, paused: paused, at: date))
+    }
+
+    var fraction: Double { duration > 0 ? min(1, max(0, position / duration)) : 0 }
+
+    /// Wall-clock range the bar runs over while playing (start = when position would have been 0 at
+    /// this rate, end = when the video ends), so `ProgressView(timerInterval:)` moves at the 倍速.
+    var playRange: ClosedRange<Date> {
+        let r = max(rate, 0.1)
+        let start = at.addingTimeInterval(-position / r)
+        let end = at.addingTimeInterval((duration - position) / r)
+        return start...max(end, start.addingTimeInterval(1))
+    }
+
+    /// Wall-clock seconds left at the current rate.
+    var remaining: TimeInterval { max(0, (duration - position) / max(rate, 0.1)) }
+
+    static func clock(_ seconds: Double) -> String {
+        let s = max(0, Int(seconds.rounded(.down)))
+        if s >= 3600 { return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) }
+        return String(format: "%02d:%02d", s / 60, s % 60)
+    }
+
+    /// 「03:12 / 15:40」 as at the last beat.
+    var clockLine: String { "\(Self.clock(position)) / \(Self.clock(duration))" }
+
+    /// 「1.5×」 (nothing at 1×).
+    var rateText: String? {
+        abs(rate - 1) < 0.01 ? nil : "\(String(format: "%g", rate))×"
+    }
+
+    /// 「约 8 分钟看完」 / 「不到 1 分钟看完」.
+    var remainingText: String {
+        let minutes = Int((remaining / 60).rounded(.up))
+        return remaining < 60 ? "不到 1 分钟看完" : "约 \(minutes) 分钟看完"
+    }
+
+    /// A beat older than this is not shown (the page stopped beating).
+    static let staleAfter: TimeInterval = 45
+
+    func isFresh(now: Date) -> Bool { now.timeIntervalSince(at) < Self.staleAfter }
+}
+
+/// 1.2 Beta (30): how long the final state stays (Live Activity): a completed run updates silently
+/// to 已完成 and ends 3 s later with `.immediate` (「完成后自动收起」); every other ending keeps the
+/// earlier rule.
+enum LiveEnding {
+    static let quickEndDelay: TimeInterval = 3
+
+    static func quickEnds(succeeded: Bool, enabled: Bool) -> Bool { succeeded && enabled }
+}

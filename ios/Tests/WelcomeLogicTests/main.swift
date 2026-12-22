@@ -1162,10 +1162,17 @@ do {
     expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.failed("考试处理失败：超时"), ago: 60), now: now)
            == .error("考试处理失败：超时"), "cover: failed run shows its message")
     expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.failed(""), ago: 60), now: now) == .error("任务失败"), "cover: empty failure message")
+    // 1.2 Beta (30, user): an interrupted (cancelled) run shows ≤ 3 s, then the normal idle look.
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.interrupted("任务页面已结束"), ago: 1), now: now)
+           == .error("任务已中断：任务页面已结束"), "cover: interrupted (just now)")
     expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.interrupted("任务页面已结束"), ago: 60), now: now)
-           == .error("任务已中断：任务页面已结束"), "cover: interrupted")
-    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: true, record: ended(.interrupted(nil), ago: 60), now: now)
-           == .error("任务已中断"), "cover: a recent error beats a finished course")
+           == .idle, "cover: interrupted never sticks (60 s later idle)")
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.interrupted("任务页面已结束"), ago: 3), now: now)
+           == .idle, "cover: interrupted idle after 3 s")
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: true, record: ended(.interrupted(nil), ago: 2), now: now)
+           == .error("任务已中断"), "cover: a fresh error beats a finished course")
+    expect(CoverRunState.of(running: false, waitingConfirm: false, courseFinished: false, record: ended(.stopped, ago: 0), now: now)
+           == .idle, "cover: a stopped (cancelled) run is idle at once")
     expect(CoverRunState.error("x").title == "出错了" && CoverRunState.error("x").detail == "x", "cover: 出错了 + message")
     // Run line.
     let video = CoverRunLine.of(kind: "课程", step: "第 2 个 · 视频", completed: 2, total: 12, finished: false)
@@ -1292,7 +1299,7 @@ do {
     let text = UsageGuide.allText
     expect(!text.contains("你") && !text.contains("正式版"), "guide wording (用户 / 本软件)")
     let titles = UsageGuide.sections.map(\.title)
-    expect(titles == ["开始使用", "课程页操作", "任务点与提交", "AI 设置与答题方式", "讨论自动回帖规则", "运行、通知与日志", "常见问题与恢复出厂"], "guide sections \(titles)")
+    expect(titles == ["开始使用", "课程页操作", "任务点与提交", "AI 设置与答题方式", "讨论自动回帖规则", "动效与触感", "实时活动", "运行与日志", "常见问题与恢复出厂"], "guide sections \(titles)")
     expect(Set(titles).count == titles.count, "unique section titles")
     for section in UsageGuide.sections {
         expect(!section.topics.isEmpty && Set(section.topics.map(\.title)).count == section.topics.count, "\(section.title): unique topics")
@@ -1311,7 +1318,7 @@ do {
         // 讨论
         "原样复制最新的一条", "不超过 120 字", "不使用 DeepSeek 网页版", "不再回", "公开显示",
         // 运行 / 通知 / 日志
-        "每 10 秒", "实时活动", "运行完成通知", "用户自己停止的运行不提醒", "点通知只会打开本软件", "日志级别", "INFO / DEBUG / ERROR",
+        "每 10 秒", "实时活动", "不发送任何通知", "不会请求通知权限", "不弹出、不响铃", "日志级别", "INFO / DEBUG / ERROR",
         // 常见问题
         "跳过读秒", "只留一个新账号", "确认两次", "无法撤销", "重新阅读并同意",
         // 1.2 Beta (29)
@@ -1321,7 +1328,7 @@ do {
         expect(text.contains(phrase), "guide explains \(phrase)")
     }
     // Defaults stated in the guide (Config.swift: keepScreenOn / backgroundAudio / pageKeepAlive /
-    // pageScrollFix / muteWebview / runNotification true; oldHome / skipCountdown false).
+    // pageScrollFix / muteWebview true; oldHome / skipCountdown false).
     expect(text.contains("「运行时保持屏幕常亮」默认开启") && text.contains("两项默认开启") && text.contains("「网页可滚动修复」默认开启")
            && text.contains("「使用旧版主页」默认关闭") && text.contains("跳过读秒」（默认关闭）"), "defaults")
 }
@@ -1349,6 +1356,159 @@ do {
     model.enter()
     if CourseTabReselect.showsCover(reselectedCourse: true, running: true, coverShown: model.shown, workspaceInFront: true) { model.show() }
     expect(!model.shown, "re-tap while running does nothing")
+}
+
+
+// MARK: 1.2 Beta (30) — switches, 回到前台时显示欢迎, Live Activity stages / video, cover reset, 学习总览
+
+do {
+    // Every switch: catalog entry, default, wording.
+    let defaults = FeaturesConfig()
+    let entries = FeatureCatalog.entries
+    expect(entries.count == 22, "22 switches (\(entries.count))")
+    expect(Set(entries.map(\.id)).count == entries.count && Set(entries.map(\.title)).count == entries.count, "unique ids / titles")
+    let offByDefault = entries.filter { !$0.defaultOn }.map(\.id).sorted()
+    expect(offByDefault == ["coverParallax", "studyOverview"], "only 封面视差 and 学习总览 default off: \(offByDefault)")
+    expect(FeatureCatalog.entries(in: .motion).count == 17 && FeatureCatalog.entries(in: .liveActivity).count == 3
+           && FeatureCatalog.entries(in: .ai).count == 1 && FeatureCatalog.entries(in: .course).count == 1, "groups")
+    for entry in entries {
+        let body = entry.guideBody
+        expect(!body.contains("你") && !entry.title.contains("你"), "\(entry.title): 用户 / 本软件 wording")
+        expect(body.contains(entry.defaultOn ? "默认开启" : "默认关闭"), "\(entry.title): states its default")
+        expect(!entry.what.isEmpty && !entry.when.isEmpty && !entry.risk.isEmpty, "\(entry.title): 作用 / 何时开 / 风险")
+        expect(FeatureCatalog.entry(entry.key)?.id == entry.id, "\(entry.title): key lookup")
+        expect(entry.isMotion == (entry.group == .motion && entry.id != "haptics"), "\(entry.title): motion flag")
+        expect(UsageGuide.allText.contains(entry.title), "\(entry.title) in 使用说明")
+    }
+    expect(defaults.motion(\.livelyText, reduceMotion: false) && !defaults.motion(\.livelyText, reduceMotion: true), "Reduce Motion turns motion off")
+    expect(defaults.motion(\.haptics, reduceMotion: true), "haptics are not motion")
+    expect(!defaults.motion(\.coverParallax, reduceMotion: false), "parallax off by default")
+    var off = defaults
+    off.livelyText = false
+    expect(!off.motion(\.livelyText, reduceMotion: false), "switch off")
+    // Decoding: missing keys → defaults; a present value is kept.
+    let partial = try! JSONDecoder().decode(FeaturesConfig.self, from: Data(#"{"answerCache":false,"unknown":1}"#.utf8))
+    expect(!partial.answerCache && partial.livelyText && !partial.studyOverview && partial.liveQuickEnd, "decode keeps defaults")
+    let empty = try! JSONDecoder().decode(FeaturesConfig.self, from: Data("{}".utf8))
+    expect(empty == FeaturesConfig(), "empty object = defaults")
+    let round = try! JSONDecoder().decode(FeaturesConfig.self, from: try! JSONEncoder().encode(off))
+    expect(round == off, "round trip")
+    // Haptics are never described as a notification; the app sends none.
+    expect(FeatureCatalog.entry(\.haptics)!.what.contains("不是通知"), "触感反馈 is not a notification")
+    expect(FeatureCatalog.entry(\.liveQuickEnd)!.what.contains("不弹出、不响铃") && FeatureCatalog.entry(\.liveQuickEnd)!.what.contains("3 秒"), "完成后自动收起 silent, 3 s")
+    expect(FeatureCatalog.entry(\.studyOverview)!.what.contains("不读姓名、学号和手机号") && FeatureCatalog.entry(\.studyOverview)!.what.contains("只存在本机"), "学习总览 privacy")
+    expect(FeatureCatalog.entry(\.answerCache)!.risk.contains("日志只记题数"), "答案缓存 logs counts only")
+
+    // 回到前台时显示欢迎.
+    expect(WelcomeReturn.standard == .threeMinutes && WelcomeReturn.threeMinutes.seconds == LayerState.welcomeAfterBackground, "default = the earlier 3 min rule")
+    expect(WelcomeReturn.allCases.map(\.title) == ["不显示", "立即", "1 分钟", "3 分钟", "5 分钟", "10 分钟"], "picker titles")
+    expect(WelcomeReturn.never.seconds == nil && WelcomeReturn.immediately.seconds == 0 && WelcomeReturn.tenMinutes.seconds == 600, "seconds")
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    for option in WelcomeReturn.allCases {
+        for away in [0.0, 30, 59, 60, 179, 180, 299, 300, 599, 600, 7200] {
+            for running in [false, true] {
+                var layer = LayerState()
+                layer.launch(running: false)
+                layer.enterWorkspace()
+                layer.didEnterBackground(at: t0)
+                layer.didBecomeActive(at: t0.addingTimeInterval(away), running: running, threshold: option.seconds)
+                let expected = !running && option.seconds.map { away >= $0 } == true
+                expect((layer.layer == .welcome) == expected, "return \(option.title) after \(away) s running=\(running)")
+            }
+        }
+    }
+    var defaultRule = LayerState()
+    defaultRule.launch(running: false)
+    defaultRule.enterWorkspace()
+    defaultRule.didEnterBackground(at: t0)
+    defaultRule.didBecomeActive(at: t0.addingTimeInterval(180), running: false)
+    expect(defaultRule.layer == .welcome, "no threshold argument = 3 min as before")
+
+    // Live Activity stages.
+    expect(LiveStage.allCases.map(\.symbol) == ["book.fill", "play.rectangle.fill", "waveform", "pencil.and.list.clipboard",
+                                                "arrow.triangle.2.circlepath", "checkmark.seal.fill", "exclamationmark.triangle.fill"], "stage symbols")
+    expect(LiveStage.allCases.map(\.colorName) == ["orange", "blue", "purple", "green", "gray", "green", "red"], "stage colours")
+    expect(LiveStage.running(kind: "课程", step: "第 2 个 · 视频", aiActive: false) == .video, "video stage")
+    expect(LiveStage.running(kind: "课程", step: "第 1 个 · 音频", aiActive: false) == .audio, "audio stage")
+    expect(LiveStage.running(kind: "课程", step: "第 3 个 · 文档", aiActive: false) == .document, "document stage")
+    expect(LiveStage.running(kind: "课程", step: "第 3 个 · 章节测验", aiActive: false) == .answering, "quiz stage")
+    expect(LiveStage.running(kind: "课程", step: "第 2 个 · 视频", aiActive: true) == .answering, "AI → 作答")
+    expect(LiveStage.running(kind: "作业", step: nil, aiActive: false) == .answering && LiveStage.running(kind: "考试", step: "填写第 3/20 题", aiActive: false) == .answering, "作业 / 考试 → 作答")
+    expect(LiveStage.running(kind: "课程", step: nil, aiActive: false) == .loading, "no step → 加载")
+    // Heartbeat line → video.
+    let at = Date(timeIntervalSince1970: 1_900_000_000)
+    let beat = LiveVideo.parseBeat("[账号 1] 心跳 #12 · 间隔 10s · 保活音频 运行(running) · 网页 可见 · 应用 前台 · 原生保活 开 · 视频 播放 192/940s ×1.5 静音（共 2 个）", at: at)
+    expect(beat?.account == "账号 1" && beat?.video == LiveVideo(position: 192, duration: 940, rate: 1.5, paused: false, at: at), "parse playing video")
+    expect(beat?.video?.clockLine == "03:12 / 15:40" && beat?.video?.rateText == "1.5×", "clock line + rate")
+    expect(beat?.video?.remainingText == "约 9 分钟看完", "remaining at 1.5×: \(beat?.video?.remainingText ?? "")")
+    let paused = LiveVideo.parseBeat("[我的号] 心跳 #3 · 视频 暂停 10/100s", at: at)?.video
+    expect(paused?.paused == true && paused?.rate == 1 && paused?.rateText == nil && abs((paused?.fraction ?? 0) - 0.1) < 1e-9, "paused 1×")
+    expect(LiveVideo.parseBeat("[账号 2] 心跳 #4 · 无视频", at: at)?.video == nil, "no video")
+    expect(LiveVideo.parseBeat("[账号 2] 心跳 #4 · 视频 播放 5/0s", at: at)?.video == nil, "unknown duration → nothing")
+    expect(LiveVideo.parseBeat("[账号 2] 页面可见性 → visible", at: at) == nil, "other keep-alive lines ignored")
+    if let video = beat?.video {
+        let range = video.playRange
+        expect(abs(range.lowerBound.timeIntervalSince(at) + 128) < 1e-6 && abs(range.upperBound.timeIntervalSince(at) - 498.666666) < 0.01, "bar runs at 1.5×")
+        expect(video.isFresh(now: at.addingTimeInterval(20)) && !video.isFresh(now: at.addingTimeInterval(60)), "stale after 45 s")
+    }
+    expect(LiveVideo.clock(3725) == "1:02:05" && LiveVideo.clock(59) == "00:59", "clock")
+    expect(LiveEnding.quickEndDelay == 3 && LiveEnding.quickEnds(succeeded: true, enabled: true)
+           && !LiveEnding.quickEnds(succeeded: false, enabled: true) && !LiveEnding.quickEnds(succeeded: true, enabled: false), "quick end only on completion")
+
+    // Cover never stays on a cancelled run.
+    expect(!CoverRunRules.effectiveRunning(running: true, navigationStopped: true, freshStart: false), "nav stop: leftovers are not 运行中")
+    expect(CoverRunRules.effectiveRunning(running: true, navigationStopped: true, freshStart: true), "nav stop then a fresh start")
+    expect(CoverRunRules.effectiveRunning(running: true, navigationStopped: false, freshStart: false), "normal run")
+    expect(!CoverRunRules.effectiveRunning(running: false, navigationStopped: false, freshStart: true), "not running")
+    let ended = Date(timeIntervalSince1970: 1_900_000_000)
+    var record = CoverRunRecord(startedAt: ended.addingTimeInterval(-60))
+    record.endedAt = ended
+    record.outcome = .interrupted("已离开任务页面")
+    let wait = CoverRunRules.nextRefresh(record: record, now: ended.addingTimeInterval(1))
+    expect(wait != nil && abs(wait! - 2.1) < 1e-6, "refresh when the banner expires")
+    expect(CoverRunRules.nextRefresh(record: record, now: ended.addingTimeInterval(5)) == nil, "nothing pending later")
+    record.outcome = .failed("x")
+    expect(CoverRunRules.nextRefresh(record: record, now: ended) == nil, "failures keep their window")
+    let board = CoverRunBoard()
+    let id = UUID()
+    board.began(id, at: ended)
+    board.ended(id, outcome: .interrupted("任务页面已结束"), at: ended)
+    board.navigationStopped(id, at: ended)
+    expect(board.records[id] == nil && board.navigationStops[id] != nil, "navigation clears an ended run's banner")
+    board.began(id, at: ended)
+    expect(board.navigationStops[id] == nil, "a new run clears the stop")
+    board.navigationStopped(id, at: ended)
+    expect(board.records[id] != nil, "a live run's record stays (it ends by itself)")
+    board.ended(id, outcome: .stopped, at: ended)
+    expect(board.navigationStops[id] == nil, "the end clears the stop")
+
+    // 学习总览 parsing (read-only, no personal fields).
+    let json = #"{"result":1,"channelList":[{"cpi":111,"content":{"id":222,"cpi":111,"isretire":0,"course":{"data":[{"id":333,"name":" 机械制图 ","teacherfactor":"老师"}]}}},{"content":{"id":444,"isretire":1,"course":{"data":[{"id":555,"name":"旧课"}]}}},{"content":{"id":"x","course":{"data":[{"id":666,"name":"坏数据"}]}}}]}"#
+    let courses = StudyOverviewParse.courses(json: json)
+    expect(courses == [StudyOverviewCourseRef(courseId: "333", classId: "222", cpi: "111", name: "机械制图")], "courses: retired / bad ids dropped")
+    expect(StudyOverviewParse.courses(json: "<html>请登录</html>").isEmpty, "login page → nothing")
+    expect(StudyOverviewParse.progress("已完成任务点: 12/40 ") == 0.3 && StudyOverviewParse.progress("已完成任务点：40/40") == 1 && StudyOverviewParse.progress("无") == nil, "progress")
+    let work = #"{"ok":true,"rows":[{"title":"作业一","status":"未交","time":" 剩余 2 天 "},{"title":"作业二","status":"已完成","time":""},{"title":"","status":"未交"}]}"#
+    let homework = StudyOverviewParse.rows(json: work, kind: .homework, course: "机械制图")
+    expect(homework?.count == 1 && homework?.first?.name == "作业一" && homework?.first?.deadline == "剩余 2 天" && homework?.first?.course == "机械制图", "open homework only")
+    let exams = StudyOverviewParse.rows(json: #"{"ok":true,"rows":[{"title":"期中","status":"未开始","time":"2026-12-30"},{"title":"小测","status":"已完成"},{"title":"旧考","status":"已结束"}]}"#, kind: .exam, course: "c")
+    expect(exams?.map(\.name) == ["期中"], "open exams only")
+    expect(StudyOverviewParse.rows(json: #"{"ok":false}"#, kind: .exam, course: "c") == nil, "failed script → nil (give up)")
+    expect(StudyOverviewText.updated(ended, now: ended.addingTimeInterval(30)) == "刚刚更新" && StudyOverviewText.updated(ended, now: ended.addingTimeInterval(7200)) == "2 小时前更新", "updated text")
+    let snapshot = StudyOverviewSnapshot(items: (homework ?? []) + (exams ?? []), updatedAt: ended)
+    expect(snapshot.items(.homework).count == 1 && snapshot.items(.exam).count == 1 && snapshot.items(.course).isEmpty, "segments")
+    for text in [StudyOverviewText.footer, StudyOverviewText.empty, StudyOverviewText.failed, StudyOverviewText.nothingOpen] {
+        expect(!text.contains("你"), "学习总览 wording")
+    }
+
+    // Footers of this build are short; the guide covers the new rules.
+    for footer in [SettingsFooters.motion, SettingsFooters.liveActivity, SettingsFooters.answerCache, StudyOverviewText.footer] {
+        expect(footer.count <= 50, "b30 footer short: \(footer)")
+    }
+    let guide = UsageGuide.allText
+    for phrase in ["回到前台时显示欢迎", "默认 3 分钟", "最多提示 3 秒", "不会一直停在已取消", "课程网页永远不加动画", "减弱动态效果", "不发送任何通知"] {
+        expect(guide.contains(phrase), "guide explains \(phrase)")
+    }
 }
 
 if failures == 0 {

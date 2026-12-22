@@ -118,6 +118,8 @@ struct AISettingsView: View {
             modelSection
             connectionSection
             globalSection
+            // 1.2 Beta (30): 本地答案缓存 (default on; clear asks first).
+            AnswerCacheSection(order: 5)
         }
         .workspacePage(.ai)
         .navigationTitle("AI 设置")

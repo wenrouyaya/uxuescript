@@ -105,8 +105,13 @@ final class RunActivityController {
     private var lastEnded: UUID?
 
     private var runID = 0
-    /// Build 25: the activity whose end notification was posted (one per run).
-    private var notifiedRun = -1
+    /// 1.2 Beta (30): the video each account's page plays (keep-alive heartbeat, 视频进度).
+    private var videos: [UUID: LiveVideo] = [:]
+    /// 1.2 Beta (30): when a toolbar / cover navigation (主页 / 刷新 / ‹ ›) last stopped an account's run.
+    /// The page still reports 运行中 for a moment after the navigation (until the new document
+    /// loads), which used to clear the 已停止 reason and end the run as 已中断 instead.
+    private var stopMarkedAt: [UUID: Date] = [:]
+    private static let stopMarkHold: TimeInterval = 8
     private var runStarted = Date()
     private var runActive = false
     /// Whether the current run already has (or had) an activity; a user-dismissed one is not recreated.
@@ -136,6 +141,13 @@ final class RunActivityController {
     /// earlier launch (crash, force quit, update).
     func attach(_ app: AppModel) {
         self.app = app
+        // 1.2 Beta (30): the keep-alive heartbeat line (PageKeepAlive.receiveBeat, unchanged) carries the
+        // page's video position; read it from the log instead of changing the web layer.
+        AppLog.keepaliveTap = { line, date in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { RunActivityController.shared.noteBeat(line, at: date) }
+            }
+        }
         enqueue {
             let stale = TaskActivity.activities
             guard !stale.isEmpty else { return }
@@ -203,7 +215,14 @@ final class RunActivityController {
                         logDebug("[灵动岛] \(account.name) 的任务继续运行")
                     }
                     run.name = account.name
-                    run.stopReason = nil
+                    // A navigation just stopped this run: the old document still reports 运行中 until
+                    // the new one loads — keep the 已停止 reason (1.2 Beta (30) fix).
+                    if let marked = stopMarkedAt[id], Date().timeIntervalSince(marked) < Self.stopMarkHold {
+                        // keep run.stopReason
+                    } else {
+                        stopMarkedAt[id] = nil
+                        run.stopReason = nil
+                    }
                     run.snapshot = Self.merge(run.snapshot, snapshot)
                     if run.startCompleted == nil && run.snapshot.chapter.total > 0 {
                         run.startCompleted = run.snapshot.chapter.completed
@@ -231,9 +250,27 @@ final class RunActivityController {
     /// A toolbar navigation (主页 / 刷新 / 后退 / 前进) of this account: if its run does not come
     /// back within the grace period, it ends as 已停止 rather than 已中断.
     func markStopped(_ id: UUID) {
+        // 1.2 Beta (30): the 课程 cover goes back to idle at once (never stays on a stopped run).
+        CoverRunBoard.shared.navigationStopped(id, at: Date())
         guard var run = runs[id], run.isLive else { return }
         run.stopReason = .stopped("已离开任务页面")
+        stopMarkedAt[id] = Date()
         runs[id] = run
+    }
+
+    /// 1.2 Beta (30): one keep-alive heartbeat line (any account). Updates that account's video; a
+    /// running activity shows it when 「视频进度」 is on.
+    func noteBeat(_ line: String, at date: Date) {
+        guard let parsed = LiveVideo.parseBeat(line, at: date), let app else { return }
+        guard let id = app.accounts.first(where: { $0.name == parsed.account })?.id else { return }
+        let old = videos[id]
+        if let video = parsed.video {
+            videos[id] = video
+        } else {
+            videos[id] = nil
+        }
+        guard old != videos[id], runs[id]?.isLive == true, app.config.features.liveVideo else { return }
+        pushUpdate(immediately: false)
     }
 
     /// An explicit result reported by the account's page.
@@ -300,7 +337,8 @@ final class RunActivityController {
             run.snapshot.chapter = ChapterTracker.finalChapter(run.snapshot.chapter)
         }
         run.outcome = outcome
-        // Build 25: the run's summary (notification + 课程 cover + 日志), from state already here.
+        // Build 25: the run's summary (课程 cover + 日志), from state already here. 1.2 Beta (30): no
+        // notification any more (the app sends none).
         let summary = Self.summaryInput(run, outcome: outcome)
         run.summaryTitle = RunSummary.title(summary)
         run.summaryLine = RunSummary.line(summary)
@@ -343,21 +381,6 @@ final class RunActivityController {
         return RunSummary.Input(kind: run.snapshot.kind.rawValue, ending: ending, chaptersDone: max(0, done),
                                 answered: run.solved + live, failedBatches: run.failedBatches + liveFailed,
                                 tally: RunTallyCounter.shared.current - run.tallyAtStart)
-    }
-
-    /// Build 25: one notification per run end, for every account that ended with a summary title
-    /// (not the ones the user stopped). Posted once per activity (`notifiedRun`).
-    private func notifyRunEnd() {
-        guard notifiedRun != runID else { return }
-        notifiedRun = runID
-        let order = app?.accounts.map { $0.id } ?? []
-        let ended = runs.values
-            .filter { $0.summaryTitle != nil && $0.summaryLine != nil }
-            .sorted { (order.firstIndex(of: $0.accountID) ?? Int.max) < (order.firstIndex(of: $1.accountID) ?? Int.max) }
-        guard !ended.isEmpty else { return }
-        let title = RunSummary.combinedTitle(ended.compactMap { $0.summaryTitle })
-        let body = RunSummary.body(ended.map { (label: app?.displayLabel(for: $0.accountID) ?? "账号", line: $0.summaryLine ?? "") })
-        RunNotifier.shared.post(title: title, body: body)
     }
 
     private static func merge(_ old: LiveRunSnapshot, _ new: LiveRunSnapshot) -> LiveRunSnapshot {
@@ -488,6 +511,26 @@ final class RunActivityController {
         let counted = isLive ? [primary] : all
         let jobs = isLive ? Array(primary.jobs.values) : []
         let snapshot = primary.snapshot
+        // 1.2 Beta (30): 分阶段图标 / 视频进度 / 任务点 / 今日 (only what is recorded).
+        let features = app?.config.features ?? FeaturesConfig()
+        let aiActive = !jobs.isEmpty
+        var stage: LiveStage?
+        if features.livePhaseIcons {
+            switch phase {
+            case .running: stage = LiveStage.running(kind: snapshot.kind.rawValue, step: snapshot.step, aiActive: aiActive)
+            case .succeeded, .partial: stage = .done
+            case .failed, .interrupted: stage = .error
+            case .waiting, .stopped: stage = nil
+            }
+        }
+        var video: LiveVideo?
+        if features.liveVideo, phase == .running, snapshot.kind == .course, !aiActive,
+           let candidate = videos[primary.accountID], candidate.isFresh(now: Date()) {
+            video = candidate
+        }
+        let taskPoint = phase == .running ? Self.taskPoint(snapshot.step) : nil
+        let today = DailyStatsStore.shared.today(primary.accountID)
+        let hasToday = today.chapters > 0 || today.questions > 0
         return State(
             phase: phase,
             title: primary.name,
@@ -508,7 +551,16 @@ final class RunActivityController {
             failedSolves: counted.reduce(0) { $0 + $1.failedSolves },
             startedAt: runStarted,
             endedAt: phase == .running || phase == .waiting ? nil : Date(),
-            detail: phase == .running || phase == .waiting ? nil : Self.short(detail, 60))
+            detail: phase == .running || phase == .waiting ? nil : Self.short(detail, 60),
+            stage: stage, video: video, taskPoint: taskPoint,
+            todayChapters: hasToday ? today.chapters : nil,
+            todayQuestions: hasToday ? today.questions : nil)
+    }
+
+    /// 「第 2 个 · 视频」 → 2.
+    private static func taskPoint(_ step: String?) -> Int? {
+        guard let step, step.hasPrefix("第 "), let end = step.range(of: " 个") else { return nil }
+        return Int(step[step.index(step.startIndex, offsetBy: 2)..<end.lowerBound])
     }
 
     // MARK: ActivityKit (serialized)
@@ -639,7 +691,6 @@ final class RunActivityController {
         let state = makeState()
         let run = runID
         runActive = false
-        notifyRunEnd()
         guard let state else { return }
         logInfo("[灵动岛] 任务结束：\(state.phaseTitle)，\(state.summary)")
         enqueue { [weak self] in
@@ -650,6 +701,16 @@ final class RunActivityController {
     }
 
     private func end(_ activity: TaskActivity, state: State) async {
+        // 1.2 Beta (30) 「完成后自动收起」: a completed run updates SILENTLY to 已完成 (no
+        // AlertConfiguration, no sound — the app sends no alerts or notifications) and ends 3 s later
+        // with `.immediate`. Failed / stopped / interrupted endings keep the rule below.
+        let completed = state.phase == .succeeded || state.phase == .partial
+        if LiveEnding.quickEnds(succeeded: completed, enabled: app?.config.features.liveQuickEnd ?? true) {
+            await activity.update(ActivityContent(state: state, staleDate: nil))
+            try? await Task.sleep(nanoseconds: UInt64(LiveEnding.quickEndDelay * 1_000_000_000))
+            await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .immediate)
+            return
+        }
         let visible: TimeInterval
         switch state.phase {
         case .succeeded, .partial, .failed: visible = Self.finishedVisibleFor

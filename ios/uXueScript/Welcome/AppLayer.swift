@@ -52,10 +52,11 @@ struct LayerState: Equatable {
     }
 
     /// Back in the foreground: never forces the welcome area while any account is 运行中.
-    mutating func didBecomeActive(at date: Date, running: Bool) {
+    /// 1.2 Beta (30): `threshold` = 「回到前台时显示欢迎」 (nil = 不显示; default 3 分钟 as before).
+    mutating func didBecomeActive(at date: Date, running: Bool, threshold: TimeInterval? = LayerState.welcomeAfterBackground) {
         defer { backgroundedAt = nil }
-        guard let since = backgroundedAt, !running, layer == .workspace,
-              date.timeIntervalSince(since) >= Self.welcomeAfterBackground else { return }
+        guard let threshold, let since = backgroundedAt, !running, layer == .workspace,
+              date.timeIntervalSince(since) >= threshold else { return }
         showWelcome()
         introEntries += 1
     }

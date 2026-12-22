@@ -155,12 +155,22 @@ final class CoverRunBoard: ObservableObject {
     static let shared = CoverRunBoard()
 
     @Published private(set) var records: [UUID: CoverRunRecord] = [:]
+    /// 1.2 Beta (30): when 主页 / 刷新 / ‹ › last stopped this account's run (see `CoverRunRules`).
+    @Published private(set) var navigationStops: [UUID: Date] = [:]
 
     init() {}
 
     func began(_ id: UUID, at date: Date) {
         let record = CoverRunRecord(startedAt: date)
         if records[id] != record { records[id] = record }
+        if navigationStops[id] != nil { navigationStops[id] = nil }
+    }
+
+    /// 1.2 Beta (30): a toolbar / cover navigation stopped the run — the cover returns to idle at
+    /// once: an ended run's banner is cleared and the old page's leftovers no longer count as 运行中.
+    func navigationStopped(_ id: UUID, at date: Date) {
+        navigationStops[id] = date
+        if let record = records[id], record.outcome != nil { records[id] = nil }
     }
 
     func ended(_ id: UUID, outcome: CoverRunOutcome, at date: Date, summary: String? = nil) {
@@ -170,11 +180,14 @@ final class CoverRunBoard: ObservableObject {
         record.outcome = outcome
         record.summary = summary
         records[id] = record
+        if navigationStops[id] != nil { navigationStops[id] = nil }
     }
 
     func removeAll(except ids: Set<UUID>) {
         let kept = records.filter { ids.contains($0.key) }
         if kept.count != records.count { records = kept }
+        let stops = navigationStops.filter { ids.contains($0.key) }
+        if stops.count != navigationStops.count { navigationStops = stops }
     }
 }
 
@@ -192,6 +205,9 @@ enum CoverRunState: Equatable {
 
     /// A finished / failed run stays on the cover this long, then the cover goes back to idle.
     static let recentWindow: TimeInterval = 2 * 3600
+    /// 1.2 Beta (30, user 13:16): a cancelled / interrupted run is shown for a few seconds at most,
+    /// then the cover is back to its normal idle look (a user-stopped run shows nothing at all).
+    static let cancelledWindow: TimeInterval = 3
 
     static func of(running: Bool, waitingConfirm: Bool, courseFinished: Bool, record: CoverRunRecord?,
                    now: Date) -> CoverRunState {
@@ -201,7 +217,10 @@ enum CoverRunState: Equatable {
             switch outcome {
             case .completed: return .finished
             case .failed(let message): return .error(message.isEmpty ? "任务失败" : message)
-            case .interrupted(let reason): return .error(reason.map { "任务已中断：\($0)" } ?? "任务已中断")
+            case .interrupted(let reason):
+                if now.timeIntervalSince(ended) < cancelledWindow {
+                    return .error(reason.map { "任务已中断：\($0)" } ?? "任务已中断")
+                }
             case .stopped: break
             }
         }
@@ -232,6 +251,23 @@ enum CoverRunState: Equatable {
         case .finished: return "这次的任务都完成了"
         case .error(let message): return message
         }
+    }
+}
+
+/// 1.2 Beta (30): after 主页 / 刷新 / ‹ › stopped a run, only a fresh start counts as running on the
+/// cover again (the course run reports 执行中 again, a task return trip, an exam). The old page's
+/// leftovers — an answer request still in flight, the moment before the new document loads — do not
+/// keep the cover on 运行中 / 「如需停止…」.
+enum CoverRunRules {
+    static func effectiveRunning(running: Bool, navigationStopped: Bool, freshStart: Bool) -> Bool {
+        running && (!navigationStopped || freshStart)
+    }
+
+    /// When the cover must look again (a cancelled / interrupted banner expires), nil = nothing pending.
+    static func nextRefresh(record: CoverRunRecord?, now: Date) -> TimeInterval? {
+        guard let record, let ended = record.endedAt, case .interrupted? = record.outcome else { return nil }
+        let left = CoverRunState.cancelledWindow - now.timeIntervalSince(ended)
+        return left > 0 ? left + 0.1 : nil
     }
 }
 

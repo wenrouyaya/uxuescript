@@ -299,6 +299,8 @@ struct WelcomeView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 14)
                 .accessibilityElement(children: .combine)
+                // 1.2 Beta (30): 「灵动文字动画」 — the greeting's glyphs rise and sharpen one by one.
+                .livelyText(delay: 0.3)
                 .modifier(float(2))
             }
             .frame(maxWidth: .infinity, alignment: .center)

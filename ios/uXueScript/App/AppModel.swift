@@ -33,7 +33,8 @@ final class AppModel: ObservableObject {
         self.config = config
         self.loadWarning = warning
         AppLog.shared.setMinimumLevel(config.logLevel)
-        RunNotifier.shared.enabled = config.device.runNotification
+        // 1.2 Beta (30): a flag only (the cache file is read on first use, off the main thread).
+        AnswerCache.shared.enabled = config.features.answerCache
         if let warning { logWarn(warning) }
         logInfo("uXueScript iOS \(AppInfo.displayVersion)（脚本 \(AppInfo.coreVersion)）启动，恢复 \(config.tabs.items.count) 个账号")
         // Build 13 (课程 tap crash): the web views below must be created after UIApplicationMain
@@ -222,6 +223,13 @@ final class AppModel: ObservableObject {
         mutate { $0.welcome = welcome }
     }
 
+    /// 1.2 Beta (30): the switches of this build (Welcome/Features.swift).
+    func setFeatures(_ features: FeaturesConfig) {
+        guard features != config.features else { return }
+        mutate { $0.features = features }
+        AnswerCache.shared.enabled = features.answerCache
+    }
+
     var keepAliveEnabled: Bool { config.device.pageKeepAlive || config.device.backgroundAudio }
 
     // MARK: 课程 page: 回主页 + one automatic 回主页 on first show (build 12)
@@ -379,7 +387,6 @@ final class AppModel: ObservableObject {
             config = fresh
             KeyStore.removeAll()
             AppLog.shared.setMinimumLevel(fresh.logLevel)
-            RunNotifier.shared.enabled = fresh.device.runNotification
             // Build 25: 恢复出厂设置 also resets disclaimerSeen → the forced read comes up again.
             DisclaimerGate.shared.resetForFactory()
         } else {
@@ -407,6 +414,12 @@ final class AppModel: ObservableObject {
         await WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: Date(timeIntervalSince1970: 0))
         // 1.2 Beta (27): 恢复出厂设置 also goes back to API and clears the DeepSeek 网页版 login.
         if factory { await DeepSeekWeb.shared.resetForFactory() }
+        // 1.2 Beta (30): 恢复出厂设置 also empties the local answer cache and the 学习总览 list.
+        if factory {
+            AnswerCache.shared.clear()
+            AnswerCache.shared.enabled = config.features.answerCache
+            StudyOverviewStore.shared.clear()
+        }
         refreshRunningState()
         logInfo(factory ? "已恢复出厂设置" : "已清除网页数据")
     }
@@ -424,10 +437,7 @@ final class AppModel: ObservableObject {
     }
 
     func setDevice(_ device: DeviceConfig) {
-        let notifyTurnedOn = device.runNotification && !config.device.runNotification
         mutate { $0.device = device }
-        RunNotifier.shared.enabled = device.runNotification
-        if notifyTurnedOn { RunNotifier.shared.requestAuthorizationIfNeeded() }
         applyRunningStateNow()
     }
 

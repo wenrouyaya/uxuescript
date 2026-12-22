@@ -137,9 +137,9 @@ final class LayerModel: ObservableObject {
         state.didEnterBackground(at: Date())
     }
 
-    func didBecomeActive(running: Bool) {
+    func didBecomeActive(running: Bool, threshold: TimeInterval? = LayerState.welcomeAfterBackground) {
         let before = state.introEntries
-        state.didBecomeActive(at: Date(), running: running)
+        state.didBecomeActive(at: Date(), running: running, threshold: threshold)
         if state.introEntries > before { introBegan() }
         refreshGreeting()
     }
@@ -301,7 +301,6 @@ final class DisclaimerGate: ObservableObject {
         pending = false
         if showing { withAnimation(.smooth(duration: 0.3)) { showing = false } }
         logInfo("用户已阅读并同意《免责声明与隐私政策》")
-        RunNotifier.shared.requestAuthorizationIfNeeded()
     }
 
     /// 恢复出厂设置: back to 0, and the gate comes up again (as after a fresh install).

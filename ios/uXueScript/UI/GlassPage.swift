@@ -41,9 +41,12 @@ struct RevealItem: ViewModifier {
     var delay: TimeInterval
 
     @Environment(\.pageReveal) private var reveal
+    /// 1.2 Beta (30): 「列表瀑布入场」 — rows also sharpen from a blur and fade in, one after another.
+    @Environment(\.features) private var features
 
     func body(content: Content) -> some View {
         let hidden = reveal.enabled && !reveal.shown
+        let cascade = features.listCascade
         let animation: Animation? = reveal.enabled && reveal.shown
             ? .smooth(duration: PageRevealTiming.duration * reveal.speed)
                 .delay(reveal.baseDelay + delay * reveal.speed)
@@ -58,6 +61,8 @@ struct RevealItem: ViewModifier {
         case .row:
             content
                 .offset(y: hidden ? PageRevealTiming.rowOffset : 0)
+                .blur(radius: hidden && cascade ? 4 : 0)
+                .opacity(hidden && cascade ? 0 : 1)
                 .animation(animation, value: reveal.shown)
         case .text:
             content
@@ -105,6 +110,8 @@ private struct WorkspacePage: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // 1.2 Beta (30): 「标签页模糊过渡」 (native tabs only; the 课程 web tab never has this modifier).
+            .modifier(TabBlurIn(front: front))
             .scrollDismissesKeyboard(.interactively)
             .scrollEdgeEffectStyle(.soft, for: .top)
             // Build 21: the background flows while this page is in front (`FlowGate`). Build 22:
@@ -298,6 +305,7 @@ struct GlassSection<Header: View, Content: View, Footer: View>: View {
     var footer: Footer
 
     @StateObject private var swipe = SwipeCoordinator()
+    @Environment(\.pageReveal) private var reveal
 
     init(order: Int, @ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header,
          @ViewBuilder footer: () -> Footer) {
@@ -315,6 +323,8 @@ struct GlassSection<Header: View, Content: View, Footer: View>: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, RowMetrics.horizontalPadding)
                 .padding(.bottom, 8)
+                // 1.2 Beta (30): 「灵动文字动画」 on section headers (plays with the page entrance).
+                .livelyText(shown: !reveal.enabled || reveal.shown, delay: reveal.baseDelay + cardDelay * reveal.speed)
                 .revealItem(.text, delay: cardDelay)
 
             Group(subviews: content) { rows in
@@ -342,6 +352,8 @@ struct GlassSection<Header: View, Content: View, Footer: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, RowMetrics.sideMargin)
+        // 1.2 Beta (30): 「弹性滚动」 — this card's share of the scroll lag (0 when off).
+        .modifier(ElasticCard(order: order))
         .onDisappear { swipe.open = nil }
     }
 }
@@ -681,6 +693,8 @@ struct GlassPageStack<Content: View>: View {
             .padding(.top, 8)
             .padding(.bottom, 32)
         }
+        // 1.2 Beta (30): 「弹性滚动」 (Messages-style card lag; native pages only).
+        .modifier(ElasticScroll())
         .labeledContentStyle(RowLabeledContentStyle())
         .toggleStyle(RowToggleStyle())
     }

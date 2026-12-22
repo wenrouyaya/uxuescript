@@ -55,7 +55,9 @@ struct UXSApp: App {
                 // A run that became 运行中 while backgrounded gets its Live Activity now.
                 RunActivityController.shared.applicationDidBecomeActive()
                 // Idle and away for a while → welcome area; never while an account is 运行中.
-                LayerModel.shared.didBecomeActive(running: app.anyRunning)
+                // 1.2 Beta (30): 「回到前台时显示欢迎」 (设置 › 欢迎区与外观, default 3 分钟).
+                LayerModel.shared.didBecomeActive(running: app.anyRunning,
+                                                  threshold: app.config.welcome.welcomeReturn.seconds)
                 // Back on a visible 课程 page (its web content may have been dropped meanwhile).
                 app.webTabMaybeShown(layer: LayerModel.shared.layer)
             default:
@@ -124,6 +126,8 @@ struct RootView: View {
             }
         }
         .environment(\.systemDark, scheme == .dark)
+        // 1.2 Beta (30): the build's switches for every native view (Motion.swift).
+        .environment(\.features, app.config.features)
         .onAppear {
             // Build 20: the theme is resolved here, once per change, from the SYSTEM scheme (this
             // view is above every themed subtree and nothing sets a colour scheme anywhere).
@@ -222,8 +226,9 @@ struct WorkspaceView: View {
             }
         }
         // 1.2 Beta (27): the DeepSeek 网页版 hint (「切回 API」), inline, mounted only while shown.
+        // 1.2 Beta (30): hosted so 「提示模糊弹入」 can transition it (the banner view itself is unchanged).
         .overlay(alignment: .top) {
-            DeepSeekFallbackBanner()
+            TopHintHost()
         }
     }
 }

@@ -27,6 +27,8 @@ enum UsageGuide {
                        body: "在「课程」页点「进入课程」，在网页里登录学习通账号。登录状态只保存在本机。"),
             GuideTopic(title: "多个账号",
                        body: "「设置 › 账号」可以新建账号，最多 10 个，每个账号的网页数据各自独立、互不影响。左滑（或长按）账号可以重命名、写备注或删除；备注显示在欢迎页和课程封面上，删除前会先确认。"),
+            GuideTopic(title: "回到前台时显示欢迎",
+                       body: "「设置 › 欢迎区与外观 › 回到前台时显示欢迎」决定本软件在后台待多久后，回来时重新显示「欢迎回来」页：不显示、立即、1 分钟、3 分钟、5 分钟或 10 分钟，默认 3 分钟（和以前一样）。有任务在运行时永远不会切到欢迎页，课程网页也不会因此刷新。"),
         ]),
         GuideSection(title: "课程页操作", symbol: "book.pages", topics: [
             GuideTopic(title: "课程封面",
@@ -45,7 +47,9 @@ enum UsageGuide {
                        body: "「使用旧版主页」默认关闭，在下次点主页或重启后生效。「网页可滚动修复」默认开启，让内容被裁掉、无法滑动的课程网页可以上下滚动；网页排版异常时可以关掉，重启本软件后生效。"),
             GuideTopic(title: "什么时候生效",
                        body: "课程设置改完自动保存，下次打开课程页面时生效，正在播放的视频不受影响。"),
-        ]),
+            GuideTopic(title: "停止或刷新之后的封面",
+                       body: "运行中点「刷新网页」「学习通首页」或工具栏的主页、刷新、前进、后退停止任务后，课程封面立即回到平常的样子；任务意外中断时，封面最多提示 3 秒就恢复，不会一直停在已取消或已中断。"),
+        ] + FeatureCatalog.guideTopics(.course)),
         GuideSection(title: "任务点与提交", symbol: "checklist", topics: [
             GuideTopic(title: "共同说明",
                        body: "这一组的五个开关默认都关闭，改完后在下次打开课程或作业页面时生效。章节测验本身填写完成后总会自动提交（与原项目一致），作业和考试默认需要用户手动提交。"),
@@ -81,6 +85,7 @@ enum UsageGuide {
                        body: "只发纯文字题，带图片或公式图片的题改用 API（已配好服务商和 API Key 时），否则跳过并写进日志；比 API 慢，每批题最多等 90 秒；同一时间只开一个对话；DeepSeek 改版后可能失效，也可能遇到验证码或风控。考试始终使用 API，不使用网页版。"),
             GuideTopic(title: "网页版出错时",
                        body: "没登录、超时或页面变化时，这批题会跳过并提示，可以一键切回 API；本软件不会自动反复重试。超时等情况会暂停网页版，在「AI 设置」点「重新载入 DeepSeek 页面（解除暂停）」后恢复。"),
+            GuideTopic(title: FeatureCatalog.entry(\.answerCache)!.title, body: FeatureCatalog.entry(\.answerCache)!.guideBody),
             GuideTopic(title: "网页版登录",
                        body: "建议用手机号验证码或密码登录（微信扫码需要另一台设备）。对话太长时，可以在页面里新开一个对话再发一句话。「退出登录」会清除本机保存的 DeepSeek 登录状态，并切回 API。"),
         ]),
@@ -94,7 +99,15 @@ enum UsageGuide {
             GuideTopic(title: "风险",
                        body: "回帖会以用户的账号公开显示；复制的内容可能与别人重复，AI 写的内容可能不准确，请用户自行判断是否合适。"),
         ]),
-        GuideSection(title: "运行、通知与日志", symbol: "bell.badge", topics: [
+        GuideSection(title: "动效与触感", symbol: "sparkles.rectangle.stack", topics: [
+            GuideTopic(title: "共同说明",
+                       body: "这一组每项都有自己的开关，除「封面视差」外默认开启。所有效果只用于本软件自己的页面，课程网页永远不加动画或模糊；开启系统「减弱动态效果」时，这些动画自动关闭（触感反馈除外）。"),
+        ] + FeatureCatalog.guideTopics(.motion)),
+        GuideSection(title: "实时活动", symbol: "platter.filled.top.iphone", topics: [
+            GuideTopic(title: "共同说明",
+                       body: "运行中灵动岛和锁屏会显示实时进度：课程名、账号、第几章、任务点、视频进度、课程进度和今日统计（只显示本软件实际记录到的数字）。可以在系统「设置 › uXueScript › 实时活动」中整体关闭。"),
+        ] + FeatureCatalog.guideTopics(.liveActivity)),
+        GuideSection(title: "运行与日志", symbol: "waveform.path.ecg", topics: [
             GuideTopic(title: "保持屏幕常亮",
                        body: "「运行时保持屏幕常亮」默认开启，运行期间屏幕不会自动锁定。建议运行时让本软件留在前台。"),
             GuideTopic(title: "后台保活",
@@ -102,9 +115,9 @@ enum UsageGuide {
             GuideTopic(title: "保活心跳",
                        body: "运行时每 10 秒在「日志 › 保活」记一次心跳，可以用来检查后台有没有被暂停。"),
             GuideTopic(title: "灵动岛与锁屏",
-                       body: "运行中灵动岛和锁屏会显示实时进度，可以在系统「设置 › uXueScript › 实时活动」中关闭。"),
-            GuideTopic(title: "运行完成通知",
-                       body: "默认开启。一次运行结束时发一条通知，写明完成了几节、几处出错或卡住被跳过；运行中途不打扰，用户自己停止的运行不提醒，点通知只会打开本软件。第一次开启时系统会询问是否允许通知。"),
+                       body: "运行中灵动岛和锁屏会显示实时进度，详见「实时活动」一组。"),
+            GuideTopic(title: "不发任何通知",
+                       body: "本软件不发送任何通知，也不会请求通知权限。运行结束时的小结显示在课程封面和日志里；任务完成时灵动岛和锁屏只是静默变为「已完成」，不弹出、不响铃。"),
             GuideTopic(title: "日志",
                        body: "「日志」页可以按全部、网页、保活筛选，右上角可以分享导出或清空（清空前会确认）。「设置 › 日志级别」决定记录得多详细（INFO / DEBUG / ERROR）。日志文件也保存在「文件」App 的本软件目录 logs 文件夹里。"),
         ]),
@@ -144,6 +157,10 @@ enum SettingsFooters {
     static let device = "后台保活为实验性功能，不保证有效；听到课程声音时请关闭。"
     static let general = "「跳过读秒」默认关闭；恢复出厂设置要确认两次，无法撤销。"
     static let guideRow = "各项功能的详细说明见「使用说明」。"
+    /// 1.2 Beta (30).
+    static let motion = "只用于本软件自己的页面，课程网页不加动画；减弱动态效果时自动关闭。"
+    static let liveActivity = "完成时静默变为已完成、不响铃；视频进度需要开启后台保活。"
+    static let answerCache = "只存通过自查的答案，日志不记答案；清空前会先确认。"
 
     static let provider = "带图片的题需要模型支持识图；章节测验填完会自动提交。"
     static let customModels = "左滑（或长按）模型可以重命名或删除。"
@@ -158,6 +175,7 @@ enum SettingsFooters {
     /// Every footer (tests), with the account limit filled in.
     static var all: [String] {
         [course, automation, accounts(limit: 10), welcome, device, general, guideRow, provider, customModels,
-         builtinModels, connection, global, solverMode, deepseekLogin, progressHint, speedSheet]
+         builtinModels, connection, global, solverMode, deepseekLogin, progressHint, speedSheet,
+         motion, liveActivity, answerCache, StudyOverviewText.footer]
     }
 }

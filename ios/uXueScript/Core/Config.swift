@@ -155,6 +155,9 @@ struct WelcomeConfig: Codable, Equatable {
     /// 1.2 Beta (29): 「滑动收纳底栏」 — the workspace tab bar minimises on scroll down (iOS 26
     /// `tabBarMinimizeBehavior(.onScrollDown)` on the outer TabView only; default on).
     var tabBarMinimize: Bool = true
+    /// 1.2 Beta (30): 「回到前台时显示欢迎」 — how long in the background before the 欢迎回来 page shows
+    /// again (default 3 分钟 = the earlier fixed rule; 不显示 = never).
+    var welcomeReturn: WelcomeReturn = .standard
 
     init() {}
 
@@ -167,6 +170,7 @@ struct WelcomeConfig: Codable, Equatable {
         customTheme = (try? c.decodeIfPresent(CustomTheme.self, forKey: .customTheme)) ?? CustomTheme()
         backgroundFlow = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundFlow)) ?? true
         tabBarMinimize = (try? c.decodeIfPresent(Bool.self, forKey: .tabBarMinimize)) ?? true
+        welcomeReturn = (try? c.decodeIfPresent(WelcomeReturn.self, forKey: .welcomeReturn)) ?? .standard
     }
 }
 
@@ -186,9 +190,8 @@ struct DeviceConfig: Codable, Equatable {
     var backgroundAudio: Bool = true
     /// 后台保活（实验）: inaudible AudioContext in the course page + course media unmuted at 1%.
     var pageKeepAlive: Bool = true
-    /// Build 25: 「运行完成通知」 — one local notification with a summary when a run ends (default on;
-    /// needs the system permission).
-    var runNotification: Bool = true
+    // 1.2 Beta (30) HARD RULE: the app sends no notifications at all — build 25's 「运行完成通知」
+    // (`runNotification`) is gone; an old config's key is simply ignored.
     /// Build 25: 「网页可滚动修复」 — a small separate user script that lets locked-height course page
     /// containers / iframes scroll (default on; applies to course pages created after the change).
     var pageScrollFix: Bool = true
@@ -200,7 +203,6 @@ struct DeviceConfig: Codable, Equatable {
         keepScreenOn = (try? c.decodeIfPresent(Bool.self, forKey: .keepScreenOn)) ?? true
         backgroundAudio = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundAudio)) ?? true
         pageKeepAlive = (try? c.decodeIfPresent(Bool.self, forKey: .pageKeepAlive)) ?? true
-        runNotification = (try? c.decodeIfPresent(Bool.self, forKey: .runNotification)) ?? true
         pageScrollFix = (try? c.decodeIfPresent(Bool.self, forKey: .pageScrollFix)) ?? true
     }
 }
@@ -237,11 +239,13 @@ struct AppConfigData: Codable {
     var general: GeneralConfig
     var device: DeviceConfig
     var welcome: WelcomeConfig = WelcomeConfig()
+    /// 1.2 Beta (30): the switches of this build (Welcome/Features.swift).
+    var features: FeaturesConfig = FeaturesConfig()
     var activeProvider: String
     var providers: [String: LLMProvider]
 
     enum CodingKeys: String, CodingKey {
-        case version, tabs, logLevel, options, general, device, welcome, activeProvider, providers
+        case version, tabs, logLevel, options, general, device, welcome, features, activeProvider, providers
     }
 
     init(version: String, tabs: TabsConfig, logLevel: String, options: OptionsConfig, general: GeneralConfig,
@@ -280,6 +284,7 @@ struct AppConfigData: Codable {
         general = field(GeneralConfig.self, .general, defaults.general)
         device = field(DeviceConfig.self, .device, defaults.device)
         welcome = field(WelcomeConfig.self, .welcome, defaults.welcome)
+        features = field(FeaturesConfig.self, .features, defaults.features)
         activeProvider = field(String.self, .activeProvider, defaults.activeProvider)
         if c.contains(.providers) {
             if let lossy = try? c.decode(LossyProviders.self, forKey: .providers) {

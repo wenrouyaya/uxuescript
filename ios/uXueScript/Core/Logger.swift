@@ -30,6 +30,10 @@ struct LogEntry: Identifiable {
 final class AppLog: ObservableObject {
     static let shared = AppLog()
 
+    /// 1.2 Beta (30): receives every `keepalive` line (the heartbeat carries the page's video position
+    /// for the Live Activity's 视频进度). Set once by RunActivityController.
+    static var keepaliveTap: ((String, Date) -> Void)?
+
     @Published private(set) var entries: [LogEntry] = []
 
     private let queue = DispatchQueue(label: "top.wenrouyaya.uxs.log")
@@ -89,6 +93,7 @@ final class AppLog: ObservableObject {
         // Build 25: the course script's 「…自动跳过…」 errors count toward the end-of-run summary.
         if target == "webview" && level == .error { RunTallyCounter.shared.note(message) }
         let date = Date()
+        if target == "keepalive", let tap = AppLog.keepaliveTap { tap(message, date) }
         let line = "[\(AppLog.lineFormatter.string(from: date)) \(level.name) \(target)] \(message)\n"
         queue.async { [weak self] in
             self?.handle?.write(Data(line.utf8))

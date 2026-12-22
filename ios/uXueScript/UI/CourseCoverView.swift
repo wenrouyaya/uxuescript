@@ -11,20 +11,38 @@ import SwiftUI
 struct CourseCoverView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var layer = LayerModel.shared
+    @ObservedObject private var parallax = ParallaxMotion.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var front: Bool { layer.layer == .workspace && app.selectedTab == .course }
 
     var body: some View {
+        let features = app.config.features
+        let flow = features.motion(\.coverFlow, reduceMotion: reduceMotion)
+        let tilt = features.motion(\.coverParallax, reduceMotion: reduceMotion)
         ZStack {
             // Opaque, hit-testable base (the ambient background is not hit-tested): touches on the
             // cover never reach the web page below it.
             Color(.systemGroupedBackground)
                 .ignoresSafeArea()
-            AmbientBackground(animated: false)
+            // 1.2 Beta (30): 「封面流动背景」 (flows while the cover is in front) and 「封面视差」 (default
+            // off: the background shifts a little with the phone's tilt). The cover only — the web page
+            // below never gets either.
+            AmbientBackground(animated: flow && front, flows: flow)
+                .scaleEffect(tilt ? 1.08 : 1)
+                .offset(tilt ? parallax.offset : .zero)
+                .animation(tilt ? .interactiveSpring(response: 0.4, dampingFraction: 0.8) : nil, value: parallax.offset)
             if let session = app.activeSession {
                 CourseCoverContent(session: session)
             }
         }
         .contentShape(Rectangle())
         .paletteTint()
+        .onAppear { if tilt && front { parallax.start() } }
+        .onDisappear { if tilt { parallax.stop() } }
+        .onChange(of: tilt && front) { _, on in
+            if on { parallax.start() } else { parallax.stop() }
+        }
         // Build 21: the cover's own items float in like every native page, each time the cover is in
         // front (课程 selected in the workspace). Only the cover — the web page below is untouched.
         .pageEntrance(active: layer.layer == .workspace && app.selectedTab == .course)
@@ -41,16 +59,38 @@ private struct CourseCoverContent: View {
     @State private var pending: CourseWebAction?
     @State private var choosingSpeed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 1.2 Beta (30): re-reads the run state when a cancelled / interrupted banner expires (3 s).
+    @State private var tick = 0
+    /// 1.2 Beta (30): 「完成庆祝」 burst and 「数字递增」 progress.
+    @State private var showBurst = false
+    @State private var completions = 0
+    @State private var countFraction: Double = 1
+    @Namespace private var glass
+
+    private var features: FeaturesConfig { app.config.features }
+
+    private func motion(_ key: WritableKeyPath<FeaturesConfig, Bool>) -> Bool {
+        features.motion(key, reduceMotion: reduceMotion)
+    }
+
+    /// 1.2 Beta (30): 运行中 as the cover shows it — after 主页 / 刷新 / ‹ › stopped the run, only a fresh
+    /// start counts (the old page's leftovers never keep the cover on 运行中 / 「如需停止…」).
+    private var running: Bool {
+        let stopped = board.navigationStops[session.id] != nil
+        let fresh = session.progress.state == .executing || session.task.returnTrip != nil || session.task.exam != nil
+        return CoverRunRules.effectiveRunning(running: session.liveSnapshot.running, navigationStopped: stopped, freshStart: fresh)
+    }
 
     var body: some View {
         TimelineView(.everyMinute) { context in
+            let now = tick >= 0 ? max(context.date, Date()) : context.date
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 16) {
                     header
                         .revealItem(.text, delay: 0)
-                    hero(now: context.date)
+                    hero(now: now)
                         .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 1))
-                    today(now: context.date)
+                    today(now: now)
                         .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 2))
                     tiles
                         .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 3))
@@ -71,6 +111,21 @@ private struct CourseCoverContent: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
         }
+        .task(id: board.records[session.id]?.endedAt) {
+            // A cancelled / interrupted run shows ≤ 3 s, then the cover looks again (idle).
+            guard let wait = CoverRunRules.nextRefresh(record: board.records[session.id], now: Date()) else { return }
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            tick += 1
+        }
+        .onChange(of: board.records[session.id]?.outcome) { _, outcome in
+            guard outcome == .completed else { return }
+            completions += 1
+            if motion(\.celebration) {
+                showBurst = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { showBurst = false }
+            }
+        }
+        .uxsHaptic(.success, trigger: completions)
         .alert(CourseCoverRules.confirmTitle,
                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
                presenting: pending) { action in
@@ -134,6 +189,7 @@ private struct CourseCoverContent: View {
         HStack(alignment: .center) {
             Text("课程")
                 .font(.largeTitle.weight(.bold))
+                .livelyText()
             Spacer(minLength: 12)
             if app.accounts.count > 1 {
                 Menu {
@@ -186,7 +242,7 @@ private struct CourseCoverContent: View {
     private var position: CoverPosition {
         let stats = store.today(session.id)
         let chapter = session.chapterTracker.chapter
-        return CoverPosition.resolve(running: session.liveSnapshot.running,
+        return CoverPosition.resolve(running: running,
                                      liveCourse: session.progress.metadata?.title,
                                      liveChapter: chapter.title, liveCompleted: chapter.completed,
                                      liveTotal: chapter.total, last: stats.last)
@@ -194,7 +250,7 @@ private struct CourseCoverContent: View {
 
     private func runState(now: Date) -> CoverRunState {
         let snapshot = session.liveSnapshot
-        return CoverRunState.of(running: snapshot.running, waitingConfirm: snapshot.waitingConfirm,
+        return CoverRunState.of(running: running, waitingConfirm: snapshot.waitingConfirm,
                                 courseFinished: session.progress.state == .finished,
                                 record: board.records[session.id], now: now)
     }
@@ -224,7 +280,7 @@ private struct CourseCoverContent: View {
             HStack(spacing: 10) {
                 RunPill(state: state)
                 Spacer(minLength: 8)
-                if state.isLive, let started = record?.startedAt, record?.outcome == nil {
+                if state.isLive, !motion(\.glassMorph), let started = record?.startedAt, record?.outcome == nil {
                     Label {
                         Text(started, style: .timer)
                             .monospacedDigit()
@@ -271,6 +327,7 @@ private struct CourseCoverContent: View {
             if state.isLive {
                 HStack(spacing: 8) {
                     Label(line.taskType ?? line.kind, systemImage: Self.taskSymbol(line.taskType, kind: snapshot.kind))
+                        .contentTransition(motion(\.symbolMotion) ? .symbolEffect(.replace) : .identity)
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
@@ -293,29 +350,23 @@ private struct CourseCoverContent: View {
                         Text("\(Int((fraction * 100).rounded(.down)))%")
                             .fontWeight(.semibold)
                             .foregroundStyle(.tint)
-                            .contentTransition(.numericText())
+                            .rollingNumber(fraction)
                     }
                     .font(.subheadline)
                     .monospacedDigit()
-                    ProgressView(value: fraction)
-                        .progressViewStyle(.linear)
-                        .animation(.snappy, value: fraction)
+                    HStack(spacing: 12) {
+                        ProgressView(value: fraction)
+                            .progressViewStyle(.linear)
+                            .animation(.snappy, value: fraction)
+                        // 1.2 Beta (30): 「进度环动画」.
+                        if motion(\.progressRing) {
+                            ProgressRing(value: fraction, lineWidth: 4)
+                                .frame(width: 26, height: 26)
+                        }
+                    }
                 }
             }
-            Button {
-                tap(.enter)
-            } label: {
-                HStack(spacing: 8) {
-                    Text("进入课程")
-                    Image(systemName: "arrow.right")
-                }
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-            }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
+            runButtons(state: state, started: record?.outcome == nil ? record?.startedAt : nil)
             // Build 25: how to stop a running task (both actions ask 「AI 正在运行」 first).
             if state.isLive {
                 Text(RunNotices.cancelHint)
@@ -328,6 +379,56 @@ private struct CourseCoverContent: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 28)
+        // 1.2 Beta (30): 「运行中光晕」 and the silent 「完成庆祝」 (cover only).
+        .overlay {
+            RunningShimmer(cornerRadius: 28, active: state == .running && motion(\.shimmer))
+        }
+        .overlay(alignment: .top) {
+            if showBurst && state == .finished {
+                CompletionBurst()
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    /// 「进入课程」 and, while running, the elapsed-time capsule. 1.2 Beta (30) 「液态玻璃运行按钮」: both in
+    /// one GlassEffectContainer, so the capsule buds out of / melts into the glass when the run
+    /// starts / ends (otherwise the time stays in the card's header).
+    @ViewBuilder
+    private func runButtons(state: CoverRunState, started: Date?) -> some View {
+        let morph = motion(\.glassMorph)
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 10) {
+                Button {
+                    tap(.enter)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("进入课程")
+                        Image(systemName: "arrow.right")
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                if morph, state.isLive, let started {
+                    Label {
+                        Text(started, style: .timer)
+                            .monospacedDigit()
+                    } icon: {
+                        Image(systemName: "clock")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .glassEffect(.regular.tint(.green.opacity(0.18)).interactive(), in: .capsule)
+                    .glassEffectID("run-timer", in: glass)
+                    .accessibilityLabel(Text("已运行 \(started, style: .relative)"))
+                }
+            }
+        }
     }
 
     private static func taskSymbol(_ type: String?, kind: LiveRunKind) -> String {
@@ -347,7 +448,7 @@ private struct CourseCoverContent: View {
     }
 
     private var idleHero: some View {
-        let running = session.liveSnapshot.running
+        let running = self.running
         let place = position
         let status = CourseCoverStatus.of(running: running, loading: session.isLoading, hasRecord: place.hasRecord)
         return VStack(alignment: .leading, spacing: 14) {
@@ -378,7 +479,7 @@ private struct CourseCoverContent: View {
                             Text("\(place.percent)%")
                                 .fontWeight(.semibold)
                                 .foregroundStyle(.tint)
-                                .contentTransition(.numericText())
+                                .rollingNumber(Double(place.percent))
                         }
                         .font(.subheadline)
                         .monospacedDigit()
@@ -422,11 +523,15 @@ private struct CourseCoverContent: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("今天")
                 .font(.headline)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                StatTile(value: durationValue(minutes), caption: "学习时长")
-                StatTile(value: value(stats.chapters, unit: "节"), caption: "完成章节")
-                StatTile(value: value(stats.questions, unit: "道"), caption: "自动答题")
+            // 1.2 Beta (30): 「数字递增」 — the three numbers count up from 0 when the cover appears.
+            CountUp(fraction: countFraction) { f in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    StatTile(value: durationValue(Self.scaled(minutes, f)), caption: "学习时长")
+                    StatTile(value: value(Self.scaled(stats.chapters, f), unit: "节"), caption: "完成章节")
+                    StatTile(value: value(Self.scaled(stats.questions, f), unit: "道"), caption: "自动答题")
+                }
             }
+            .modifier(CountUpDriver(fraction: $countFraction))
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -452,6 +557,10 @@ private struct CourseCoverContent: View {
                     .minimumScaleFactor(0.7)
             } action: { tap(.speed) }
         }
+    }
+
+    private static func scaled(_ value: Int, _ fraction: Double) -> Int {
+        fraction >= 1 ? value : Int((Double(value) * fraction).rounded(.down))
     }
 
     /// 「不调整」 is longer than 「1.5×」: one size smaller.
@@ -564,11 +673,20 @@ private struct QuickTile<Icon: View>: View {
     @ViewBuilder var icon: Icon
     let action: () -> Void
 
+    @Environment(\.features) private var features
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var taps = 0
+
     var body: some View {
-        Button(action: action) {
+        Button {
+            taps += 1
+            action()
+        } label: {
             VStack(spacing: 8) {
                 icon
                     .foregroundStyle(.tint)
+                    // 1.2 Beta (30): 「图标动效」.
+                    .symbolEffect(.bounce, value: features.motion(\.symbolMotion, reduceMotion: reduceMotion) ? taps : 0)
                     .frame(height: 28)
                 Text(title)
                     .font(.subheadline.weight(.semibold))
@@ -579,8 +697,10 @@ private struct QuickTile<Icon: View>: View {
             .frame(maxWidth: .infinity, minHeight: 92)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
-        .buttonStyle(.plain)
+        // 1.2 Beta (30): 「按压回弹」 + 「触感反馈」.
+        .buttonStyle(BounceButtonStyle())
         .glassCard(cornerRadius: 22)
+        .uxsHaptic(.impact(weight: .light), trigger: taps)
         .accessibilityLabel(accessibility)
     }
 }

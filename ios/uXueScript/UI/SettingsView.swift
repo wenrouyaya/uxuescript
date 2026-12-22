@@ -22,6 +22,8 @@ struct SettingsView: View {
     @State private var noteDraft = ""
     @State private var nicknameDraft = ""
     @FocusState private var focus: Field?
+    /// 1.2 Beta (30): 「卡片放大进入」 sources for 使用说明 / 关于.
+    @Namespace private var zoom
 
     enum Field: Hashable { case nickname }
 
@@ -49,6 +51,9 @@ struct SettingsView: View {
                 automationSection
                 accountsSection
                 welcomeSection
+                // 1.2 Beta (30): one switch per new look / behaviour (user rule).
+                FeatureGroupSection(group: .motion, footer: SettingsFooters.motion, order: 4)
+                FeatureGroupSection(group: .liveActivity, footer: SettingsFooters.liveActivity, order: 5)
                 deviceSection
                 generalSection
                 aboutSection
@@ -203,6 +208,10 @@ struct SettingsView: View {
                 SettingsIcon("网页可滚动修复", symbol: "arrow.up.and.down.text.horizontal", color: .teal)
             }
             .iconRow()
+            // 1.2 Beta (30): 「学习总览」 (default off) — the 课程 toolbar button.
+            ForEach(FeatureCatalog.entries(in: .course), id: \.id) { entry in
+                FeatureToggleRow(entry: entry)
+            }
         }
         .onChange(of: speedIndex) { _, _ in scheduleSave() }
         .onChange(of: waitIndex) { _, _ in scheduleSave() }
@@ -385,6 +394,20 @@ struct SettingsView: View {
                 SettingsIcon("滑动收纳底栏", symbol: "dock.arrow.down.rectangle", color: .blue)
             }
             .iconRow()
+            // 1.2 Beta (30): 「回到前台时显示欢迎」 (default 3 分钟 = the earlier rule).
+            MenuPickerRow("回到前台时显示欢迎", selection: Binding(get: { app.config.welcome.welcomeReturn }, set: { value in
+                var welcome = app.config.welcome
+                guard welcome.welcomeReturn != value else { return }
+                welcome.welcomeReturn = value
+                app.setWelcome(welcome)
+            })) {
+                ForEach(WelcomeReturn.allCases) { option in
+                    Text(option.title).tag(option)
+                }
+            } label: {
+                SettingsIcon("回到前台时显示欢迎", symbol: "hand.wave.fill", color: .orange)
+            }
+            .iconRow()
             // Build 19: one row (name + small swatch); tap → the grouped theme previews open inline
             // under it (推荐 / 渐变 / 纯色 / 自定义). A pick applies at once and the panel stays open
             // (like an inline picker) until the row is tapped again or another row opens.
@@ -401,7 +424,7 @@ struct SettingsView: View {
     }
 
     private var deviceSection: some View {
-        GlassSection("运行", footer: SettingsFooters.device, order: 4) {
+        GlassSection("运行", footer: SettingsFooters.device, order: 6) {
             Toggle(isOn: Binding(get: { app.config.device.keepScreenOn }, set: { value in
                 var device = app.config.device
                 device.keepScreenOn = value
@@ -426,20 +449,12 @@ struct SettingsView: View {
                 SettingsIcon("后台保活（实验性）", symbol: "bolt.fill", color: .green)
             }
             .iconRow()
-            // Build 25: one local notification with a summary when a run ends.
-            Toggle(isOn: Binding(get: { app.config.device.runNotification }, set: { value in
-                var device = app.config.device
-                device.runNotification = value
-                app.setDevice(device)
-            })) {
-                SettingsIcon("运行完成通知", symbol: "bell.badge.fill", color: .red)
-            }
-            .iconRow()
+            // 1.2 Beta (30) HARD RULE: no 「运行完成通知」 any more — the app sends no notifications.
         }
     }
 
     private var generalSection: some View {
-        GlassSection("通用", footer: SettingsFooters.general, order: 5) {
+        GlassSection("通用", footer: SettingsFooters.general, order: 7) {
             Toggle(isOn: Binding(get: { app.config.general.skipCountdown }, set: { value in
                 var general = app.config.general
                 general.skipCountdown = value
@@ -470,11 +485,13 @@ struct SettingsView: View {
     /// Build 18: the version and 「关于 uXueScript」. 1.2 Beta (28): 「使用说明」 first (the detail that
     /// used to fill the footers); every row has the same icon badge column as the rest of 设置.
     private var aboutSection: some View {
-        GlassSection("关于", footer: SettingsFooters.guideRow, order: 6) {
+        GlassSection("关于", footer: SettingsFooters.guideRow, order: 8) {
             NavigationLink {
                 UsageGuideView()
+                    .zoomTransition(zoomOn, id: "guide", in: zoom)
             } label: {
                 chevronRow { SettingsIcon("使用说明", symbol: "book.fill", color: .indigo) }
+                    .zoomSource(zoomOn, id: "guide", in: zoom)
             }
             .cellButton()
             .iconRow()
@@ -486,13 +503,19 @@ struct SettingsView: View {
             .iconRow()
             NavigationLink {
                 AboutView()
+                    .zoomTransition(zoomOn, id: "about", in: zoom)
             } label: {
                 chevronRow { SettingsIcon("关于 uXueScript", symbol: "info.circle.fill", color: .blue) }
+                    .zoomSource(zoomOn, id: "about", in: zoom)
             }
             .cellButton()
             .iconRow()
         }
     }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var zoomOn: Bool { app.config.features.motion(\.zoomTransition, reduceMotion: reduceMotion) }
 
     private func chevronRow<RowLabel: View>(@ViewBuilder _ label: () -> RowLabel) -> some View {
         HStack {

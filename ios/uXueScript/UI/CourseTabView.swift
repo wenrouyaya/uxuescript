@@ -35,6 +35,8 @@ private struct CourseToolbar: View {
             WelcomeButton()
             // Build 18: back to the 课程 cover (only the cover fades in; the page is not touched).
             CourseCoverButton()
+            // 1.2 Beta (30): 「学习总览」 (only when its switch is on; opens a native sheet).
+            StudyOverviewButton()
             Menu {
                 ForEach(app.accounts) { account in
                     Button {

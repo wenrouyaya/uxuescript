@@ -148,8 +148,11 @@ jobs:
           grep -q "var tabBarMinimize: Bool = true" ios/uXueScript/Core/Config.swift
           # Script version shown in 关于 / config / AI UA = the synced upstream version.
           grep -q "static let coreVersion = \"$(node -p "require('./config/build.json').version")\"" ios/uXueScript/Core/Config.swift
-          # Run-end notification: no payload, no category, no URL — a tap only opens the app.
-          if grep -nE "userInfo|categoryIdentifier|openURL|uxs://|UNUserNotificationCenterDelegate" ios/uXueScript/App/RunNotifier.swift; then exit 1; fi
+          # 1.2 Beta (30) HARD RULE: the app sends NO notifications at all (build 25's run-end notification,
+          # its permission request and its toggle are gone) and the Live Activity never alerts.
+          if grep -rnE "UserNotifications|UNUserNotificationCenter|UNMutableNotificationContent|requestAuthorization|RunNotifier|AlertConfiguration|runNotification" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "^[^:]+:[0-9]+: *//"; then
+            echo "no notifications / alerts allowed"; exit 1; fi
+          test ! -e ios/uXueScript/App/RunNotifier.swift
           if grep -rn "uxs://" ios/uXueScript ios/Shared ios/LiveActivity; then exit 1; fi
           # Forced disclaimer: no skip / dismiss path; the agree button waits for the countdown.
           if grep -nE "跳过|dismiss|interactiveDismiss|\.sheet\(|fullScreenCover" ios/uXueScript/UI/DisclaimerGateView.swift | grep -vE "^[0-9]+: *///?"; then exit 1; fi
@@ -176,6 +179,8 @@ jobs:
           if grep -nE "WebStage|AccountSession|attachWebStage" ios/uXueScript/DeepSeek/*.swift | grep -vE "^[^:]+:[0-9]+: *///?"; then
             echo "the DeepSeek web view must stay independent of the course stage"; exit 1; fi
           grep -q "\.pageEntrance()" ios/uXueScript/DeepSeek/DeepSeekViews.swift
+          # 1.2 Beta (30): the hint itself stays unanimated; only its host (UI/Motion.swift TopHintHost,
+          # 「提示模糊弹入」 switch) may transition it.
           if grep -nE "withAnimation|\.transition\(|\.animation\(|scaleEffect" ios/uXueScript/DeepSeek/*.swift | grep -vE "^[^:]+:[0-9]+: *///?"; then
             echo "no animation on the DeepSeek hint / page (only the shared entrance)"; exit 1; fi
           grep -q "case .course, .work: return true" ios/uXueScript/DeepSeek/DeepSeekLogic.swift
@@ -190,6 +195,25 @@ jobs:
           grep -q "UsageGuideView()" ios/uXueScript/UI/SettingsView.swift
           grep -q "\.pageEntrance()" ios/uXueScript/UI/UsageGuideView.swift
           grep -q "GreetingHistory.load()" ios/uXueScript/Welcome/WelcomeStores.swift
+          # 1.2 Beta (30): motion only on native views. The 课程 web tab (CourseTabView.swift) gains only the
+          # 「学习总览」 button call in its toolbar struct (not in CourseTabView's body); Web/ and WebStage
+          # get none of the new modifiers; the tab blur lives in the native WorkspacePage only; the
+          # 学习总览 reader has its own web view and never touches the course stage / sessions.
+          CTV="$(awk '/^struct CourseTabView: View/{f=1} f{print} f&&/^}/{exit}' ios/uXueScript/UI/CourseTabView.swift)"
+          if printf '%s\n' "$CTV" | grep -nE "StudyOverview|livelyText|TabBlurIn|ElasticScroll|blur|features"; then exit 1; fi
+          test "$(grep -c "StudyOverviewButton()" ios/uXueScript/UI/CourseTabView.swift)" = "1"
+          if grep -rnE "livelyText|TabBlurIn|ElasticScroll|ElasticCard|RunningShimmer|CompletionBurst|ParallaxMotion|rollingNumber|BounceButtonStyle|uxsHaptic|zoomTransition|zoomSource" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
+            echo "no 1.2 Beta (30) motion on the 课程 web page"; exit 1; fi
+          test "$(grep -rln "TabBlurIn(" ios/uXueScript | grep -v "UI/Motion.swift")" = "ios/uXueScript/UI/GlassPage.swift"
+          if grep -nE "WebStage|AccountSession|attachWebStage|sessions\[" ios/uXueScript/App/StudyOverviewReader.swift | grep -vE "^[0-9]+: *///?"; then
+            echo "学习总览 must use its own web view"; exit 1; fi
+          grep -q "WKWebsiteDataStore(forIdentifier: accountID)" ios/uXueScript/App/StudyOverviewReader.swift
+          grep -q "var studyOverview = false" ios/uXueScript/Welcome/Features.swift
+          grep -q "var coverParallax = false" ios/uXueScript/Welcome/Features.swift
+          grep -q "var welcomeReturn: WelcomeReturn = .standard" ios/uXueScript/Core/Config.swift
+          grep -q "static let standard: WelcomeReturn = .threeMinutes" ios/uXueScript/Welcome/Features.swift
+          # The completed Live Activity ends silently after 3 s (no alert), others keep their rule.
+          grep -q "dismissalPolicy: .immediate)" ios/uXueScript/App/RunActivityController.swift
           # The scroll-fix script parses.
           python3 -c "import sys;s=open('ios/uXueScript/Bridge/ScrollFix.swift').read();open(sys.argv[1],'w').write(s.split('#\"\"\"\n',1)[1].split('\n\"\"\"#',1)[0])" "$RUNNER_TEMP/scrollfix.js"
           node --check "$RUNNER_TEMP/scrollfix.js"
@@ -214,6 +238,8 @@ jobs:
             ios/uXueScript/Welcome/ReleaseHistory.swift ios/uXueScript/Welcome/Themes.swift \
             ios/uXueScript/Welcome/Disclaimer.swift ios/uXueScript/Welcome/DisclaimerConsent.swift \
             ios/uXueScript/Welcome/RunSummary.swift ios/uXueScript/Welcome/UsageGuide.swift \
+            ios/uXueScript/Welcome/Features.swift ios/uXueScript/Welcome/StudyOverview.swift \
+            ios/Shared/LiveStage.swift \
             ios/Tests/WelcomeLogicTests/main.swift \
             -o "$RUNNER_TEMP/welcome-logic-tests"
           "$RUNNER_TEMP/welcome-logic-tests"
@@ -250,6 +276,16 @@ jobs:
             ios/Tests/ImageMediaTests/main.swift \
             -o "$RUNNER_TEMP/image-media-tests"
           "$RUNNER_TEMP/image-media-tests"
+
+      - name: Unit tests (1.2 Beta (30) 本地答案缓存 key / split / store)
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          xcrun --sdk macosx swiftc -swift-version 5 \
+            ios/uXueScript/Quiz/Folio.swift ios/uXueScript/Core/JSON.swift \
+            ios/uXueScript/Quiz/AnswerCache.swift ios/Tests/AnswerCacheTests/main.swift \
+            -o "$RUNNER_TEMP/answer-cache-tests"
+          "$RUNNER_TEMP/answer-cache-tests"
 
       - name: Install XcodeGen
         run: brew install xcodegen

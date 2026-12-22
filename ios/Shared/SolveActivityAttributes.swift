@@ -60,18 +60,31 @@ struct SolveActivityAttributes: ActivityAttributes {
         var endedAt: Date?
         /// Short reason for a final state.
         var detail: String?
+        /// 1.2 Beta (30): what the run is doing (分阶段图标); nil = the earlier icons.
+        var stage: LiveStage?
+        /// 1.2 Beta (30): the playing video from the keep-alive heartbeat (视频进度); nil = not shown.
+        var video: LiveVideo?
+        /// 1.2 Beta (30): 「任务点 N」 — 1-based index of the task point on the chapter page (no total
+        /// is known, so none is shown).
+        var taskPoint: Int?
+        /// 1.2 Beta (30): today's recorded numbers of the shown account (DailyStatsStore); nil = omitted.
+        var todayChapters: Int?
+        var todayQuestions: Int?
 
         enum CodingKeys: String, CodingKey {
             case phase, title, otherAccounts, kind, course, chapterDone, chapterTotal, chapterTitle, step
             case aiActive, solvedQuestions, totalQuestions, doneBatches, totalBatches, runSolved
             case failedBatches, failedSolves, startedAt, endedAt, detail
+            case stage, video, taskPoint, todayChapters, todayQuestions
         }
 
         init(phase: Phase, title: String, otherAccounts: Int, kind: String, course: String?,
              chapterDone: Int, chapterTotal: Int, chapterTitle: String?, step: String?,
              aiActive: Bool, solvedQuestions: Int, totalQuestions: Int, doneBatches: Int, totalBatches: Int,
              runSolved: Int, failedBatches: Int, failedSolves: Int,
-             startedAt: Date, endedAt: Date?, detail: String?) {
+             startedAt: Date, endedAt: Date?, detail: String?,
+             stage: LiveStage? = nil, video: LiveVideo? = nil, taskPoint: Int? = nil,
+             todayChapters: Int? = nil, todayQuestions: Int? = nil) {
             self.phase = phase
             self.title = title
             self.otherAccounts = otherAccounts
@@ -92,6 +105,11 @@ struct SolveActivityAttributes: ActivityAttributes {
             self.startedAt = startedAt
             self.endedAt = endedAt
             self.detail = detail
+            self.stage = stage
+            self.video = video
+            self.taskPoint = taskPoint
+            self.todayChapters = todayChapters
+            self.todayQuestions = todayQuestions
         }
 
         init(from decoder: Decoder) throws {
@@ -116,6 +134,11 @@ struct SolveActivityAttributes: ActivityAttributes {
             startedAt = (try? c.decodeIfPresent(Date.self, forKey: .startedAt)) ?? Date()
             endedAt = try? c.decodeIfPresent(Date.self, forKey: .endedAt)
             detail = try? c.decodeIfPresent(String.self, forKey: .detail)
+            stage = try? c.decodeIfPresent(LiveStage.self, forKey: .stage)
+            video = try? c.decodeIfPresent(LiveVideo.self, forKey: .video)
+            taskPoint = try? c.decodeIfPresent(Int.self, forKey: .taskPoint)
+            todayChapters = try? c.decodeIfPresent(Int.self, forKey: .todayChapters)
+            todayQuestions = try? c.decodeIfPresent(Int.self, forKey: .todayQuestions)
         }
 
         var isFinished: Bool { phase != .running && phase != .waiting }

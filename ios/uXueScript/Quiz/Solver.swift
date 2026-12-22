@@ -414,13 +414,36 @@ enum Solver {
     static func solve(_ snapshot: ProviderSnapshot?, activeID: String, folio: Folio, general: GeneralConfig, allowPartial: Bool, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         let decrypted = FontMapper.decrypt(folio)
         if decrypted.entries.isEmpty { throw QuizError("题目解析失败") }
+        // 1.2 Beta (30): 本地答案缓存 — identical questions answered before (answers that passed the
+        // self-check) are not sent again. Counts only in the log, never answers.
+        let cache = AnswerCache.shared
+        var work = decrypted
+        var cached: [AnswerItem] = []
+        var keys: [String: String] = [:]
+        if cache.enabled {
+            let split = cache.split(decrypted)
+            cached = split.hits
+            keys = split.keys
+            if !cached.isEmpty {
+                logInfo("[答案缓存] 本机缓存命中 \(cached.count) 题，这些题不再询问模型")
+                if split.remainingQuestions == 0 { return cached }
+                work = split.remaining
+            }
+        }
+        let answers: [AnswerItem]
         // 1.2 Beta (27): 答题方式 = DeepSeek 网页版（实验）, on a 章节测验 / 作业 page only.
         if await DeepSeekSolver.usesWeb(accountID: observer?.accountID) {
-            return try await DeepSeekSolver.solveFolio(snapshot, folio: decrypted, general: general,
-                                                       allowPartial: allowPartial, observer: observer)
+            answers = try await DeepSeekSolver.solveFolio(snapshot, folio: work, general: general,
+                                                          allowPartial: allowPartial, observer: observer)
+        } else {
+            guard let snapshot else { throw QuizError("大模型提供商 [\(activeID)] 不存在") }
+            answers = try await solveFolio(snapshot, folio: work, general: general, allowPartial: allowPartial, observer: observer)
         }
-        guard let snapshot else { throw QuizError("大模型提供商 [\(activeID)] 不存在") }
-        return try await solveFolio(snapshot, folio: decrypted, general: general, allowPartial: allowPartial, observer: observer)
+        if cache.enabled {
+            let saved = cache.store(answers, keys: keys)
+            if saved > 0 { logDebug("[答案缓存] 已在本机保存 \(saved) 题的答案") }
+        }
+        return cached + answers
     }
 
     /// quiz.rs `check_model`: a fixed short-answer probe.
