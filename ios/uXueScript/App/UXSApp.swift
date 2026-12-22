@@ -134,6 +134,9 @@ struct RootView: View {
             ThemeStore.shared.update(welcome: app.config.welcome, systemDark: scheme == .dark)
             BackgroundFlow.shared.set(enabled: app.config.welcome.backgroundFlow)
             LayerModel.shared.launch(running: app.anyRunning)
+            #if DEBUG
+            SmokeHooks.start(app: app)
+            #endif
             // Build 25: the forced disclaimer comes up once the 「欢迎回来」 intro is over (one
             // run-loop turn later, outside this update).
             LayerModel.shared.whenIntroIdle {

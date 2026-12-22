@@ -1,0 +1,79 @@
+name: Smoke (simulator, b30)
+
+on:
+  push:
+    branches: [ios-smoke-b30]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sim:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare
+        run: |
+          brew install xcodegen
+          ios/tools/prepare.sh > /dev/null
+          cd ios && xcodegen generate
+      - name: Boot simulator
+        timeout-minutes: 10
+        run: |
+          set -x
+          RT=$(xcrun simctl list runtimes -j | python3 -c "
+          import json,sys
+          r=[x for x in json.load(sys.stdin)['runtimes'] if x['platform']=='iOS' and x['isAvailable']]
+          print(sorted(r,key=lambda x:x['version'])[-1]['identifier'])")
+          DT=$(xcrun simctl list devicetypes -j | python3 -c "
+          import json,sys
+          d=[x for x in json.load(sys.stdin)['devicetypes'] if x['name'].startswith('iPhone 17') or x['name'].startswith('iPhone 16')]
+          print(d[0]['identifier'])")
+          UDID=$(xcrun simctl create smoke "$DT" "$RT")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: Build for testing (Debug, simulator)
+        timeout-minutes: 25
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project uXueScript.xcodeproj -scheme uXueScript -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DD \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+            -quiet build-for-testing
+      - name: UI smoke (real taps)
+        timeout-minutes: 20
+        working-directory: ios
+        run: |
+          set -x
+          mkdir -p out
+          export TEST_RUNNER_SMOKE_OUT="$PWD/out"
+          xcodebuild -project uXueScript.xcodeproj -scheme uXueScript -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DD \
+            -resultBundlePath out/result.xcresult \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+            test-without-building 2>&1 | tail -80 | tee out/xcodebuild-test.txt || true
+          DATA=$(xcrun simctl get_app_container "$UDID" top.wenrouyaya.uxs data || true)
+          cp "$DATA/Documents/smoke.txt" out/ 2>/dev/null || true
+          cp "$DATA"/Documents/logs/*.log out/ 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/*uXueScript* out/ 2>/dev/null || true
+          xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'process == "uXueScript"' > out/oslog.txt 2>&1 || true
+          cat out/ui.txt out/smoke.txt || true
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-b30
+          path: |
+            ios/out/*.png
+            ios/out/*.txt
+            ios/out/*.log
+            ios/out/*.ips
