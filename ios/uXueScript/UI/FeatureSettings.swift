@@ -36,23 +36,11 @@ struct FeatureToggleRow: View {
             SettingsIcon(entry.title, symbol: entry.symbol, color: FeatureColors.color(entry.color))
         }
         .iconRow()
-    }
-}
-
-/// 设置 › 「动效与触感」 / 「实时活动」.
-struct FeatureGroupSection: View {
-    @EnvironmentObject private var app: AppModel
-    let group: FeatureGroup
-    let footer: String
-    let order: Int
-
-    var body: some View {
-        GlassSection(group.title, footer: footer, order: order) {
-            ForEach(FeatureCatalog.entries(in: group), id: \.id) { entry in
-                FeatureToggleRow(entry: entry)
-            }
-        }
-        .uxsHaptic(.selection, trigger: app.config.features)
+        // 1.2 (31): while 「全部动画」 is off its sub-switches are greyed out; their values are kept.
+        .disabled(!app.config.features.subSwitchEnabled(entry.key))
+        .opacity(app.config.features.subSwitchEnabled(entry.key) ? 1 : 0.5)
+        .uxsHaptic(.selection, trigger: app.config.features[keyPath: entry.key])
+        .accessibilityIdentifier("feature.\(entry.id)")
     }
 }
 

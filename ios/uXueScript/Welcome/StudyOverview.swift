@@ -134,6 +134,9 @@ enum StudyOverviewParse {
 /// Texts of the page (用户 / 本软件 wording).
 enum StudyOverviewText {
     static let title = "学习总览"
+    /// 1.2 (31): the 进度 card.
+    static let entryFooter = "实验性；轻点查看未完成的课程、作业和考试。"
+    static let entryValue = "未完成项目"
     static let unfinished = "未完成项目"
     static let footer = "实验性，默认关闭；只在点「刷新」时读取，数据只存在本机。"
     static let empty = "还没有读取过。点右上角「刷新」读取一次（会用一个单独的隐藏网页，不影响课程页）。"

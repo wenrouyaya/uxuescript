@@ -70,12 +70,14 @@ struct SolveActivityAttributes: ActivityAttributes {
         /// 1.2 Beta (30): today's recorded numbers of the shown account (DailyStatsStore); nil = omitted.
         var todayChapters: Int?
         var todayQuestions: Int?
+        /// 1.2 (31): 「实时题号」 while answering (nil = not shown).
+        var question: LiveQuestion?
 
         enum CodingKeys: String, CodingKey {
             case phase, title, otherAccounts, kind, course, chapterDone, chapterTotal, chapterTitle, step
             case aiActive, solvedQuestions, totalQuestions, doneBatches, totalBatches, runSolved
             case failedBatches, failedSolves, startedAt, endedAt, detail
-            case stage, video, taskPoint, todayChapters, todayQuestions
+            case stage, video, taskPoint, todayChapters, todayQuestions, question
         }
 
         init(phase: Phase, title: String, otherAccounts: Int, kind: String, course: String?,
@@ -84,7 +86,7 @@ struct SolveActivityAttributes: ActivityAttributes {
              runSolved: Int, failedBatches: Int, failedSolves: Int,
              startedAt: Date, endedAt: Date?, detail: String?,
              stage: LiveStage? = nil, video: LiveVideo? = nil, taskPoint: Int? = nil,
-             todayChapters: Int? = nil, todayQuestions: Int? = nil) {
+             todayChapters: Int? = nil, todayQuestions: Int? = nil, question: LiveQuestion? = nil) {
             self.phase = phase
             self.title = title
             self.otherAccounts = otherAccounts
@@ -110,6 +112,7 @@ struct SolveActivityAttributes: ActivityAttributes {
             self.taskPoint = taskPoint
             self.todayChapters = todayChapters
             self.todayQuestions = todayQuestions
+            self.question = question
         }
 
         init(from decoder: Decoder) throws {
@@ -139,6 +142,7 @@ struct SolveActivityAttributes: ActivityAttributes {
             taskPoint = try? c.decodeIfPresent(Int.self, forKey: .taskPoint)
             todayChapters = try? c.decodeIfPresent(Int.self, forKey: .todayChapters)
             todayQuestions = try? c.decodeIfPresent(Int.self, forKey: .todayQuestions)
+            question = try? c.decodeIfPresent(LiveQuestion.self, forKey: .question)
         }
 
         var isFinished: Bool { phase != .running && phase != .waiting }
@@ -161,7 +165,10 @@ struct SolveActivityAttributes: ActivityAttributes {
         }
 
         /// The progress the compact views show: answering while it runs, else chapters.
-        var fraction: Double { aiActive ? aiFraction : chapterFraction }
+        var fraction: Double {
+            if let question { return question.fraction }
+            return aiActive ? aiFraction : chapterFraction
+        }
 
         var phaseTitle: String {
             switch phase {

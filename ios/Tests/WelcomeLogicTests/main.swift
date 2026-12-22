@@ -667,18 +667,18 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...30).reversed()), "every build 30 → 1, newest first")
-    for build in 1...30 {
+    expect(all.map(\.build) == Array((1...31).reversed()), "every build 31 → 1, newest first")
+    for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 30 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 31 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 4, "build \(release.build) has 2–4 summary lines")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
-        // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta from build 27.
-        let expectedVersion = release.build >= 27 ? "1.2 Beta" : (release.build == 26 ? "1.1" : "1.0")
+        // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 from build 31.
+        let expectedVersion = release.build >= 31 ? "1.2" : (release.build >= 27 ? "1.2 Beta" : (release.build == 26 ? "1.1" : "1.0"))
         expect(release.version == expectedVersion && release.title == "\(expectedVersion) (\(release.build))", "title \(release.title)")
         expect(release.commit.range(of: "^[0-9a-f]{7}$", options: .regularExpression) != nil, "build \(release.build) commit \(release.commit)")
         expect(!release.sections.isEmpty && release.sections.allSatisfy { !$0.items.isEmpty }, "build \(release.build) has detailed items")
@@ -717,7 +717,19 @@ do {
     // 1.2 Beta (30): b29 records the commit it was built from (9cdac2c, CI run 50794210452).
     let b29Release = all.first { $0.build == 29 }!
     expect(b29Release.commit == "9cdac2c", "b29 commit is the built commit")
-    let b30Release = ReleaseHistory.current
+    let b30Release = all.first { $0.build == 30 }!
+    // 1.2 (31): b30 records the commit it was built from (144c359, CI run 50985000300).
+    expect(b30Release.commit == "144c359", "b30 commit is the built commit")
+    let b31Release = ReleaseHistory.current
+    expect(b31Release.build == 31 && b31Release.title == "1.2 (31)" && b31Release.version == "1.2", "b31 is 1.2 (31)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "31") == "1.2 (31)", "display 1.2 (31)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "32") == "1.2 (32)", "later builds stay 1.2")
+    let b31 = (b31Release.notes + b31Release.sections.flatMap(\.items)).joined()
+    for phrase in ["1.2 Beta (27)–(30)", "全部动画", "图标动效", "实时题号", "第 12 题 · 还差 28 题", "二级页", "掉帧", "进度」页",
+                   "实验", "学习总览", "DeepSeek 网页版", "1.2 (31)", "滚动到屏幕上"] {
+        expect(b31.contains(phrase), "b31 describes \(phrase)")
+    }
+    expect(!b31.contains("1.3") && !b31.contains("Beta (31)"), "b31 is 1.2, not Beta / 1.3")
     expect(b30Release.build == 30 && b30Release.title == "1.2 Beta (30)" && b30Release.version == "1.2 Beta", "b30 is 1.2 Beta (30)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "30") == "1.2 Beta (30)", "display 1.2 Beta (30)")
     let b30 = (b30Release.notes + b30Release.sections.flatMap(\.items)).joined()
@@ -748,7 +760,8 @@ do {
     expect(ReleaseHistory.shownCommit(for: b28Release, runningBuild: 28, runningCommit: "$(UXS_BUILD_COMMIT)") == b28Release.commit, "unexpanded stamp → stored")
     expect(ReleaseHistory.shownCommit(for: b25Release, runningBuild: 27, runningCommit: "abcdef1") == "6fb4a8e", "other builds → stored")
     expect(ReleaseHistory.version(ofBuild: 1) == "1.0" && ReleaseHistory.version(ofBuild: 25) == "1.0"
-           && ReleaseHistory.version(ofBuild: 26) == "1.1" && ReleaseHistory.version(ofBuild: 27) == "1.2 Beta", "version by build")
+           && ReleaseHistory.version(ofBuild: 26) == "1.1" && ReleaseHistory.version(ofBuild: 27) == "1.2 Beta"
+           && ReleaseHistory.version(ofBuild: 30) == "1.2 Beta" && ReleaseHistory.version(ofBuild: 31) == "1.2", "version by build")
     // The shown version: 「1.2 Beta (27)」 from the numeric Info.plist values; unknown pairs unchanged.
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "27") == "1.2 Beta (27)", "display 1.2 Beta (27)")
     expect(ReleaseHistory.displayVersion(marketing: "1.1", build: "26") == "1.1 (26)", "display 1.1 (26)")
@@ -1310,7 +1323,7 @@ do {
     let text = UsageGuide.allText
     expect(!text.contains("你") && !text.contains("正式版"), "guide wording (用户 / 本软件)")
     let titles = UsageGuide.sections.map(\.title)
-    expect(titles == ["开始使用", "课程页操作", "任务点与提交", "AI 设置与答题方式", "讨论自动回帖规则", "动效与触感", "实时活动", "运行与日志", "常见问题与恢复出厂"], "guide sections \(titles)")
+    expect(titles == ["开始使用", "课程页操作", "任务点与提交", "AI 设置与答题方式", "讨论自动回帖规则", "动画与触感", "实时活动", "运行与日志", "常见问题与恢复出厂"], "guide sections \(titles)")
     expect(Set(titles).count == titles.count, "unique section titles")
     for section in UsageGuide.sections {
         expect(!section.topics.isEmpty && Set(section.topics.map(\.title)).count == section.topics.count, "\(section.title): unique topics")
@@ -1376,11 +1389,11 @@ do {
     // Every switch: catalog entry, default, wording.
     let defaults = FeaturesConfig()
     let entries = FeatureCatalog.entries
-    expect(entries.count == 22, "22 switches (\(entries.count))")
+    expect(entries.count == 25, "25 switches (\(entries.count))")
     expect(Set(entries.map(\.id)).count == entries.count && Set(entries.map(\.title)).count == entries.count, "unique ids / titles")
     let offByDefault = entries.filter { !$0.defaultOn }.map(\.id).sorted()
     expect(offByDefault == ["coverParallax", "studyOverview"], "only 封面视差 and 学习总览 default off: \(offByDefault)")
-    expect(FeatureCatalog.entries(in: .motion).count == 17 && FeatureCatalog.entries(in: .liveActivity).count == 3
+    expect(FeatureCatalog.entries(in: .motion).count == 19 && FeatureCatalog.entries(in: .liveActivity).count == 4
            && FeatureCatalog.entries(in: .ai).count == 1 && FeatureCatalog.entries(in: .course).count == 1, "groups")
     for entry in entries {
         let body = entry.guideBody
@@ -1520,6 +1533,128 @@ do {
     for phrase in ["回到前台时显示欢迎", "默认 3 分钟", "最多提示 3 秒", "不会一直停在已取消", "课程网页永远不加动画", "减弱动态效果", "不发送任何通知"] {
         expect(guide.contains(phrase), "guide explains \(phrase)")
     }
+}
+
+
+// MARK: 1.2 (31) — 全部动画 master, settings sub-pages, icon choreography, 实时题号
+
+do {
+    // 「全部动画」: off → every motion switch effectively off, stored values untouched; on → restored.
+    var f = FeaturesConfig()
+    f.coverParallax = true
+    f.livelyText = false
+    let stored = f
+    let motionKeys = FeatureCatalog.entries.filter(\.isMotion).map(\.key)
+    let before = motionKeys.map { f.motion($0, reduceMotion: false) }
+    expect(f.allMotion && FeaturesConfig().allMotion && FeaturesConfig().settingsIconMotion && FeaturesConfig().liveQuestion, "new switches default on")
+    f.allMotion = false
+    for key in motionKeys {
+        expect(!f.motion(key, reduceMotion: false), "master off → \(FeatureCatalog.entry(key)!.title) off")
+    }
+    expect(f.motion(\.haptics, reduceMotion: false), "haptics are not an animation (master off keeps them)")
+    expect(f.motion(\.liveVideo, reduceMotion: false) && f.motion(\.answerCache, reduceMotion: false), "data switches unaffected")
+    expect(!f.animates(reduceMotion: false) && !f.animationSetting(true, reduceMotion: false), "页面入场动画 / 背景流动 off with the master")
+    var restoredCheck = f
+    restoredCheck.allMotion = true
+    expect(restoredCheck == stored, "sub-switch values kept while the master is off")
+    expect(motionKeys.map { restoredCheck.motion($0, reduceMotion: false) } == before, "master on → the stored choices apply again")
+    expect(!restoredCheck.motion(\.livelyText, reduceMotion: false) && restoredCheck.motion(\.coverParallax, reduceMotion: false), "restored values are the user's")
+    // Round trip through the stored JSON with the master off keeps every sub-value.
+    let encoded = try! JSONDecoder().decode(FeaturesConfig.self, from: try! JSONEncoder().encode(f))
+    expect(encoded == f && !encoded.allMotion && encoded.coverParallax && !encoded.livelyText, "master off persists with sub-values")
+    // Reduce Motion still overrides with the master on.
+    expect(!stored.motion(\.numberRoll, reduceMotion: true) && !stored.animates(reduceMotion: true), "Reduce Motion overrides")
+    // Greyed-out rows: motion sub-switches only; the master itself and non-motion switches stay editable.
+    expect(!f.subSwitchEnabled(\.livelyText) && f.subSwitchEnabled(\.allMotion) && f.subSwitchEnabled(\.haptics) && f.subSwitchEnabled(\.liveQuestion), "sub-switch enabled state")
+    expect(stored.subSwitchEnabled(\.livelyText), "enabled while master on")
+    // b30 configs (no new keys) decode with the new switches on.
+    let b30Config = try! JSONDecoder().decode(FeaturesConfig.self, from: Data(#"{"livelyText":false,"coverParallax":true}"#.utf8))
+    expect(b30Config.allMotion && b30Config.settingsIconMotion && b30Config.liveQuestion && !b30Config.livelyText && b30Config.coverParallax, "b30 config migrates")
+    expect(FeatureCatalog.motionSubEntries.count == 18 && !FeatureCatalog.motionSubEntries.contains { $0.id == "allMotion" }, "动画 sub-switches")
+    expect(FeatureCatalog.entry(\.symbolMotion)!.title == "封面图标动效" && FeatureCatalog.entry(\.settingsIconMotion)!.title == "图标动效", "two icon switches, distinct titles")
+
+    // Settings layout: every stored setting on exactly one page, ids / titles unique per page.
+    let items = SettingsLayout.items
+    expect(Set(items.map(\.id)).count == items.count, "each row once (\(items.count) rows)")
+    for key in SettingsLayout.storedSettings {
+        let count = items.filter { $0.id == key }.count
+        expect(count == 1, "\(key) reachable exactly once (\(count))")
+    }
+    for entry in FeatureCatalog.entries where entry.id != "answerCache" {
+        expect(items.filter { $0.id == entry.id && $0.isFeature }.count == 1, "switch \(entry.title) on one page")
+    }
+    expect(!items.contains { $0.id == "answerCache" }, "本地答案缓存 stays on the AI 设置 tab")
+    for page in SettingsPage.allCases {
+        expect(!SettingsLayout.items(on: page).isEmpty, "\(page.title) has rows")
+        let titles = SettingsLayout.items(on: page).map(\.title)
+        expect(Set(titles).count == titles.count, "\(page.title) unique titles")
+    }
+    expect(SettingsPage.rootGroups.flatMap { $0 } == SettingsPage.allCases && SettingsPage.rootTitles.count == SettingsPage.rootGroups.count, "root lists every page once")
+    expect(SettingsPage.allCases.map(\.title) == ["账号", "运行", "AI", "动画", "实时活动", "欢迎区与外观", "隐私与数据", "关于"], "page titles")
+    expect(SettingsLayout.sections(on: .motion).first == SettingsLayout.masterSection
+           && SettingsLayout.featureIDs(on: .motion, section: SettingsLayout.masterSection) == ["allMotion"], "全部动画 at the top of 动画")
+    expect(SettingsLayout.featureIDs(on: .motion, section: SettingsLayout.iconMotionSection).first == "settingsIconMotion", "图标动效 on 动画")
+    expect(SettingsLayout.featureIDs(on: .liveActivity, section: SettingsLayout.liveSection).contains("liveQuestion"), "实时题号 on 实时活动")
+    expect(SettingsLayout.featureIDs(on: .run, section: SettingsLayout.courseSection) == ["studyOverview"], "学习总览 switch on 运行")
+    for id in ["guide", "releaseHistory", "disclaimer", "version", "aboutApp"] {
+        expect(SettingsLayout.items(on: .about).contains { $0.id == id }, "关于 keeps \(id) reachable")
+    }
+    // Motion rows of the page cover exactly the motion switches + the three older animation settings.
+    let motionIDs = Set(SettingsLayout.items(on: .motion).map(\.id))
+    expect(motionIDs == Set(FeatureCatalog.entries(in: .motion).map(\.id)).union(["pageAnimations", "animationSpeed", "backgroundFlow"]), "动画 page rows")
+    for footer in [SettingsPageFooters.root, SettingsPageFooters.run, SettingsPageFooters.ai, SettingsPageFooters.master,
+                   SettingsPageFooters.privacy, SettingsPageFooters.readCountdown, SettingsPageFooters.iconMotion, SettingsFooters.welcome] {
+        expect(footer.count <= 50 && !footer.contains("你"), "short footer: \(footer)")
+    }
+
+    // Icon choreography: every animated icon has its own, multi-part, short, settling choreography.
+    let used = IconChoreography.usedSymbols
+    expect(used.count >= 60, "animated icons (\(used.count))")
+    for symbol in used {
+        guard let c = IconChoreography.choreo(symbol) else { expect(false, "\(symbol) has a choreography"); continue }
+        expect(c.parts >= 2, "\(symbol): more than one move (\(c.parts))")
+        expect(!(c.parts == 1 && c.steps.first?.fx == .bounceUp), "\(symbol): not a generic bounce")
+        expect(c.duration > 0.3 && c.duration <= 1.5, "\(symbol): \(c.duration) s")
+        for track in [c.rotation, c.x, c.y] where !track.isEmpty {
+            expect(track.last!.value == 0, "\(symbol): transform ends at rest")
+        }
+        if !c.scale.isEmpty { expect(c.scale.last!.value == 1, "\(symbol): scale ends at 100 %") }
+        if let swap = c.swap { expect(swap.back > swap.at && swap.symbol != symbol, "\(symbol): morph returns") }
+        expect(!c.summary.isEmpty && !c.summary.contains("你"), "\(symbol): described")
+    }
+    let summaries = used.compactMap { IconChoreography.choreo($0)?.summary }
+    expect(Set(summaries).count == summaries.count, "every icon's animation is its own")
+    for id in SettingsLayout.items.filter({ !$0.isFeature && $0.id != "accounts" && $0.id != "clearWebData" && $0.id != "factoryReset" }).map(\.id) {
+        expect(SettingsSymbols.fixedRows[id] != nil, "row \(id) has an icon")
+    }
+    expect(IconChoreography.choreo("info.circle.fill")!.steps.map(\.fx) == [.draw, .bounceDown], "关于: stem draws, dot drops and bounces")
+    expect(IconChoreography.choreo("gauge.with.dots.needle.67percent")!.rotation.contains { $0.value > 0 } && IconChoreography.choreo("gauge.with.dots.needle.67percent")!.rotation.contains { $0.value < 0 }, "needle overshoots")
+
+    // 实时题号.
+    let exam = LiveQuestion.make(step: "填写第 12/40 题", aiSolved: 0, aiTotal: 0)
+    expect(exam == LiveQuestion(current: 12, answered: 11, total: 40), "exam fill phase → current question")
+    expect(exam?.compact == "12/40" && exam?.line == "第 12 题 · 还差 28 题" && abs((exam?.fraction ?? 0) - 0.3) < 1e-9, "exam texts")
+    expect(LiveQuestion.make(step: "采集第 3/20 题", aiSolved: 0, aiTotal: 0) == nil, "collect phase is not answering")
+    let ai = LiveQuestion.make(step: "AI 答题", aiSolved: 12, aiTotal: 40)
+    expect(ai == LiveQuestion(current: nil, answered: 12, total: 40) && ai?.compact == "12/40" && ai?.line == "已答 12 / 40 题 · 还差 28 题", "AI → answered / total only")
+    expect(LiveQuestion.make(step: "第 2 个 · 视频", aiSolved: 0, aiTotal: 0) == nil, "no question while not answering")
+    expect(LiveQuestion.make(step: "填写第 0/40 题", aiSolved: 0, aiTotal: 0) == nil && LiveQuestion.make(step: "填写第 41/40 题", aiSolved: 0, aiTotal: 0) == nil
+           && LiveQuestion.make(step: "填写第 x/40 题", aiSolved: 0, aiTotal: 0) == nil, "only real numbers")
+    expect(LiveQuestion.make(step: "填写第 3/20 题", aiSolved: 5, aiTotal: 9)?.current == 3, "the page's own number wins")
+    expect(LiveQuestion.make(step: nil, aiSolved: 50, aiTotal: 40)?.answered == 40, "answered clamped")
+    expect(LiveQuestion(current: 40, answered: 39, total: 40).line == "第 40 题 · 还差 0 题", "last question")
+
+    // 学习总览 lives in 进度 now; the guide says so.
+    expect(FeatureCatalog.entry(\.studyOverview)!.what.contains("「进度」页") && !FeatureCatalog.entry(\.studyOverview)!.what.contains("工具栏"), "学习总览 in 进度")
+    let guide31 = UsageGuide.allText
+    for phrase in ["全部动画", "图标动效", "实时题号", "设置 › 动画", "设置 › AI", "设置页的分组", "设置 › 运行 › 跳过读秒", "设置 › 隐私与数据 › 日志级别"] {
+        expect(guide31.contains(phrase), "guide explains \(phrase)")
+    }
+    expect(!guide31.contains("课程页工具栏多一个"), "guide no longer points to the toolbar")
+
+    // Dialog sizes (user IMG_0351): confirm card box ≤ 75 % of the layer; sheets = content + bar.
+    expect(ConfirmCardLayout.box(container: 874) == 655 && ConfirmCardLayout.box(container: 0) == nil, "confirm card cap 75 %")
+    expect(SheetFit.height(content: 180.2, chrome: 64, fallback: 280) == 245 && SheetFit.height(content: 0, chrome: 64, fallback: 280) == 280, "sheet = content + chrome")
 }
 
 if failures == 0 {

@@ -37,7 +37,11 @@ struct AboutView: View {
                 NavigationLink {
                     ReleaseHistoryView()
                 } label: {
-                    HStack {
+                    HStack(spacing: RowMetrics.iconSpacing) {
+                        TappableAnimatedSymbol(symbol: SettingsSymbols.symbol("releaseHistory"), id: "about.releaseHistory")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.tint)
+                            .frame(width: RowMetrics.iconColumn, height: RowMetrics.iconColumn)
                         Text("版本更新历史").foregroundStyle(.primary)
                         Spacer(minLength: 8)
                         Text("\(ReleaseHistory.all.count) 个版本")
@@ -55,7 +59,7 @@ struct AboutView: View {
                     DisclaimerView()
                 } label: {
                     HStack(spacing: RowMetrics.iconSpacing) {
-                        Image(systemName: "hand.raised")
+                        TappableAnimatedSymbol(symbol: "hand.raised", id: "about.disclaimer")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.tint)
                             .frame(width: RowMetrics.iconColumn, height: RowMetrics.iconColumn)
@@ -92,6 +96,7 @@ struct AboutView: View {
         .paletteTint()
         // Build 21: the same staggered blur-in entrance as the workspace pages.
         .pageEntrance()
+        .pageVisitScope()
         // Build 26: the big header names the page; the bar shows the title once it has scrolled away.
         .navigationTitle(showsBarTitle ? "关于 uXueScript" : "")
         .navigationBarTitleDisplayMode(.inline)
@@ -148,7 +153,7 @@ private struct AboutRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center, spacing: RowMetrics.iconSpacing) {
-                Image(systemName: symbol)
+                TappableAnimatedSymbol(symbol: symbol, id: "about." + title)
                     .font(.system(size: 17, weight: .semibold))
                     .imageScale(.medium)
                     .foregroundStyle(.tint)

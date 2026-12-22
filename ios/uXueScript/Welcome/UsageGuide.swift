@@ -27,6 +27,8 @@ enum UsageGuide {
                        body: "在「课程」页点「进入课程」，在网页里登录学习通账号。登录状态只保存在本机。"),
             GuideTopic(title: "多个账号",
                        body: "「设置 › 账号」可以新建账号，最多 10 个，每个账号的网页数据各自独立、互不影响。左滑（或长按）账号可以重命名、写备注或删除；备注显示在欢迎页和课程封面上，删除前会先确认。"),
+            GuideTopic(title: "设置页的分组",
+                       body: "「设置」首页只列出几个分组：账号、运行、AI、动画、实时活动、欢迎区与外观、隐私与数据、关于，轻点进入对应的页面。每张卡片下方的说明默认收起，轻点「说明」展开。所有开关的位置变了，原来的选择和默认值都保持不变。"),
             GuideTopic(title: "回到前台时显示欢迎",
                        body: "「设置 › 欢迎区与外观 › 回到前台时显示欢迎」决定本软件在后台待多久后，回来时重新显示「欢迎回来」页：不显示、立即、1 分钟、3 分钟、5 分钟或 10 分钟，默认 3 分钟（和以前一样）。有任务在运行时永远不会切到欢迎页，课程网页也不会因此刷新。"),
         ]),
@@ -52,7 +54,7 @@ enum UsageGuide {
         ] + FeatureCatalog.guideTopics(.course)),
         GuideSection(title: "任务点与提交", symbol: "checklist", topics: [
             GuideTopic(title: "共同说明",
-                       body: "这一组的五个开关默认都关闭，改完后在下次打开课程或作业页面时生效。章节测验本身填写完成后总会自动提交（与原项目一致），作业和考试默认需要用户手动提交。"),
+                       body: "这一组的五个开关默认都关闭，都在「设置 › AI」页，改完后在下次打开课程或作业页面时生效。章节测验本身填写完成后总会自动提交（与原项目一致），作业和考试默认需要用户手动提交。"),
             GuideTopic(title: "讨论任务点自动回帖",
                        body: "开启后，遇到章节里的讨论任务点时自动回一条帖，规则见「讨论自动回帖规则」。关闭时讨论任务点会被跳过。"),
             GuideTopic(title: "观看时长任务保留倍速",
@@ -99,10 +101,13 @@ enum UsageGuide {
             GuideTopic(title: "风险",
                        body: "回帖会以用户的账号公开显示；复制的内容可能与别人重复，AI 写的内容可能不准确，请用户自行判断是否合适。"),
         ]),
-        GuideSection(title: "动效与触感", symbol: "sparkles.rectangle.stack", topics: [
+        GuideSection(title: "动画与触感", symbol: "sparkles.rectangle.stack", topics: [
             GuideTopic(title: "共同说明",
-                       body: "这一组每项都有自己的开关，除「封面视差」外默认开启。所有效果只用于本软件自己的页面，课程网页永远不加动画或模糊；开启系统「减弱动态效果」时，这些动画自动关闭（触感反馈除外）。"),
-        ] + FeatureCatalog.guideTopics(.motion)),
+                       body: "这些开关都在「设置 › 动画」页，每项都有自己的开关，除「封面视差」外默认开启。所有效果只用于本软件自己的页面，课程网页永远不加动画或模糊；开启系统「减弱动态效果」时，这些动画自动关闭（触感反馈除外）。"),
+            GuideTopic(title: FeatureCatalog.entry(\.allMotion)!.title, body: FeatureCatalog.entry(\.allMotion)!.guideBody),
+            GuideTopic(title: "页面入场动画、动画速度与背景流动",
+                       body: "「页面入场动画」让卡片和文字依次浮现，「动画速度」调整它的快慢，「背景流动」让背景的彩色渐变缓慢流动；三项默认开启（动画速度默认「标准」），都受「全部动画」控制。觉得晃眼或耗电时可以关掉。"),
+        ] + FeatureCatalog.motionSubEntries.map { GuideTopic(title: $0.title, body: $0.guideBody) }),
         GuideSection(title: "实时活动", symbol: "platter.filled.top.iphone", topics: [
             GuideTopic(title: "共同说明",
                        body: "运行中灵动岛和锁屏会显示实时进度：课程名、账号、第几章、任务点、视频进度、课程进度和今日统计（只显示本软件实际记录到的数字）。可以在系统「设置 › uXueScript › 实时活动」中整体关闭。"),
@@ -119,7 +124,7 @@ enum UsageGuide {
             GuideTopic(title: "不发任何通知",
                        body: "本软件不发送任何通知，也不会请求通知权限。运行结束时的小结显示在课程封面和日志里；任务完成时灵动岛和锁屏只是静默变为「已完成」，不弹出、不响铃。"),
             GuideTopic(title: "日志",
-                       body: "「日志」页可以按全部、网页、保活筛选，右上角可以分享导出或清空（清空前会确认）。「设置 › 日志级别」决定记录得多详细（INFO / DEBUG / ERROR）。日志文件也保存在「文件」App 的本软件目录 logs 文件夹里。"),
+                       body: "「日志」页可以按全部、网页、保活筛选，右上角可以分享导出或清空（清空前会确认）。「设置 › 隐私与数据 › 日志级别」决定记录得多详细（INFO / DEBUG / ERROR）。日志文件也保存在「文件」App 的本软件目录 logs 文件夹里。"),
         ]),
         GuideSection(title: "常见问题与恢复出厂", symbol: "questionmark.circle", topics: [
             GuideTopic(title: "视频停在最后一秒",
@@ -129,7 +134,7 @@ enum UsageGuide {
             GuideTopic(title: "日志里看不到答案",
                        body: "视频互动题的日志和失败提示只写题数、题目 id 和原因，不再写出答案或整份题目数据。"),
             GuideTopic(title: "确认弹窗为什么要等几秒",
-                       body: "课程、作业和考试的确认弹窗默认有几秒读秒。「设置 › 跳过读秒」（默认关闭）开启后可以立即点按，但仍需用户自己选择，也不影响考试平台本身的计时。"),
+                       body: "课程、作业和考试的确认弹窗默认有几秒读秒。「设置 › 运行 › 跳过读秒」（默认关闭）开启后可以立即点按，但仍需用户自己选择，也不影响考试平台本身的计时。"),
             GuideTopic(title: "网页显示不全或无法滑动",
                        body: "确认「网页可滚动修复」已开启；如果反而排版异常，关掉它并重启本软件。"),
             GuideTopic(title: "测试连接失败",
@@ -153,7 +158,7 @@ enum SettingsFooters {
     static let course = "改完自动保存，下次打开课程页面时生效；「网页可滚动修复」重启后生效。"
     static let automation = "五项默认关闭。自动回帖会公开显示，自动提交后通常不能修改。"
     static func accounts(limit: Int) -> String { "各账号网页数据独立，最多 \(limit) 个；左滑或长按可重命名、备注或删除。" }
-    static let welcome = "称呼只存在本机；开启系统「减弱动态效果」时不播放动画。"
+    static let welcome = "称呼只存在本机；动画相关的开关在「设置 › 动画」。"
     static let device = "后台保活为实验性功能，不保证有效；听到课程声音时请关闭。"
     static let general = "「跳过读秒」默认关闭；恢复出厂设置要确认两次，无法撤销。"
     static let guideRow = "各项功能的详细说明见「使用说明」。"

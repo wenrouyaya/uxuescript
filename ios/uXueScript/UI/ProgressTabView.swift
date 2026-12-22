@@ -16,9 +16,11 @@ struct ProgressTabView: View {
                                       label: app.accounts.count > 1 ? app.displayLabel(for: session.id) : nil)
                     }
                 }
+                // 1.2 (31, user): 「学习总览」 card (only while its switch is on; was the 课程 toolbar icon).
+                StudyOverviewEntry(order: 1)
                 ForEach(Array(app.accounts.enumerated()), id: \.element.id) { index, account in
                     if let session = app.sessions[account.id] {
-                        GlassSection(order: index + 1) {
+                        GlassSection(order: index + 2) {
                             AccountProgressView(session: session)
                         } header: {
                             HStack {
@@ -34,7 +36,7 @@ struct ProgressTabView: View {
                         }
                     }
                 }
-                GlassSection(nil, order: app.accounts.count + 1) {
+                GlassSection(nil, order: app.accounts.count + 2) {
                     Text(SettingsFooters.progressHint)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -42,6 +44,7 @@ struct ProgressTabView: View {
                 }
             }
             .workspacePage(.progress)
+            .pageVisitScope()
             .navigationTitle("进度")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { WelcomeButton() }

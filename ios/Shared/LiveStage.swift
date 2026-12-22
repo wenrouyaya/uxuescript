@@ -142,3 +142,45 @@ enum LiveEnding {
 
     static func quickEnds(succeeded: Bool, enabled: Bool) -> Bool { succeeded && enabled }
 }
+
+/// 1.2 (31): 「实时题号」 — the question the run is answering, for the Live Activity (compact 「12/40」,
+/// expanded / Lock Screen 「第 12 题 · 还差 28 题」 + bar). Only real numbers: the current question
+/// number when the page itself reports it (考试 one question per page: the native exam state behind the
+/// step 「填写第 12/40 题」), otherwise the AI request's answered / total questions. Nothing → nil.
+struct LiveQuestion: Codable, Hashable {
+    /// 1-based number of the question being filled; nil = not known (AI progress only).
+    var current: Int?
+    /// Questions answered so far (AI request) — for `current` the ones before it.
+    var answered: Int
+    var total: Int
+
+    var compact: String { "\(current ?? answered)/\(total)" }
+
+    var line: String {
+        if let current { return "第 \(current) 题 · 还差 \(max(0, total - current)) 题" }
+        return "已答 \(answered) / \(total) 题 · 还差 \(max(0, total - answered)) 题"
+    }
+
+    var fraction: Double {
+        guard total > 0 else { return 0 }
+        return min(1, max(0, Double(current ?? answered) / Double(total)))
+    }
+
+    /// From what the app already knows. `step` is the account's step text: 考试 fill phase
+    /// 「填写第 12/40 题」 (the collect phase 「采集第 …」 is not answering → not used). `aiSolved` /
+    /// `aiTotal` are the running AI requests' question counters (0 total = none).
+    static func make(step: String?, aiSolved: Int, aiTotal: Int) -> LiveQuestion? {
+        if let step, step.hasPrefix("填写第 "), let slash = step.firstIndex(of: "/"), let end = step.range(of: " 题") {
+            let start = step.index(step.startIndex, offsetBy: 4)
+            if start < slash, slash < end.lowerBound,
+               let current = Int(step[start..<slash]), let total = Int(step[step.index(after: slash)..<end.lowerBound]),
+               total > 0, current >= 1, current <= total {
+                return LiveQuestion(current: current, answered: current - 1, total: total)
+            }
+        }
+        if aiTotal > 0 {
+            return LiveQuestion(current: nil, answered: min(max(0, aiSolved), aiTotal), total: aiTotal)
+        }
+        return nil
+    }
+}

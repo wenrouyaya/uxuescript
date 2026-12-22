@@ -68,6 +68,12 @@ struct FeaturesConfig: Codable, Equatable {
     var answerCache = true
     // 课程.
     var studyOverview = false
+    // 1.2 (31): 「全部动画」 master switch (off → every animation of this app off; the sub-switches keep
+    // their stored values and apply again when it is back on), 「图标动效」 (choreographed settings
+    // icons), 「实时题号」 (question number on the Live Activity while answering).
+    var allMotion = true
+    var settingsIconMotion = true
+    var liveQuestion = true
 
     init() {}
 
@@ -75,6 +81,7 @@ struct FeaturesConfig: Codable, Equatable {
         case livelyText, numberRoll, countUp, symbolMotion, haptics, glassMorph, progressRing, elasticScroll
         case zoomTransition, pressBounce, tabBlur, celebration, shimmer, listCascade, coverFlow, coverParallax
         case toastBlur, liveVideo, livePhaseIcons, liveQuickEnd, answerCache, studyOverview
+        case allMotion, settingsIconMotion, liveQuestion
     }
 
     init(from decoder: Decoder) throws {
@@ -105,14 +112,35 @@ struct FeaturesConfig: Codable, Equatable {
         liveQuickEnd = v(.liveQuickEnd, d.liveQuickEnd)
         answerCache = v(.answerCache, d.answerCache)
         studyOverview = v(.studyOverview, d.studyOverview)
+        allMotion = v(.allMotion, d.allMotion)
+        settingsIconMotion = v(.settingsIconMotion, d.settingsIconMotion)
+        liveQuestion = v(.liveQuestion, d.liveQuestion)
     }
 
     /// Effective motion switch: off when the system 「减弱动态效果」 is on (haptics and data
     /// features are not motion and are unaffected).
+    /// 1.2 (31): 「全部动画」 off turns every motion switch off as well (stored values untouched).
     func motion(_ key: WritableKeyPath<FeaturesConfig, Bool>, reduceMotion: Bool) -> Bool {
         guard self[keyPath: key] else { return false }
         guard let entry = FeatureCatalog.entry(key) else { return true }
-        return !(entry.isMotion && reduceMotion)
+        guard entry.isMotion else { return true }
+        return !reduceMotion && allMotion
+    }
+
+    /// 1.2 (31): whether this app animates at all — 「全部动画」 on and the system 「减弱动态效果」 off.
+    /// Also gates the older animation settings that live in 欢迎区与外观's config (页面入场动画,
+    /// 背景流动) and the fixed native transitions; the course prompts (PromptLayer / ConfirmCard) are not
+    /// affected.
+    func animates(reduceMotion: Bool) -> Bool { allMotion && !reduceMotion }
+
+    /// The effective value of an animation setting stored outside this struct (页面入场动画, 背景流动).
+    func animationSetting(_ stored: Bool, reduceMotion: Bool) -> Bool { stored && animates(reduceMotion: reduceMotion) }
+
+    /// 1.2 (31): a sub-switch row on the 动画 page is shown greyed out (not editable) while the master
+    /// is off; its stored value is kept.
+    func subSwitchEnabled(_ key: WritableKeyPath<FeaturesConfig, Bool>) -> Bool {
+        guard key != \FeaturesConfig.allMotion, let entry = FeatureCatalog.entry(key), entry.isMotion else { return true }
+        return allMotion
     }
 }
 
@@ -173,7 +201,7 @@ enum FeatureCatalog {
                      what: "课程封面「今天」的学习时长、章节和答题数打开时从 0 递增到当前值。",
                      when: "喜欢入场时数字跳动的效果时保持开启。",
                      risk: "只是显示效果，数值本身不变。"),
-        FeatureEntry(key: \.symbolMotion, id: "symbolMotion", title: "图标动效", symbol: "wand.and.stars", color: "purple",
+        FeatureEntry(key: \.symbolMotion, id: "symbolMotion", title: "封面图标动效", symbol: "wand.and.stars", color: "purple",
                      group: .motion, isMotion: true,
                      what: "课程封面的小图标在轻点时轻轻弹跳，任务类型变化时平滑替换。",
                      when: "喜欢更生动的图标时保持开启。",
@@ -228,7 +256,7 @@ enum FeatureCatalog {
                      what: "进入页面时，卡片里的每一行依次由模糊变清晰地落入，像瀑布一样。",
                      when: "开启「页面入场动画」时才有效果。",
                      risk: "关掉后各行只轻轻上移。"),
-        FeatureEntry(key: \.coverFlow, id: "coverFlow", title: "封面流动背景", symbol: "water.waves", color: "cyan",
+        FeatureEntry(key: \.coverFlow, id: "coverFlow", title: "封面流动背景", symbol: "photo.on.rectangle.angled", color: "cyan",
                      group: .motion, isMotion: true,
                      what: "课程封面在前台时，背后的彩色渐变像欢迎页一样缓慢流动。",
                      when: "开启「背景流动」时才有效果。",
@@ -265,10 +293,31 @@ enum FeatureCatalog {
                      risk: "缓存的答案如果本身有错，会被重复使用；可以在 AI 设置里清空（会先确认），恢复出厂设置也会清空。日志只记题数，不记答案。"),
         FeatureEntry(key: \.studyOverview, id: "studyOverview", title: "学习总览", symbol: "list.bullet.rectangle.portrait.fill", color: "indigo",
                      group: .course, isMotion: false,
-                     what: "课程页工具栏多一个「学习总览」按钮，打开后分课程、作业、考试列出未完成的项目。只在用户点「刷新」时，用一个单独的隐藏网页读取一次列表，不碰正在运行的课程网页；不读姓名、学号和手机号，数据只存在本机。",
+                     what: "「进度」页多一个「学习总览」卡片，轻点打开后分课程、作业、考试列出未完成的项目。只在用户点「刷新」时，用一个单独的隐藏网页读取一次列表，不碰正在运行的课程网页；不读姓名、学号和手机号，数据只存在本机。",
                      when: "想集中查看还有哪些没完成时打开。",
                      risk: "实验性，学习通改版后可能读不到；读取会产生一次额外的网页请求。"),
+        // 1.2 (31).
+        FeatureEntry(key: \.allMotion, id: "allMotion", title: "全部动画", symbol: "power.circle.fill", color: "indigo",
+                     group: .motion, isMotion: true,
+                     what: "动画的总开关。关闭后本软件的所有动画都停止：页面入场、灵动文字、弹性滚动、背景流动、图标动效等；下面各项开关保留原来的选择，重新打开总开关后按原选择恢复。",
+                     when: "觉得动画太多、晃眼或手机发热时关闭。",
+                     risk: "触感反馈不是动画，不受总开关影响；课程、作业和考试的确认弹窗保持原样；开启系统「减弱动态效果」时同样全部关闭。"),
+        FeatureEntry(key: \.settingsIconMotion, id: "settingsIconMotion", title: "图标动效", symbol: "square.stack.3d.up.fill", color: "purple",
+                     group: .motion, isMotion: true,
+                     what: "设置、关于、使用说明和进度页的图标各有一段自己的动画：笔画逐笔画出、部件分开运动、变形后复原。每个图标第一次滚动到屏幕上时播放一次，轻点图标可以再播放。",
+                     when: "喜欢更生动的设置页时保持开启。",
+                     risk: "只播放屏幕上看得到的图标，每段约 1 秒；关掉后图标保持静止。"),
+        FeatureEntry(key: \.liveQuestion, id: "liveQuestion", title: "实时题号", symbol: "list.number", color: "green",
+                     group: .liveActivity, isMotion: false,
+                     what: "作答时灵动岛显示「12/40」，展开和锁屏显示「第 12 题 · 还差 28 题」和进度条。考试逐题填写时显示当前题号；AI 答题时显示已答题数和总题数。",
+                     when: "想在锁屏上看到答到哪一题时保持开启。",
+                     risk: "只显示本软件实际读到的数字，读不到当前题号时只显示已答与总数。"),
     ]
+
+    /// 1.2 (31): the 动画 page's sub-switches (every motion switch except the master).
+    static var motionSubEntries: [FeatureEntry] {
+        entries(in: .motion).filter { $0.id != "allMotion" }
+    }
 
     static func entry(_ key: WritableKeyPath<FeaturesConfig, Bool>) -> FeatureEntry? {
         entries.first { $0.key == key }

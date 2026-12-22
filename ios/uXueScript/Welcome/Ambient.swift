@@ -160,7 +160,10 @@ struct AmbientBackground: View {
     var flows: Bool = false
     @ObservedObject private var theme = ThemeStore.shared
     @ObservedObject private var flow = BackgroundFlow.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.features) private var motionFeatures
+    /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
+    private var reduceMotion: Bool { !motionFeatures.animates(reduceMotion: systemReduceMotion) }
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
     /// Build 17: the welcome layer is cross-fading (`WelcomeLayerTransition`) — the drift holds

@@ -4,9 +4,9 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26); build 27 on: 1.2 Beta (n) (the upstream script version is shown
-/// separately in 关于 only). Pure data, unit-tested (every build 1…30 present, order, dates, commits,
-/// sections, versions).
+/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); build 31 on: 1.2 (n) (the upstream script
+/// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
+/// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
     case added, improved, fixed, known
 
@@ -36,7 +36,7 @@ struct BuildRelease: Equatable {
     /// Detailed items, in the order 新增 / 改进 / 修复 / 已知问题 (empty kinds left out).
     let sections: [ReleaseSection]
 
-    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta from build 27.
+    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 from build 31.
     var version: String { ReleaseHistory.version(ofBuild: build) }
 
     var title: String { "\(version) (\(build))" }
@@ -56,13 +56,14 @@ struct BuildRelease: Equatable {
 enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
-    /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (build 27 on).
+    /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (build 31 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 31 { return "1.2" }
         if build >= 27 { return "1.2 Beta" }
         return build == 26 ? "1.1" : "1.0"
     }
 
-    /// 1.2 Beta (27): the version the app shows (关于, 设置, 欢迎区, log) — 「1.2 Beta (27)」. Info.plist
+    /// The version the app shows (关于, 设置, 欢迎区, log) — 「1.2 (31)」 (「1.2 Beta (27)」 for 27–30). Info.plist
     /// keeps the numeric CFBundleShortVersionString ("1.2"); a build this table knows is named by it,
     /// anything else falls back to 「marketing (build)」.
     static func displayVersion(marketing: String, build: String) -> String {
@@ -82,7 +83,30 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
-        BuildRelease(build: 30, date: "2026-12-22", commit: "5e411d0", notes: [
+        BuildRelease(build: 31, date: "2026-12-22", commit: "144c359", notes: [
+            "1.2 来了：包含 1.2 Beta (27)–(30) 的全部内容，学习总览和 DeepSeek 网页版继续标「实验」",
+            "设置改成分组二级页，文字多的页面滑动不再掉帧；动画页顶部新增「全部动画」总开关",
+            "设置、关于和使用说明的每个图标都有自己的动画，滚动到屏幕上才播放一次",
+            "作答时灵动岛和锁屏显示实时题号；学习总览移到「进度」页",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "全部动画（设置 › 动画，默认开启）：动画的总开关。关闭后本软件的所有动画都停止，包括页面入场、灵动文字、弹性滚动、背景流动和图标动效；各项开关保留原来的选择，重新打开后按原选择恢复。总开关关闭时各项显示为灰色。开启系统「减弱动态效果」时同样全部关闭；触感反馈不是动画，不受影响；课程、作业和考试的确认弹窗保持原样。",
+                "图标动效（设置 › 动画，默认开启）：设置首页、每个二级页、关于、免责声明、使用说明、版本更新历史、AI 设置和进度页的图标都有自己编排的动画，笔画逐笔画出、部件分开运动、变形后复原，例如齿轮表盘的指针甩过头再回弹、「关于」的圆点掉下来再弹回。每个图标只在第一次滚动到屏幕上时播放一次，看不到的图标不播放；轻点图标可以再看一次。",
+                "实时题号（设置 › 实时活动，默认开启）：作答时灵动岛显示「12/40」，展开和锁屏显示「第 12 题 · 还差 28 题」和进度条。考试逐题填写时显示当前题号；AI 答题时显示已答题数和总题数。只显示本软件实际读到的数字。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "设置首页只留八个分组：账号、运行、AI、动画、实时活动、欢迎区与外观、隐私与数据、关于，轻点进入二级页。每张卡片的说明默认收起，轻点「说明」展开。所有开关只是换了位置，原来的选择和默认值都不变。",
+                "设置页流畅度：以前设置页一次排好约 60 行、9 段说明和 9 个逐字动画标题，文字越多越容易掉帧；现在每个二级页只绘制屏幕上看得到的卡片，行里不再叠加模糊和透明图层，逐字动画只在第一张卡片的标题上播放一次。使用说明页也只绘制看得到的部分。",
+                "学习总览（实验，默认关闭）移到「进度」页：打开开关后，进度页多一张写着「学习总览」的卡片，轻点打开。以前它是课程页工具栏里一个没有文字的小图标，平时被课程封面挡住，很难找到。",
+                "1.2 包含 1.2 Beta (27)–(30) 的全部内容：DeepSeek 网页版答题（实验）、图片题识别、视频最后一秒收尾与倍速锁定、无任务点标记的测验、日志不写答案、滑动收纳底栏、空闲时再点「课程」回到封面、不发送任何通知、实时活动视频进度与分阶段图标、本地答案缓存、学习总览（实验）、回到前台时显示欢迎，以及动效与触感的各个开关。",
+                "版本号为 1.2 (31)。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "这些改动还没在真机上测过，尤其是图标动画的观感、二级页的滑动流畅度和锁屏上的实时题号。",
+                "学习总览和 DeepSeek 网页版仍是实验功能：只表示功能还在测试，学习通或 DeepSeek 改版后可能读不到。",
+            ]),
+        ]),
+        BuildRelease(build: 30, date: "2026-12-22", commit: "144c359", notes: [
             "本软件不再发送任何通知；任务完成时灵动岛和锁屏静默变为「已完成」，3 秒后自动收起",
             "实时活动显示视频进度和分阶段图标，锁屏卡片更紧凑；刷新或回主页后课程封面不再停在已取消",
             "页面更灵动：逐字浮现的标题、弹性滚动、液态玻璃运行按钮、完成庆祝等，每项都能单独关掉",

@@ -76,7 +76,9 @@ struct RootView: View {
     @ObservedObject private var layer = LayerModel.shared
     /// Build 25: the forced 《免责声明与隐私政策》 read (shown above both layers until agreed).
     @ObservedObject private var disclaimer = DisclaimerGate.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
+    private var reduceMotion: Bool { !app.config.features.animates(reduceMotion: systemReduceMotion) }
     /// Build 19: the system colour scheme, handed down as `systemDark`. Build 20: nothing in the app
     /// sets a colour scheme any more, so this is always the system's; it feeds `ThemeStore`.
     @Environment(\.colorScheme) private var scheme
@@ -132,7 +134,7 @@ struct RootView: View {
             // Build 20: the theme is resolved here, once per change, from the SYSTEM scheme (this
             // view is above every themed subtree and nothing sets a colour scheme anywhere).
             ThemeStore.shared.update(welcome: app.config.welcome, systemDark: scheme == .dark)
-            BackgroundFlow.shared.set(enabled: app.config.welcome.backgroundFlow)
+            BackgroundFlow.shared.set(enabled: app.config.features.animationSetting(app.config.welcome.backgroundFlow, reduceMotion: false))
             LayerModel.shared.launch(running: app.anyRunning)
             // Build 25: the forced disclaimer comes up once the 「欢迎回来」 intro is over (one
             // run-loop turn later, outside this update).
@@ -161,7 +163,11 @@ struct RootView: View {
         .onChange(of: app.config.tabs.active) { _, _ in app.webTabMaybeShown(layer: layer.layer) }
         .onChange(of: app.config.welcome) { _, welcome in
             ThemeStore.shared.update(welcome: welcome, systemDark: scheme == .dark)
-            BackgroundFlow.shared.set(enabled: welcome.backgroundFlow)
+            BackgroundFlow.shared.set(enabled: app.config.features.animationSetting(welcome.backgroundFlow, reduceMotion: false))
+        }
+        // 1.2 (31): 「全部动画」 also stops / restarts the background flow.
+        .onChange(of: app.config.features.allMotion) { _, _ in
+            BackgroundFlow.shared.set(enabled: app.config.features.animationSetting(app.config.welcome.backgroundFlow, reduceMotion: false))
         }
         .onChange(of: scheme) { _, value in
             ThemeStore.shared.update(welcome: app.config.welcome, systemDark: value == .dark)
@@ -172,7 +178,9 @@ struct RootView: View {
 /// 工作区: the original tabs, unchanged behaviour.
 struct WorkspaceView: View {
     @EnvironmentObject private var app: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
+    private var reduceMotion: Bool { !app.config.features.animates(reduceMotion: systemReduceMotion) }
 
     /// 1.2 Beta (29): the selection binding also sees a tap on the tab that is already selected
     /// (setter called with the current value). Re-tapping 「课程」 while idle brings the cover back,

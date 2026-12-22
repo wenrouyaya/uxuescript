@@ -190,9 +190,9 @@ jobs:
           # 1.2 Beta (28): settings footers are the short SettingsFooters lines (the detail lives in
           # 设置 › 使用说明, which has the shared entrance); the welcome greeting is random per entry
           # and never repeats the last line (GreetingHistory in UserDefaults).
-          if grep -nE 'GlassSection\("[^"]*", footer: "[^"]{60,}' ios/uXueScript/UI/SettingsView.swift ios/uXueScript/UI/AISettingsView.swift ios/uXueScript/DeepSeek/*.swift; then
+          if grep -nE 'GlassSection\("[^"]*", (footer|explain): "[^"]{60,}' ios/uXueScript/UI/SettingsView.swift ios/uXueScript/UI/SettingsPages.swift ios/uXueScript/UI/AISettingsView.swift ios/uXueScript/DeepSeek/*.swift; then
             echo "settings footers must stay short (details go to 使用说明)"; exit 1; fi
-          grep -q "UsageGuideView()" ios/uXueScript/UI/SettingsView.swift
+          grep -q "UsageGuideView()" ios/uXueScript/UI/SettingsPages.swift
           grep -q "\.pageEntrance()" ios/uXueScript/UI/UsageGuideView.swift
           grep -q "GreetingHistory.load()" ios/uXueScript/Welcome/WelcomeStores.swift
           # 1.2 Beta (30): motion only on native views. The 课程 web tab (CourseTabView.swift) gains only the
@@ -201,7 +201,9 @@ jobs:
           # 学习总览 reader has its own web view and never touches the course stage / sessions.
           CTV="$(awk '/^struct CourseTabView: View/{f=1} f{print} f&&/^}/{exit}' ios/uXueScript/UI/CourseTabView.swift)"
           if printf '%s\n' "$CTV" | grep -nE "StudyOverview|livelyText|TabBlurIn|ElasticScroll|blur|features"; then exit 1; fi
-          test "$(grep -c "StudyOverviewButton()" ios/uXueScript/UI/CourseTabView.swift)" = "1"
+          # 1.2 (31, user): 学习总览 left the 课程 toolbar for a card in the native 进度 tab.
+          if grep -rn "StudyOverviewButton" ios/uXueScript | grep -vE "^[^:]+:[0-9]+: *//"; then exit 1; fi
+          grep -q "StudyOverviewEntry(order:" ios/uXueScript/UI/ProgressTabView.swift
           if grep -rnE "livelyText|TabBlurIn|ElasticScroll|ElasticCard|RunningShimmer|CompletionBurst|ParallaxMotion|rollingNumber|BounceButtonStyle|uxsHaptic|zoomTransition|zoomSource" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
             echo "no 1.2 Beta (30) motion on the 课程 web page"; exit 1; fi
           test "$(grep -rln "TabBlurIn(" ios/uXueScript | grep -v "UI/Motion.swift")" = "ios/uXueScript/UI/GlassPage.swift"
@@ -214,6 +216,23 @@ jobs:
           grep -q "static let standard: WelcomeReturn = .threeMinutes" ios/uXueScript/Welcome/Features.swift
           # The completed Live Activity ends silently after 3 s (no alert), others keep their rule.
           grep -q "dismissalPolicy: .immediate)" ios/uXueScript/App/RunActivityController.swift
+          # 1.2 (31): settings = root rows + lazy grouped sub-pages; 「全部动画」 / 「图标动效」 / 「实时题号」
+          # default on; icons animate only when scrolled into view (onScrollVisibilityChange), never on
+          # the 课程 web page; every icon symbol drawn by a settings row has its own choreography.
+          grep -q "var allMotion = true" ios/uXueScript/Welcome/Features.swift
+          grep -q "var settingsIconMotion = true" ios/uXueScript/Welcome/Features.swift
+          grep -q "var liveQuestion = true" ios/uXueScript/Welcome/Features.swift
+          test "$(grep -c "GlassPageStack(lazy: true)" ios/uXueScript/UI/SettingsView.swift)" -ge 2
+          grep -q "LazyVStack(alignment: .leading, spacing: 28)" ios/uXueScript/UI/GlassPage.swift
+          grep -q "onScrollVisibilityChange(threshold:" ios/uXueScript/UI/SettingsIcon.swift
+          if grep -nE "onAppear" ios/uXueScript/UI/SettingsIcon.swift | grep -v "visit.begin()"; then echo "icons start on visibility only"; exit 1; fi
+          if grep -rnE "AnimatedSymbol|SettingsIcon|pageVisit|keyframeAnimator|symbolEffect" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
+            echo "no icon animation on the 课程 web page"; exit 1; fi
+          for sym in $(grep -rhoE 'SettingsIcon\("[^"]+", symbol: "[^"]+"|TappableAnimatedSymbol\(symbol: "[^"]+"' ios/uXueScript/UI | grep -oE 'symbol: "[^"]+"' | cut -d'"' -f2 | sort -u); do
+            grep -q "\"$sym\": IconChoreo(" ios/uXueScript/Welcome/IconChoreography.swift || { echo "icon $sym has no choreography"; exit 1; }
+          done
+          # 实时题号 reads only native state (step from the exam state / AI counters); Web/ untouched.
+          grep -q "LiveQuestion.make(step: snapshot.step" ios/uXueScript/App/RunActivityController.swift
           # The scroll-fix script parses.
           python3 -c "import sys;s=open('ios/uXueScript/Bridge/ScrollFix.swift').read();open(sys.argv[1],'w').write(s.split('#\"\"\"\n',1)[1].split('\n\"\"\"#',1)[0])" "$RUNNER_TEMP/scrollfix.js"
           node --check "$RUNNER_TEMP/scrollfix.js"
@@ -239,6 +258,7 @@ jobs:
             ios/uXueScript/Welcome/Disclaimer.swift ios/uXueScript/Welcome/DisclaimerConsent.swift \
             ios/uXueScript/Welcome/RunSummary.swift ios/uXueScript/Welcome/UsageGuide.swift \
             ios/uXueScript/Welcome/Features.swift ios/uXueScript/Welcome/StudyOverview.swift \
+            ios/uXueScript/Welcome/SettingsLayout.swift ios/uXueScript/Welcome/IconChoreography.swift \
             ios/Shared/LiveStage.swift \
             ios/Tests/WelcomeLogicTests/main.swift \
             -o "$RUNNER_TEMP/welcome-logic-tests"
@@ -346,6 +366,8 @@ jobs:
           # iOS 26 only (Liquid Glass APIs are used without availability checks).
           test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = "26.0"
           test "$(plutil -extract MinimumOSVersion raw "$APPEX/Info.plist")" = "26.0"
+          # 1.2 (31): numeric version only (no 「Beta」, never 1.3).
+          case "$VERSION" in *Beta*|*1.3*) echo "bad version $VERSION"; exit 1;; esac
           file "$APPEX/LiveActivity"
           # App icon appearances (build 12): light + dark + tinted compiled into Assets.car.
           xcrun --sdk iphoneos assetutil --info "$APP/Assets.car" > build/assets-info.json

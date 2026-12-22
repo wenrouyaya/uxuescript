@@ -8,7 +8,8 @@ struct UsageGuideView: View {
     @State private var open: Set<String> = []
 
     var body: some View {
-        GlassPageStack {
+        // 1.2 (31): lazy, lightweight rows (text-heavy page); each group's icon animates when visible.
+        GlassPageStack(lazy: true) {
             Text(UsageGuide.intro)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -27,7 +28,7 @@ struct UsageGuideView: View {
                             .padding(.leading, RowMetrics.iconColumn + RowMetrics.iconSpacing)
                     } label: {
                         HStack(alignment: .center, spacing: RowMetrics.iconSpacing) {
-                            Image(systemName: section.symbol)
+                            TappableAnimatedSymbol(symbol: section.symbol, id: "guide." + section.title)
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(.tint)
                                 .frame(width: RowMetrics.iconColumn, height: RowMetrics.iconColumn, alignment: .center)
@@ -46,6 +47,7 @@ struct UsageGuideView: View {
         .background { AmbientBackground(animated: false) }
         .paletteTint()
         .pageEntrance()
+        .pageVisitScope()
         .navigationTitle("使用说明")
         .navigationBarTitleDisplayMode(.inline)
     }

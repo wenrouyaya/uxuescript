@@ -529,6 +529,12 @@ final class RunActivityController {
             video = candidate
         }
         let taskPoint = phase == .running ? Self.taskPoint(snapshot.step) : nil
+        // 1.2 (31): 「实时题号」 while answering — the exam's own current question (native exam state,
+        // via the step 「填写第 n/m 题」) or the AI request's answered / total; nothing else.
+        let question = features.liveQuestion && phase == .running
+            ? LiveQuestion.make(step: snapshot.step, aiSolved: jobs.reduce(0) { $0 + $1.solvedQuestions },
+                                aiTotal: jobs.reduce(0) { $0 + $1.totalQuestions })
+            : nil
         let today = DailyStatsStore.shared.today(primary.accountID)
         let hasToday = today.chapters > 0 || today.questions > 0
         return State(
@@ -554,7 +560,8 @@ final class RunActivityController {
             detail: phase == .running || phase == .waiting ? nil : Self.short(detail, 60),
             stage: stage, video: video, taskPoint: taskPoint,
             todayChapters: hasToday ? today.chapters : nil,
-            todayQuestions: hasToday ? today.questions : nil)
+            todayQuestions: hasToday ? today.questions : nil,
+            question: question)
     }
 
     /// 「第 2 个 · 视频」 → 2.

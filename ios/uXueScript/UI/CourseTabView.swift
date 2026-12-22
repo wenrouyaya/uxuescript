@@ -35,8 +35,7 @@ private struct CourseToolbar: View {
             WelcomeButton()
             // Build 18: back to the 课程 cover (only the cover fades in; the page is not touched).
             CourseCoverButton()
-            // 1.2 Beta (30): 「学习总览」 (only when its switch is on; opens a native sheet).
-            StudyOverviewButton()
+            // 1.2 (31, user): 「学习总览」 moved to the native 进度 tab (StudyOverviewEntry).
             Menu {
                 ForEach(app.accounts) { account in
                     Button {
@@ -198,6 +197,8 @@ private struct ConfirmCard: View {
     @State private var answered = false
     /// 1.1: the buttons take taps only once the entrance has settled (no answer mid-transition).
     @State private var settled = false
+    /// 1.2 (31): height of the layer the card is centred in (the card is capped at 75 % of it).
+    @State private var containerHeight: CGFloat = 0
 
     init(prompt: PromptRequest, skipCountdown: Bool, onAnswer: @escaping (Bool) -> Void) {
         self.prompt = prompt
@@ -213,24 +214,28 @@ private struct ConfirmCard: View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         ZStack {
             // The dimming backdrop is drawn by PromptLayer (it fades on its own, 1.1).
+            // 1.2 (31, user IMG_0351): the card hugs its content — title, message, buttons right
+            // under the text. b30's message ScrollView took up to 380 pt whatever the text (a scroll
+            // view is greedy), leaving a big empty gap above the buttons. Now the plain text is used
+            // when it fits, and a ScrollView only when the message overflows the 75 % cap.
             VStack(alignment: .leading, spacing: 14) {
                 Text(prompt.title ?? "uXueScript")
                     .font(.headline)
-                ScrollView {
-                    Text(prompt.message)
-                        .font(.callout)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
+                    .accessibilityIdentifier("confirmCard.title")
+                ViewThatFits(in: .vertical) {
+                    messageText
+                    ScrollView {
+                        messageText
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
                 }
-                .frame(maxHeight: 380)
-                .scrollBounceBehavior(.basedOnSize)
+                .accessibilityIdentifier("confirmCard.message")
                 HStack(spacing: 12) {
                     Button(role: .cancel) {
                         finish(false)
                     } label: {
                         Text(RunNotices.cancelLabel(prompt.cancelLabel))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
                     }
                     .buttonStyle(.glass)
                     Button {
@@ -239,20 +244,28 @@ private struct ConfirmCard: View {
                         Text(remaining > 0 ? "\(confirmTitle) (\(remaining))" : confirmTitle)
                             .monospacedDigit()
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
                     }
                     .buttonStyle(.glassProminent)
                     .disabled(remaining > 0)
                 }
                 .buttonBorderShape(.capsule)
+                // 1.2 (31): ~50 pt buttons (was large + 4 pt extra padding, ~58 pt).
                 .controlSize(.large)
             }
-            .padding(22)
+            .padding(20)
             .glassEffect(.regular, in: shape)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("confirmCard")
             .padding(24)
             .frame(maxWidth: 560)
+            // The card itself hugs its content and is centred in a box of at most 75 % of the layer's
+            // height (a fixed-height frame centres a smaller child); only a message taller than that
+            // box switches to the ScrollView above.
+            .frame(height: ConfirmCardLayout.box(container: Double(containerHeight)).map { CGFloat($0) })
             .allowsHitTesting(settled && !answered)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
         .task {
             try? await Task.sleep(nanoseconds: UInt64(PromptTransition.duration * 1_000_000_000))
             settled = true
@@ -264,6 +277,14 @@ private struct ConfirmCard: View {
                 remaining -= 1
             }
         }
+    }
+
+    private var messageText: some View {
+        Text(prompt.message)
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
     }
 
     private func finish(_ value: Bool) {

@@ -73,11 +73,16 @@ struct LivelyTextRenderer: TextRenderer, Animatable {
 private struct LivelyText: ViewModifier {
     var shown: Bool
     var delay: TimeInterval
+    /// 1.2 (31): false → plain text (settings pages: only the first-screen title animates).
+    var enabled = true
+    /// 1.2 (31): plays at most once per page visit (`PageVisit`), e.g. when a lazy card is rebuilt.
+    var once: String?
     private let motion = MotionSwitch()
+    @Environment(\.pageVisit) private var visit
     @State private var progress: Double = 0
 
     func body(content: Content) -> some View {
-        if motion.on(\.livelyText) {
+        if enabled && motion.on(\.livelyText) {
             content
                 .textRenderer(LivelyTextRenderer(progress: progress))
                 .onAppear { if shown { play() } }
@@ -90,6 +95,12 @@ private struct LivelyText: ViewModifier {
     }
 
     private func play() {
+        if let once, let visit, !visit.claim("lively|" + once) {
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { progress = 1 }
+            return
+        }
         reset()
         withAnimation(.spring(duration: 0.6, bounce: 0.2).delay(delay)) { progress = 1 }
     }
@@ -103,8 +114,8 @@ private struct LivelyText: ViewModifier {
 
 extension View {
     /// 「灵动文字动画」 for titles / greetings / section headers (plays whenever `shown` turns true).
-    func livelyText(shown: Bool = true, delay: TimeInterval = 0) -> some View {
-        modifier(LivelyText(shown: shown, delay: delay))
+    func livelyText(shown: Bool = true, delay: TimeInterval = 0, enabled: Bool = true, once: String? = nil) -> some View {
+        modifier(LivelyText(shown: shown, delay: delay, enabled: enabled, once: once))
     }
 }
 
@@ -201,7 +212,10 @@ extension View {
 struct ProgressRing: View {
     var value: Double
     var lineWidth: CGFloat = 5
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.features) private var features
+    /// 1.2 (31): 「全部动画」 off counts as reduced motion.
+    private var reduceMotion: Bool { !features.animates(reduceMotion: systemReduceMotion) }
 
     var body: some View {
         ZStack {

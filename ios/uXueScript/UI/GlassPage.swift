@@ -23,6 +23,17 @@ extension EnvironmentValues {
         get { self[PageRevealKey.self] }
         set { self[PageRevealKey.self] = newValue }
     }
+
+    /// 1.2 (31): text-heavy settings pages draw their rows without per-row blur / opacity layers and
+    /// play the per-character title animation only on the first card's header, once per visit.
+    var lightweightRows: Bool {
+        get { self[LightweightRowsKey.self] }
+        set { self[LightweightRowsKey.self] = newValue }
+    }
+}
+
+private struct LightweightRowsKey: EnvironmentKey {
+    static let defaultValue = false
 }
 
 /// One element of a page's entrance (build 12):
@@ -43,6 +54,7 @@ struct RevealItem: ViewModifier {
     @Environment(\.pageReveal) private var reveal
     /// 1.2 Beta (30): 「列表瀑布入场」 — rows also sharpen from a blur and fade in, one after another.
     @Environment(\.features) private var features
+    @Environment(\.lightweightRows) private var lightweight
 
     func body(content: Content) -> some View {
         let hidden = reveal.enabled && !reveal.shown
@@ -59,17 +71,31 @@ struct RevealItem: ViewModifier {
                 .offset(y: hidden ? PageRevealTiming.cardOffset : 0)
                 .animation(animation, value: reveal.shown)
         case .row:
-            content
-                .offset(y: hidden ? PageRevealTiming.rowOffset : 0)
-                .blur(radius: hidden && cascade ? 4 : 0)
-                .opacity(hidden && cascade ? 0 : 1)
-                .animation(animation, value: reveal.shown)
+            if lightweight {
+                // 1.2 (31): one transform per row, no blur / opacity layer (settings pages).
+                content
+                    .offset(y: hidden ? PageRevealTiming.rowOffset : 0)
+                    .animation(animation, value: reveal.shown)
+            } else {
+                content
+                    .offset(y: hidden ? PageRevealTiming.rowOffset : 0)
+                    .blur(radius: hidden && cascade ? 4 : 0)
+                    .opacity(hidden && cascade ? 0 : 1)
+                    .animation(animation, value: reveal.shown)
+            }
         case .text:
-            content
-                .opacity(hidden ? 0 : 1)
-                .offset(y: hidden ? PageRevealTiming.cardOffset : 0)
-                .blur(radius: hidden ? PageRevealTiming.textBlur : 0)
-                .animation(animation, value: reveal.shown)
+            if lightweight {
+                content
+                    .opacity(hidden ? 0 : 1)
+                    .offset(y: hidden ? PageRevealTiming.cardOffset : 0)
+                    .animation(animation, value: reveal.shown)
+            } else {
+                content
+                    .opacity(hidden ? 0 : 1)
+                    .offset(y: hidden ? PageRevealTiming.cardOffset : 0)
+                    .blur(radius: hidden ? PageRevealTiming.textBlur : 0)
+                    .animation(animation, value: reveal.shown)
+            }
         }
     }
 }
@@ -106,7 +132,8 @@ private struct WorkspacePage: ViewModifier {
     @State private var baseDelay: TimeInterval = 0
 
     private var front: Bool { layer.layer == .workspace && app.selectedTab == tab }
-    private var enabled: Bool { app.config.welcome.pageAnimations && !reduceMotion }
+    /// 1.2 (31): also off with 「全部动画」 off.
+    private var enabled: Bool { app.config.features.animationSetting(app.config.welcome.pageAnimations, reduceMotion: reduceMotion) }
 
     func body(content: Content) -> some View {
         content
@@ -200,7 +227,8 @@ private struct NativePageEntrance: ViewModifier {
     @State private var shown = false
     @State private var token = 0
 
-    private var enabled: Bool { app.config.welcome.pageAnimations && !reduceMotion }
+    /// 1.2 (31): also off with 「全部动画」 off.
+    private var enabled: Bool { app.config.features.animationSetting(app.config.welcome.pageAnimations, reduceMotion: reduceMotion) }
 
     func body(content: Content) -> some View {
         content
@@ -306,6 +334,7 @@ struct GlassSection<Header: View, Content: View, Footer: View>: View {
 
     @StateObject private var swipe = SwipeCoordinator()
     @Environment(\.pageReveal) private var reveal
+    @Environment(\.lightweightRows) private var lightweight
 
     init(order: Int, @ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header,
          @ViewBuilder footer: () -> Footer) {
@@ -324,7 +353,9 @@ struct GlassSection<Header: View, Content: View, Footer: View>: View {
                 .padding(.horizontal, RowMetrics.horizontalPadding)
                 .padding(.bottom, 8)
                 // 1.2 Beta (30): 「灵动文字动画」 on section headers (plays with the page entrance).
-                .livelyText(shown: !reveal.enabled || reveal.shown, delay: reveal.baseDelay + cardDelay * reveal.speed)
+                // 1.2 (31): on lightweight (settings) pages only the first card's header, once per visit.
+                .livelyText(shown: !reveal.enabled || reveal.shown, delay: reveal.baseDelay + cardDelay * reveal.speed,
+                            enabled: !lightweight || order == 0, once: lightweight ? "header" : nil)
                 .revealItem(.text, delay: cardDelay)
 
             Group(subviews: content) { rows in
@@ -680,22 +711,76 @@ extension MenuPickerRow where RowLabel == Text {
 /// row exists (and is laid out) before the entrance starts.
 struct GlassPageStack<Content: View>: View {
     var content: Content
+    /// 1.2 (31): settings pages build only the cards on screen (LazyVStack) and draw lightweight rows.
+    var lazy: Bool
+    /// 1.2 (31): whether the scroll view is moving (icons wait until it settles).
+    @State private var moving = false
 
-    init(@ViewBuilder content: () -> Content) {
+    init(lazy: Bool = false, @ViewBuilder content: () -> Content) {
+        self.lazy = lazy
         self.content = content()
     }
 
     var body: some View {
         ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 28) {
-                content
+            if lazy {
+                LazyVStack(alignment: .leading, spacing: 28) {
+                    content
+                }
+                .padding(.top, 8)
+                .padding(.bottom, 32)
+                .environment(\.lightweightRows, true)
+            } else {
+                VStack(alignment: .leading, spacing: 28) {
+                    content
+                }
+                .padding(.top, 8)
+                .padding(.bottom, 32)
             }
-            .padding(.top, 8)
-            .padding(.bottom, 32)
+        }
+        .environment(\.scrollMoving, moving)
+        .onScrollPhaseChange { _, phase in
+            if moving != phase.isScrolling { moving = phase.isScrolling }
         }
         // 1.2 Beta (30): 「弹性滚动」 (Messages-style card lag; native pages only).
         .modifier(ElasticScroll())
         .labeledContentStyle(RowLabeledContentStyle())
         .toggleStyle(RowToggleStyle())
+    }
+}
+
+/// 1.2 (31): a settings footer collapsed behind 「说明」 (tap to expand / collapse). The text itself is
+/// the short `SettingsFooters` line; it is only laid out while open.
+struct ExplainFooter: View {
+    let text: String
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                withAnimation(.snappy(duration: 0.25)) { open.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: open ? "chevron.up.circle" : "info.circle")
+                    Text(open ? "收起说明" : "说明")
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(open ? "轻点收起" : "轻点展开说明")
+            if open {
+                Text(text)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
+extension GlassSection where Header == Text?, Footer == ExplainFooter? {
+    /// 1.2 (31): a settings card whose footer is collapsed behind 「说明」.
+    init(_ title: String?, explain: String?, order: Int, @ViewBuilder content: () -> Content) {
+        self.order = order
+        self.content = content()
+        self.header = title.map { Text($0) }
+        self.footer = explain.map { ExplainFooter(text: $0) }
     }
 }

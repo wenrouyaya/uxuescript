@@ -12,7 +12,10 @@ struct CourseCoverView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var layer = LayerModel.shared
     @ObservedObject private var parallax = ParallaxMotion.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.features) private var motionFeatures
+    /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
+    private var reduceMotion: Bool { !motionFeatures.animates(reduceMotion: systemReduceMotion) }
 
     private var front: Bool { layer.layer == .workspace && app.selectedTab == .course }
 
@@ -58,7 +61,10 @@ private struct CourseCoverContent: View {
     @ObservedObject private var board = CoverRunBoard.shared
     @State private var pending: CourseWebAction?
     @State private var choosingSpeed = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.features) private var motionFeatures
+    /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
+    private var reduceMotion: Bool { !motionFeatures.animates(reduceMotion: systemReduceMotion) }
     /// 1.2 Beta (30): re-reads the run state when a cancelled / interrupted banner expires (3 s).
     @State private var tick = 0
     /// 1.2 Beta (30): 「完成庆祝」 burst and 「数字递增」 progress.
@@ -137,7 +143,6 @@ private struct CourseCoverContent: View {
         .sheet(isPresented: $choosingSpeed) {
             CourseSpeedSheet(initial: CourseOptionStops.speedIndex(app.config.options.lockSpeed))
                 .environmentObject(app)
-                .presentationDetents([.height(280)])
         }
     }
 
@@ -593,7 +598,10 @@ private struct CourseCoverContent: View {
 /// Reduce Motion).
 private struct RunPill: View {
     let state: CoverRunState
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.features) private var motionFeatures
+    /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
+    private var reduceMotion: Bool { !motionFeatures.animates(reduceMotion: systemReduceMotion) }
 
     var body: some View {
         let color: Color = {
@@ -674,7 +682,10 @@ private struct QuickTile<Icon: View>: View {
     let action: () -> Void
 
     @Environment(\.features) private var features
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.features) private var motionFeatures
+    /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
+    private var reduceMotion: Bool { !motionFeatures.animates(reduceMotion: systemReduceMotion) }
     @State private var taps = 0
 
     var body: some View {
@@ -727,6 +738,8 @@ struct CourseSpeedSheet: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var index: Int
+    /// 1.2 (31): measured content height → content-sized sheet (was a fixed 280 pt).
+    @State private var contentHeight: CGFloat = 0
 
     init(initial: Int) {
         _index = State(initialValue: initial)
@@ -753,10 +766,12 @@ struct CourseSpeedSheet: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .revealItem(.text, delay: PageRevealTiming.cardDelay(section: 2))
-                Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
+            .padding(.bottom, 12)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            .frame(maxHeight: .infinity, alignment: .top)
             // Build 21: same entrance as every native page.
             .pageEntrance()
             .navigationTitle("视频倍速")
@@ -768,6 +783,8 @@ struct CourseSpeedSheet: View {
             }
         }
         .paletteTint()
+        // Navigation bar (inline title + 完成) above the measured content.
+        .presentationDetents([.height(CGFloat(SheetFit.height(content: Double(contentHeight), chrome: 64, fallback: 280)))])
         .onChange(of: index) { _, _ in save() }
         .onDisappear(perform: save)
     }
@@ -783,7 +800,10 @@ struct CourseSpeedSheet: View {
 /// The toolbar's way back to the cover (课程 toolbar, plain SwiftUI Button). Only the cover fades
 /// in; the web page is not touched.
 struct CourseCoverButton: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.features) private var motionFeatures
+    /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
+    private var reduceMotion: Bool { !motionFeatures.animates(reduceMotion: systemReduceMotion) }
 
     var body: some View {
         Button {
@@ -802,7 +822,10 @@ struct CourseCoverButton: View {
 /// opacity, blur, frame or modifier of any kind.
 struct CourseTabContainer: View {
     @ObservedObject private var cover = CourseCoverModel.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.features) private var motionFeatures
+    /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
+    private var reduceMotion: Bool { !motionFeatures.animates(reduceMotion: systemReduceMotion) }
 
     var body: some View {
         ZStack {

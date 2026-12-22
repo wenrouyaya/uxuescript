@@ -217,6 +217,8 @@ private struct CompactTrailing: View {
     private var text: String {
         switch state.phase {
         case .running:
+            // 1.2 (31): 「实时题号」 「12/40」.
+            if let question = state.question { return question.compact }
             if state.aiActive { return "\(state.solvedQuestions)/\(state.totalQuestions)" }
             if state.isCourse && state.chapterTotal > 0 { return "\(state.chapterDone)/\(state.chapterTotal)" }
             return "运行中"
@@ -243,7 +245,7 @@ private struct MinimalView: View {
     let state: SolveActivityAttributes.ContentState
 
     var body: some View {
-        if state.phase == .running && (state.aiActive || state.chapterTotal > 0) {
+        if state.phase == .running && (state.question != nil || state.aiActive || state.chapterTotal > 0) {
             ProgressView(value: state.fraction) {
                 Image(systemName: state.symbol).font(.system(size: 9, weight: .bold))
             }
@@ -266,6 +268,31 @@ private struct AIProgressView: View {
             HStack(spacing: 6) {
                 Image(systemName: "sparkles")
                 Text(verbatim: state.aiLine)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                if state.failedBatches > 0 {
+                    Text(verbatim: "失败 \(state.failedBatches) 批").foregroundStyle(.orange)
+                }
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// 1.2 (31): 「实时题号」 — 「第 12 题 · 还差 28 题」 (or 「已答 12 / 40 题 · 还差 28 题」) + bar.
+private struct QuestionRow: View {
+    let state: SolveActivityAttributes.ContentState
+    let question: LiveQuestion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ProgressView(value: question.fraction)
+                .tint(.green)
+            HStack(spacing: 6) {
+                Image(systemName: "list.number")
+                Text(verbatim: question.line)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
@@ -342,7 +369,9 @@ private struct IslandDetail: View {
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
                 }
-                if state.aiActive {
+                if let question = state.question {
+                    QuestionRow(state: state, question: question)
+                } else if state.aiActive {
                     AIProgressView(state: state)
                 } else if let video = state.video {
                     VideoRow(video: video, trailingExtra: state.chapterLine)
@@ -428,12 +457,14 @@ private struct LockScreenView: View {
                     Text(verbatim: title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
-                } else if !state.isCourse, let step = state.step {
+                } else if !state.isCourse, state.question?.current == nil, let step = state.step {
                     Text(verbatim: step)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                 }
-                if state.aiActive {
+                if let question = state.question {
+                    QuestionRow(state: state, question: question)
+                } else if state.aiActive {
                     AIProgressView(state: state)
                 } else if let video = state.video {
                     VideoRow(video: video)

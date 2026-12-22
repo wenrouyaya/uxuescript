@@ -152,3 +152,23 @@ enum RunNotices {
         skipCountdown ? 0 : max(0, requested)
     }
 }
+
+/// 1.2 (31, user IMG_0351): size rule of the course confirm card (ConfirmCard in PromptLayer) — the
+/// card hugs its content and is centred; it may grow to at most 75 % of the layer's height, beyond
+/// which only the message scrolls. Pure (unit-tested).
+enum ConfirmCardLayout {
+    static let maxFraction: Double = 0.75
+
+    /// Height of the box the card is centred in (nil before the layer has been measured).
+    static func box(container: Double) -> Double? {
+        container > 0 ? (container * maxFraction).rounded(.down) : nil
+    }
+}
+
+/// 1.2 (31): content-sized sheets — the sheet is as tall as what it shows plus its bar / buttons
+/// (`chrome`), never a fixed guess with an empty gap. Before the content is measured: `fallback`.
+enum SheetFit {
+    static func height(content: Double, chrome: Double, fallback: Double) -> Double {
+        content > 0 ? (content + chrome).rounded(.up) : fallback
+    }
+}

@@ -8,6 +8,7 @@ struct SubmitReviewView: View {
     let prompt: PromptRequest
     let onAnswer: (Bool) -> Void
     @State private var answered = false
+    @State private var contentHeight: CGFloat = 0
 
     /// First lines of the message: what happens; the rest: one line per filled question.
     private var lines: [String] { prompt.message.components(separatedBy: "\n") }
@@ -41,6 +42,10 @@ struct SubmitReviewView: View {
                     }
                 }
             }
+            // 1.2 (31): content-sized sheet (intro + answers + buttons), scrolls only when taller.
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, value in
+                if value != contentHeight { contentHeight = value }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
             .background { AmbientBackground(animated: false) }
             .paletteTint()
@@ -49,6 +54,8 @@ struct SubmitReviewView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .interactiveDismissDisabled(true)
+        // Bar ≈ 56 pt + the button bar ≈ 90 pt.
+        .presentationDetents([.height(CGFloat(SheetFit.height(content: Double(contentHeight), chrome: 146, fallback: 520)))])
     }
 
     private var buttons: some View {

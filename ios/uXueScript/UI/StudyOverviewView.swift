@@ -1,28 +1,44 @@
 import SwiftUI
 
-/// 1.2 Beta (30): 「学习总览」 toolbar button on the 课程 page (shown only when the switch is on,
-/// default off). It only opens a native sheet; nothing is sent to the course web view.
-struct StudyOverviewButton: View {
+/// 1.2 (31, user 15:34): 「学习总览」 lives in the native 进度 tab — a labelled card shown while the switch
+/// is on (default off); tapping it opens the overview sheet. (b30 had an icon-only button in the 课程
+/// toolbar, behind the cover and easy to miss; it is gone.) Nothing is sent to the course web view.
+struct StudyOverviewEntry: View {
     @EnvironmentObject private var app: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let order: Int
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var showing = false
     @Namespace private var zoom
 
     var body: some View {
         if app.config.features.studyOverview {
-            let zoomOn = app.config.features.motion(\.zoomTransition, reduceMotion: reduceMotion)
-            Button {
-                showing = true
-            } label: {
-                Image(systemName: "list.bullet.rectangle.portrait")
+            let zoomOn = app.config.features.motion(\.zoomTransition, reduceMotion: systemReduceMotion)
+            GlassSection(StudyOverviewText.title, footer: StudyOverviewText.entryFooter, order: order) {
+                Button {
+                    showing = true
+                } label: {
+                    HStack(spacing: 8) {
+                        SettingsIcon(StudyOverviewText.title, symbol: "list.bullet.rectangle.portrait.fill", color: .indigo)
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Text(StudyOverviewText.entryValue)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .cellButton()
+                .iconRow()
+                .accessibilityIdentifier("studyOverviewEntry")
+                .zoomSource(zoomOn, id: "overview", in: zoom)
             }
-            .accessibilityLabel(StudyOverviewText.title)
-            .zoomSource(zoomOn, id: "overview", in: zoom)
             .sheet(isPresented: $showing) {
                 StudyOverviewView()
                     .environmentObject(app)
                     .zoomTransition(zoomOn, id: "overview", in: zoom)
             }
+            .uxsHaptic(.selection, trigger: showing)
         }
     }
 }
@@ -37,6 +53,8 @@ struct StudyOverviewView: View {
     @State private var readToken = 0
 
     private var accountID: UUID? { app.activeSession?.id }
+    /// 1.2 (31): measured list height → content-sized sheet (can still be pulled to full height).
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         NavigationStack {
@@ -71,6 +89,9 @@ struct StudyOverviewView: View {
                     }
                 }
             }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, value in
+                if value != contentHeight { contentHeight = value }
+            }
             .background { AmbientBackground(animated: false) }
             .paletteTint()
             .pageEntrance()
@@ -92,6 +113,7 @@ struct StudyOverviewView: View {
             .uxsHaptic(.selection, trigger: kind)
             .uxsHaptic(.success, trigger: readToken)
         }
+        .presentationDetents([.height(CGFloat(SheetFit.height(content: Double(contentHeight), chrome: 72, fallback: 360))), .large])
     }
 
     private func refresh() {

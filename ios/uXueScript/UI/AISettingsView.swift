@@ -122,6 +122,7 @@ struct AISettingsView: View {
             AnswerCacheSection(order: 5)
         }
         .workspacePage(.ai)
+        .pageVisitScope()
         .navigationTitle("AI 设置")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { WelcomeButton() }

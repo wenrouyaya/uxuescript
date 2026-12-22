@@ -16,7 +16,10 @@ struct WelcomeView: View {
     @ObservedObject private var layer = LayerModel.shared
     @State private var offset: CGFloat = 0
     @State private var page: UUID?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.features) private var motionFeatures
+    /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
+    private var reduceMotion: Bool { !motionFeatures.animates(reduceMotion: systemReduceMotion) }
 
     // Intro phase (「欢迎回来」).
     private enum IntroStage { case start, shown, gone }
