@@ -307,3 +307,144 @@ enum SettingsSymbols {
 
     static func symbol(_ id: String) -> String { fixedRows[id] ?? "circle" }
 }
+
+// MARK: 1.2 (32) — icon clips (no SF Symbols effects)
+
+/// 1.2 (32, user 17:25–17:28, crash on iPhone iOS 27.0.1 in RenderBox `RB::Symbol::Animation::apply`):
+/// every icon choreography is played as a fixed, frame-driven CLIP on a static glyph — like a short
+/// video. No `symbolEffect`, no symbol content transition: each SF Symbols effect of build 31 becomes
+/// plain transform / opacity / mask keyframes of the whole glyph (draw on → left-to-right reveal mask,
+/// bounce → hop + squash, wiggle → small rotation / shift, rotate → one turn, breathe → slow swell,
+/// pulse → fade), and the magic-replace morph becomes a cross-fade to the other (static) symbol and back.
+/// Every channel starts with a 1 ms key AT REST (a restart always begins at frame 0) and ends at rest
+/// (the finished clip is the normal icon). Pure data, unit-tested.
+struct IconClip: Equatable {
+    /// Choreography tracks (as in build 31).
+    var rotation: [IconKey] = []
+    var scale: [IconKey] = []
+    var x: [IconKey] = []
+    var y: [IconKey] = []
+    /// Former symbol effects, as whole-glyph transforms.
+    var fxRotation: [IconKey] = []
+    var fxScale: [IconKey] = []
+    var fxX: [IconKey] = []
+    var fxY: [IconKey] = []
+    var opacity: [IconKey] = []
+    /// Draw-on: width fraction of the reveal mask (1 = whole glyph).
+    var reveal: [IconKey] = []
+    /// Cross-fade to the swap symbol (0 = own symbol, 1 = swap symbol).
+    var mix: [IconKey] = []
+    var swapSymbol: String?
+
+    static let restKey = 0.001
+
+    /// Rest values per channel.
+    enum Channel: CaseIterable {
+        case rotation, scale, x, y, fxRotation, fxScale, fxX, fxY, opacity, reveal, mix
+        var rest: Double {
+            switch self {
+            case .scale, .fxScale, .opacity, .reveal: return 1
+            default: return 0
+            }
+        }
+    }
+
+    func keys(_ channel: Channel) -> [IconKey] {
+        switch channel {
+        case .rotation: return rotation
+        case .scale: return scale
+        case .x: return x
+        case .y: return y
+        case .fxRotation: return fxRotation
+        case .fxScale: return fxScale
+        case .fxX: return fxX
+        case .fxY: return fxY
+        case .opacity: return opacity
+        case .reveal: return reveal
+        case .mix: return mix
+        }
+    }
+
+    /// Length of the clip (s): the longest channel.
+    var duration: Double {
+        Channel.allCases.map { keys($0).reduce(0) { $0 + $1.duration } }.max() ?? 0
+    }
+
+    private static func key(_ v: Double, _ d: Double, _ spring: Bool = false) -> IconKey {
+        IconKey(value: v, duration: d, spring: spring)
+    }
+
+    /// The whole-glyph motion that stands in for one SF Symbols effect: (channel, keys from its start).
+    static func motion(_ fx: IconFX) -> [(Channel, [IconKey])] {
+        switch fx {
+        case .draw:
+            return [(.reveal, [key(0, 0.01), key(1, 0.45)])]
+        case .bounceUp:
+            return [(.fxY, [key(-4, 0.12), key(1, 0.1), key(0, 0.25, true)]),
+                    (.fxScale, [key(1.1, 0.12), key(0.96, 0.1), key(1, 0.25, true)])]
+        case .bounceDown:
+            return [(.fxY, [key(3, 0.1), key(-1, 0.12), key(0, 0.25, true)]),
+                    (.fxScale, [key(0.9, 0.1), key(1.04, 0.12), key(1, 0.25, true)])]
+        case .wiggleLeft:
+            return [(.fxRotation, [key(-10, 0.08), key(8, 0.1), key(-5, 0.1), key(0, 0.15, true)]),
+                    (.fxX, [key(-2, 0.1), key(1, 0.12), key(0, 0.2, true)])]
+        case .wiggleRight:
+            return [(.fxRotation, [key(10, 0.08), key(-8, 0.1), key(5, 0.1), key(0, 0.15, true)]),
+                    (.fxX, [key(2, 0.1), key(-1, 0.12), key(0, 0.2, true)])]
+        case .wiggleClockwise:
+            return [(.fxRotation, [key(12, 0.08), key(-8, 0.1), key(5, 0.1), key(0, 0.15, true)])]
+        case .wiggleUp:
+            return [(.fxY, [key(-2.5, 0.08), key(1.5, 0.1), key(-1, 0.1), key(0, 0.15, true)])]
+        case .wiggleForward:
+            return [(.fxX, [key(3, 0.1), key(-1, 0.12), key(0, 0.2, true)])]
+        case .rotateClockwise:
+            return [(.fxRotation, [key(360, 0.6), key(0, restKey)])]
+        case .rotateCounterClockwise:
+            return [(.fxRotation, [key(-360, 0.6), key(0, restKey)])]
+        case .breathe:
+            return [(.fxScale, [key(1.12, 0.3), key(1, 0.35)]),
+                    (.opacity, [key(0.8, 0.3), key(1, 0.35)])]
+        case .pulse:
+            return [(.opacity, [key(0.45, 0.15), key(1, 0.25), key(0.6, 0.12), key(1, 0.2)])]
+        }
+    }
+
+    /// Lays segments (start, keys) of one channel on a single timeline: holds at rest between them; a
+    /// segment that would overlap the previous one starts when it ends (never two at once).
+    static func timeline(_ rest: Double, _ segments: [(Double, [IconKey])]) -> [IconKey] {
+        var out = [key(rest, restKey)]
+        var cursor = 0.0
+        for (start, keys) in segments.sorted(by: { $0.0 < $1.0 }) {
+            let s = max(start, cursor)
+            if s - cursor > 0.0005 { out.append(key(rest, s - cursor)) }
+            out += keys
+            cursor = s + keys.reduce(0) { $0 + $1.duration }
+        }
+        return out
+    }
+
+    static func make(_ c: IconChoreo) -> IconClip {
+        var clip = IconClip()
+        clip.rotation = timeline(0, [(0, c.rotation)])
+        clip.scale = timeline(1, [(0, c.scale)])
+        clip.x = timeline(0, [(0, c.x)])
+        clip.y = timeline(0, [(0, c.y)])
+        var segments: [Channel: [(Double, [IconKey])]] = [:]
+        for step in c.steps {
+            for (channel, keys) in motion(step.fx) { segments[channel, default: []].append((step.at, keys)) }
+        }
+        if let swap = c.swap {
+            clip.swapSymbol = swap.symbol
+            let hold = max(0, swap.back - swap.at - 0.3)
+            segments[.mix, default: []].append((swap.at, [key(1, 0.3), key(1, hold), key(0, 0.3)]))
+        }
+        clip.fxRotation = timeline(0, segments[.fxRotation] ?? [])
+        clip.fxScale = timeline(1, segments[.fxScale] ?? [])
+        clip.fxX = timeline(0, segments[.fxX] ?? [])
+        clip.fxY = timeline(0, segments[.fxY] ?? [])
+        clip.opacity = timeline(1, segments[.opacity] ?? [])
+        clip.reveal = timeline(1, segments[.reveal] ?? [])
+        clip.mix = timeline(0, segments[.mix] ?? [])
+        return clip
+    }
+}

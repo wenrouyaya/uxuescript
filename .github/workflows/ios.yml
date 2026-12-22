@@ -226,6 +226,11 @@ jobs:
           grep -q "LazyVStack(alignment: .leading, spacing: 28)" ios/uXueScript/UI/GlassPage.swift
           grep -q "onScrollVisibilityChange(threshold:" ios/uXueScript/UI/SettingsIcon.swift
           if grep -nE "onAppear" ios/uXueScript/UI/SettingsIcon.swift | grep -v "visit.begin()"; then echo "icons start on visibility only"; exit 1; fi
+          # 1.2 (32): icon clips on static glyphs — no SF Symbols effect / symbol transition (crashed RenderBox
+          # on iOS 27.0.1 in build 31) and the icons never take touches (rows' taps must always act).
+          if grep -nE "symbolEffect|TapGesture|onTapGesture|simultaneousGesture" ios/uXueScript/UI/SettingsIcon.swift | grep -vE "^[0-9]+: *///?"; then
+            echo "settings icons: no symbol effects / no gestures"; exit 1; fi
+          test "$(grep -c "allowsHitTesting(false)" ios/uXueScript/UI/SettingsIcon.swift)" -ge 3
           if grep -rnE "AnimatedSymbol|SettingsIcon|pageVisit|keyframeAnimator|symbolEffect" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
             echo "no icon animation on the 课程 web page"; exit 1; fi
           for sym in $(grep -rhoE 'SettingsIcon\("[^"]+", symbol: "[^"]+"|TappableAnimatedSymbol\(symbol: "[^"]+"' ios/uXueScript/UI | grep -oE 'symbol: "[^"]+"' | cut -d'"' -f2 | sort -u); do

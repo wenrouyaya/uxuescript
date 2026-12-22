@@ -61,6 +61,18 @@ struct Folio {
     var entries: [Entry]
     var font: [UInt8]?
     var context: FolioContext
+
+    /// 1.2 (32): number of leaf questions (sections counted through) — the Live Activity's 「实时题号」 total.
+    var questionCount: Int { Self.count(entries) }
+
+    private static func count(_ entries: [Entry]) -> Int {
+        entries.reduce(0) { total, entry in
+            switch entry {
+            case .question: return total + 1
+            case .section(let section): return total + count(section.entries)
+            }
+        }
+    }
 }
 
 struct AnswerItem: Equatable {

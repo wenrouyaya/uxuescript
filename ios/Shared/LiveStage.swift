@@ -143,33 +143,34 @@ enum LiveEnding {
     static func quickEnds(succeeded: Bool, enabled: Bool) -> Bool { succeeded && enabled }
 }
 
-/// 1.2 (31): 「实时题号」 — the question the run is answering, for the Live Activity (compact 「12/40」,
-/// expanded / Lock Screen 「第 12 题 · 还差 28 题」 + bar). Only real numbers: the current question
-/// number when the page itself reports it (考试 one question per page: the native exam state behind the
-/// step 「填写第 12/40 题」), otherwise the AI request's answered / total questions. Nothing → nil.
+/// 1.2 (31): 「实时题号」 for the Live Activity. 1.2 (32, user 17:33 / 17:34): it counts what has
+/// ACTUALLY been filled in — 「已答 n 题 · 还差 m−n 题」, compact 「n/m」, bar n/m. n starts at 0 and
+/// never jumps to the total at the start (build 31 showed the AI request's answer count, which reached
+/// the total as soon as the model replied, and nothing at all in the 作业 「填写答案」 stage).
+/// Sources (native only): 考试 fills one question per page and the native exam state behind the step
+/// 「填写第 k/m 题」 says k−1 are filled; a 作业 page reports its fill as a whole — the count becomes the
+/// answers it was given (questions skipped as unsupported / failing the self-check were never given
+/// one) when the page's own confirm shows (filling done). Nothing known → nil.
 struct LiveQuestion: Codable, Hashable {
-    /// 1-based number of the question being filled; nil = not known (AI progress only).
+    /// 1-based number of the question being filled when the page reports it (考试), else nil.
     var current: Int?
-    /// Questions answered so far (AI request) — for `current` the ones before it.
+    /// Questions filled so far.
     var answered: Int
     var total: Int
 
-    var compact: String { "\(current ?? answered)/\(total)" }
+    var compact: String { "\(answered)/\(total)" }
 
-    var line: String {
-        if let current { return "第 \(current) 题 · 还差 \(max(0, total - current)) 题" }
-        return "已答 \(answered) / \(total) 题 · 还差 \(max(0, total - answered)) 题"
-    }
+    var line: String { "已答 \(answered) 题 · 还差 \(max(0, total - answered)) 题" }
 
     var fraction: Double {
         guard total > 0 else { return 0 }
-        return min(1, max(0, Double(current ?? answered) / Double(total)))
+        return min(1, max(0, Double(answered) / Double(total)))
     }
 
-    /// From what the app already knows. `step` is the account's step text: 考试 fill phase
-    /// 「填写第 12/40 题」 (the collect phase 「采集第 …」 is not answering → not used). `aiSolved` /
-    /// `aiTotal` are the running AI requests' question counters (0 total = none).
-    static func make(step: String?, aiSolved: Int, aiTotal: Int) -> LiveQuestion? {
+    /// `step` is the account's step text: 考试 fill phase 「填写第 k/m 题」 (the collect phase
+    /// 「采集第 …」 is not answering → not used). `pageFilled` / `pageTotal`: the 作业 / 考试 page's
+    /// question list as received natively and how many of them it has filled (0 total = none).
+    static func make(step: String?, pageFilled: Int, pageTotal: Int) -> LiveQuestion? {
         if let step, step.hasPrefix("填写第 "), let slash = step.firstIndex(of: "/"), let end = step.range(of: " 题") {
             let start = step.index(step.startIndex, offsetBy: 4)
             if start < slash, slash < end.lowerBound,
@@ -178,9 +179,24 @@ struct LiveQuestion: Codable, Hashable {
                 return LiveQuestion(current: current, answered: current - 1, total: total)
             }
         }
-        if aiTotal > 0 {
-            return LiveQuestion(current: nil, answered: min(max(0, aiSolved), aiTotal), total: aiTotal)
+        if pageTotal > 0 {
+            return LiveQuestion(current: nil, answered: min(max(0, pageFilled), pageTotal), total: pageTotal)
         }
         return nil
     }
+}
+
+/// 1.2 (32): the 作业 / 考试 page's fill counter (pure; RunActivityController keeps one per account).
+/// `received` → n = 0 of m; `returned` (answers handed to the page) is NOT yet filled; `pageConfirmed`
+/// (the page's own confirm after filling) → n = the answers it was given.
+struct PageFillCounter: Equatable {
+    var total: Int
+    var returned = 0
+    var filled = 0
+
+    init(total: Int) { self.total = max(0, total) }
+
+    mutating func answersReturned(_ count: Int) { returned = min(max(0, count), total) }
+
+    mutating func pageConfirmed() { filled = max(filled, returned) }
 }

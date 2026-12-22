@@ -304,14 +304,14 @@ enum FeatureCatalog {
                      risk: "触感反馈不是动画，不受总开关影响；课程、作业和考试的确认弹窗保持原样；开启系统「减弱动态效果」时同样全部关闭。"),
         FeatureEntry(key: \.settingsIconMotion, id: "settingsIconMotion", title: "图标动效", symbol: "square.stack.3d.up.fill", color: "purple",
                      group: .motion, isMotion: true,
-                     what: "设置、关于、使用说明和进度页的图标各有一段自己的动画：笔画逐笔画出、部件分开运动、变形后复原。每个图标第一次滚动到屏幕上时播放一次，轻点图标可以再播放。",
+                     what: "设置、关于、使用说明和进度页的图标各有一段自己的小动画：逐渐显现、弹跳、摆动、旋转、换成相关图标再换回来，播完回到原样。每个图标第一次滚动到屏幕上时播放一次；打开或关闭这一行的开关时再播放一次。图标不接收点按，点一行总是直接执行这一行。",
                      when: "喜欢更生动的设置页时保持开启。",
                      risk: "只播放屏幕上看得到的图标，每段约 1 秒；关掉后图标保持静止。"),
         FeatureEntry(key: \.liveQuestion, id: "liveQuestion", title: "实时题号", symbol: "list.number", color: "green",
                      group: .liveActivity, isMotion: false,
-                     what: "作答时灵动岛显示「12/40」，展开和锁屏显示「第 12 题 · 还差 28 题」和进度条。考试逐题填写时显示当前题号；AI 答题时显示已答题数和总题数。",
-                     when: "想在锁屏上看到答到哪一题时保持开启。",
-                     risk: "只显示本软件实际读到的数字，读不到当前题号时只显示已答与总数。"),
+                     what: "作业和考试作答时，灵动岛显示已填写的题数「12/40」，展开和锁屏显示「已答 12 题 · 还差 28 题」和进度条。从 0 开始，只数真正填进页面的题；跳过或需要人工处理的题不算。考试逐题填写时每填一题加一；作业页面整页填写，填完后一次更新。",
+                     when: "想在锁屏上看到答了多少题时保持开启。",
+                     risk: "只显示本软件实际读到的数字；读不到题目数量时不显示。"),
     ]
 
     /// 1.2 (31): the 动画 page's sub-switches (every motion switch except the master).

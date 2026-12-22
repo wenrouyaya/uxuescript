@@ -635,7 +635,7 @@ struct BoolSettingRow: View {
 
     var body: some View {
         Toggle(isOn: $value) {
-            SettingsIcon(title, symbol: SettingsSymbols.symbol(id), color: color)
+            SettingsIcon(title, symbol: SettingsSymbols.symbol(id), color: color, replay: value ? 1 : 0)
         }
         .iconRow()
     }

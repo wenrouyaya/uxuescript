@@ -15,6 +15,9 @@ struct SolveObserver {
     /// 1.2 Beta (27): the account whose page asked (its page type decides whether the experimental
     /// DeepSeek web page may answer: 章节测验 / 作业 only, never 考试).
     var accountID: UUID? = nil
+    /// 1.2 (32): the page's question list arrived (its leaf question count) / answers go back to it.
+    var received: ((_ questions: Int) async -> Void)? = nil
+    var returned: ((_ answered: Int) async -> Void)? = nil
 }
 
 /// Ports of llm/protocol/{chat,responses,gemini,error}.rs, llm.rs and quiz.rs.
@@ -414,6 +417,7 @@ enum Solver {
     static func solve(_ snapshot: ProviderSnapshot?, activeID: String, folio: Folio, general: GeneralConfig, allowPartial: Bool, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         let decrypted = FontMapper.decrypt(folio)
         if decrypted.entries.isEmpty { throw QuizError("题目解析失败") }
+        await observer?.received?(decrypted.questionCount)
         // 1.2 Beta (30): 本地答案缓存 — identical questions answered before (answers that passed the
         // self-check) are not sent again. Counts only in the log, never answers.
         let cache = AnswerCache.shared
@@ -426,7 +430,10 @@ enum Solver {
             keys = split.keys
             if !cached.isEmpty {
                 logInfo("[答案缓存] 本机缓存命中 \(cached.count) 题，这些题不再询问模型")
-                if split.remainingQuestions == 0 { return cached }
+                if split.remainingQuestions == 0 {
+                    await observer?.returned?(cached.count)
+                    return cached
+                }
                 work = split.remaining
             }
         }
@@ -443,6 +450,7 @@ enum Solver {
             let saved = cache.store(answers, keys: keys)
             if saved > 0 { logDebug("[答案缓存] 已在本机保存 \(saved) 题的答案") }
         }
+        await observer?.returned?(cached.count + answers.count)
         return cached + answers
     }
 

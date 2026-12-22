@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...31).reversed()), "every build 31 → 1, newest first")
+    expect(all.map(\.build) == Array((1...32).reversed()), "every build 32 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 31 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 32 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 4, "build \(release.build) has 2–4 summary lines")
@@ -720,7 +720,7 @@ do {
     let b30Release = all.first { $0.build == 30 }!
     // 1.2 (31): b30 records the commit it was built from (144c359, CI run 50985000300).
     expect(b30Release.commit == "144c359", "b30 commit is the built commit")
-    let b31Release = ReleaseHistory.current
+    let b31Release = all.first { $0.build == 31 }!
     expect(b31Release.build == 31 && b31Release.title == "1.2 (31)" && b31Release.version == "1.2", "b31 is 1.2 (31)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "31") == "1.2 (31)", "display 1.2 (31)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "32") == "1.2 (32)", "later builds stay 1.2")
@@ -731,7 +731,15 @@ do {
         expect(b31.contains(phrase), "b31 describes \(phrase)")
     }
     expect(!b31.contains("1.3") && !b31.contains("Beta (31)"), "b31 is 1.2, not Beta / 1.3")
-    expect(b31Release.commit == "77f72d7", "b31 records its feature commit (Info.plist UXSBuildCommit shows the built one)")
+    expect(b31Release.commit == "11f00b7", "b31 records the commit it was built from (11f00b7)")
+    // 1.2 (32): crash / tap / 实时题号 fixes.
+    let b32Release = ReleaseHistory.current
+    expect(b32Release.build == 32 && b32Release.title == "1.2 (32)" && b32Release.version == "1.2", "b32 is 1.2 (32)")
+    let b32 = (b32Release.notes + b32Release.sections.flatMap(\.items)).joined()
+    for phrase in ["闪退", "iOS 27", "静止的图", "不再使用系统符号动画", "不接收点按", "已答 n 题 · 还差 m−n 题", "从 0 开始", "1.2 (32)"] {
+        expect(b32.contains(phrase), "b32 describes \(phrase)")
+    }
+    expect(!b32.contains("Beta") && !b32.contains("1.3"), "b32 is 1.2")
     expect(b30Release.build == 30 && b30Release.title == "1.2 Beta (30)" && b30Release.version == "1.2 Beta", "b30 is 1.2 Beta (30)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "30") == "1.2 Beta (30)", "display 1.2 Beta (30)")
     let b30 = (b30Release.notes + b30Release.sections.flatMap(\.items)).joined()
@@ -1632,19 +1640,34 @@ do {
     expect(IconChoreography.choreo("info.circle.fill")!.steps.map(\.fx) == [.draw, .bounceDown], "关于: stem draws, dot drops and bounces")
     expect(IconChoreography.choreo("gauge.with.dots.needle.67percent")!.rotation.contains { $0.value > 0 } && IconChoreography.choreo("gauge.with.dots.needle.67percent")!.rotation.contains { $0.value < 0 }, "needle overshoots")
 
-    // 实时题号.
-    let exam = LiveQuestion.make(step: "填写第 12/40 题", aiSolved: 0, aiTotal: 0)
-    expect(exam == LiveQuestion(current: 12, answered: 11, total: 40), "exam fill phase → current question")
-    expect(exam?.compact == "12/40" && exam?.line == "第 12 题 · 还差 28 题" && abs((exam?.fraction ?? 0) - 0.3) < 1e-9, "exam texts")
-    expect(LiveQuestion.make(step: "采集第 3/20 题", aiSolved: 0, aiTotal: 0) == nil, "collect phase is not answering")
-    let ai = LiveQuestion.make(step: "AI 答题", aiSolved: 12, aiTotal: 40)
-    expect(ai == LiveQuestion(current: nil, answered: 12, total: 40) && ai?.compact == "12/40" && ai?.line == "已答 12 / 40 题 · 还差 28 题", "AI → answered / total only")
-    expect(LiveQuestion.make(step: "第 2 个 · 视频", aiSolved: 0, aiTotal: 0) == nil, "no question while not answering")
-    expect(LiveQuestion.make(step: "填写第 0/40 题", aiSolved: 0, aiTotal: 0) == nil && LiveQuestion.make(step: "填写第 41/40 题", aiSolved: 0, aiTotal: 0) == nil
-           && LiveQuestion.make(step: "填写第 x/40 题", aiSolved: 0, aiTotal: 0) == nil, "only real numbers")
-    expect(LiveQuestion.make(step: "填写第 3/20 题", aiSolved: 5, aiTotal: 9)?.current == 3, "the page's own number wins")
-    expect(LiveQuestion.make(step: nil, aiSolved: 50, aiTotal: 40)?.answered == 40, "answered clamped")
-    expect(LiveQuestion(current: 40, answered: 39, total: 40).line == "第 40 题 · 还差 0 题", "last question")
+    // 实时题号 — 1.2 (32): questions actually FILLED so far, 「已答 n 题 · 还差 m−n 题」, compact n/m.
+    let exam = LiveQuestion.make(step: "填写第 12/40 题", pageFilled: 0, pageTotal: 0)
+    expect(exam == LiveQuestion(current: 12, answered: 11, total: 40), "exam filling question 12 → 11 filled")
+    expect(exam?.compact == "11/40" && exam?.line == "已答 11 题 · 还差 29 题" && abs((exam?.fraction ?? 0) - 11.0 / 40) < 1e-9, "exam texts")
+    expect(LiveQuestion.make(step: "填写第 1/40 题", pageFilled: 0, pageTotal: 0)?.compact == "0/40", "exam starts at 0, never at the total")
+    expect(LiveQuestion.make(step: "采集第 3/20 题", pageFilled: 0, pageTotal: 0) == nil, "collect phase is not answering")
+    expect(LiveQuestion.make(step: "第 2 个 · 视频", pageFilled: 0, pageTotal: 0) == nil, "no question while not answering")
+    expect(LiveQuestion.make(step: "填写第 0/40 题", pageFilled: 0, pageTotal: 0) == nil && LiveQuestion.make(step: "填写第 41/40 题", pageFilled: 0, pageTotal: 0) == nil
+           && LiveQuestion.make(step: "填写第 x/40 题", pageFilled: 0, pageTotal: 0) == nil, "only real numbers")
+    expect(LiveQuestion.make(step: "填写第 3/20 题", pageFilled: 20, pageTotal: 20)?.answered == 2, "考试 own fill state wins")
+    expect(LiveQuestion.make(step: nil, pageFilled: 50, pageTotal: 40)?.answered == 40, "filled clamped")
+    expect(LiveQuestion(current: nil, answered: 40, total: 40).line == "已答 40 题 · 还差 0 题", "all filled")
+    // 作业 (user IMG_0353 / 17:33 / 17:34): the exact stages 「AI 答题」 → 「填写答案」 → page confirm.
+    var counter = PageFillCounter(total: 40)
+    func workState(_ step: String) -> LiveQuestion? { LiveQuestion.make(step: step, pageFilled: counter.filled, pageTotal: counter.total) }
+    expect(workState("AI 答题")?.compact == "0/40" && workState("AI 答题")?.line == "已答 0 题 · 还差 40 题", "作业 starts at 0 / 40")
+    counter.answersReturned(38)    // model answered 38; 2 unsupported / failed the self-check → not given
+    expect(workState("填写答案")?.compact == "0/40", "answers handed over are not filled yet (no jump to the total)")
+    counter.pageConfirmed()        // page's confirm after filling
+    let filled = workState("填写答案")
+    expect(filled?.compact == "38/40" && filled?.line == "已答 38 题 · 还差 2 题" && abs((filled?.fraction ?? 0) - 0.95) < 1e-9, "filled = answers given; skipped ones not counted")
+    counter.pageConfirmed()
+    expect(counter.filled == 38, "a second confirm does not count again")
+    var over = PageFillCounter(total: 10)
+    over.answersReturned(99)
+    over.pageConfirmed()
+    expect(over.filled == 10, "never more than the page's questions")
+    expect(LiveQuestion.make(step: "填写答案", pageFilled: 0, pageTotal: 0) == nil, "nothing known → nothing shown")
 
     // 学习总览 lives in 进度 now; the guide says so.
     expect(FeatureCatalog.entry(\.studyOverview)!.what.contains("「进度」页") && !FeatureCatalog.entry(\.studyOverview)!.what.contains("工具栏"), "学习总览 in 进度")
@@ -1653,6 +1676,29 @@ do {
         expect(guide31.contains(phrase), "guide explains \(phrase)")
     }
     expect(!guide31.contains("课程页工具栏多一个"), "guide no longer points to the toolbar")
+
+    // 1.2 (32): every choreography plays as a clip of whole-glyph keyframes (no SF Symbols effects):
+    // each channel starts at rest (restart = frame 0) and ends at rest (finished = normal icon).
+    for (symbol, c) in IconChoreography.table {
+        let clip = IconClip.make(c)
+        for channel in IconClip.Channel.allCases {
+            let keys = clip.keys(channel)
+            expect(keys.first.map { $0.value == channel.rest && $0.duration == IconClip.restKey } ?? false, "\(symbol): \(channel) starts at rest")
+            expect(keys.last.map { abs($0.value - channel.rest) < 0.0001 || (channel == .fxRotation && abs($0.value) < 0.0001) } ?? false, "\(symbol): \(channel) ends at rest")
+        }
+        expect(clip.duration > 0.3 && clip.duration < 3, "\(symbol): clip length \(clip.duration)")
+        let draws = c.steps.contains { $0.fx == .draw }
+        expect(draws == (clip.reveal.count > 1), "\(symbol): draw-on → reveal mask")
+        expect(clip.swapSymbol == c.swap?.symbol, "\(symbol): morph → cross-fade")
+        if !c.steps.isEmpty {
+            let moving = [clip.fxRotation, clip.fxScale, clip.fxX, clip.fxY, clip.opacity, clip.reveal].contains { $0.count > 1 }
+            expect(moving, "\(symbol): its effects become clip keys")
+        }
+    }
+    // Two effects on one channel never overlap: the second starts when the first ends.
+    let seq = IconClip.timeline(0, [(0, [IconKey(value: 5, duration: 0.3, spring: false), IconKey(value: 0, duration: 0.3, spring: false)]),
+                                    (0.2, [IconKey(value: 3, duration: 0.2, spring: false), IconKey(value: 0, duration: 0.2, spring: false)])])
+    expect(seq.map(\.value) == [0, 5, 0, 3, 0] && abs(seq.reduce(0) { $0 + $1.duration } - (0.001 + 1.0)) < 0.0001, "clip channel serialises effects")
 
     // Dialog sizes (user IMG_0351): confirm card box ≤ 75 % of the layer; sheets = content + bar.
     expect(ConfirmCardLayout.box(container: 874) == 655 && ConfirmCardLayout.box(container: 0) == nil, "confirm card cap 75 %")

@@ -281,7 +281,7 @@ private struct AIProgressView: View {
     }
 }
 
-/// 1.2 (31): 「实时题号」 — 「第 12 题 · 还差 28 题」 (or 「已答 12 / 40 题 · 还差 28 题」) + bar.
+/// 1.2 (31): 「实时题号」. 1.2 (32): 「已答 12 题 · 还差 28 题」 (questions actually filled) + bar.
 private struct QuestionRow: View {
     let state: SolveActivityAttributes.ContentState
     let question: LiveQuestion

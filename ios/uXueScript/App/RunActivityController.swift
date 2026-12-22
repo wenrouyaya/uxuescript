@@ -224,6 +224,10 @@ final class RunActivityController {
                         run.stopReason = nil
                     }
                     run.snapshot = Self.merge(run.snapshot, snapshot)
+                    // 1.2 (32): the page's confirm after filling → its answers count as filled.
+                    if snapshot.waitingConfirm, snapshot.kind != .course, pageQuestions[id] != nil {
+                        pageQuestions[id]?.pageConfirmed()
+                    }
                     if run.startCompleted == nil && run.snapshot.chapter.total > 0 {
                         run.startCompleted = run.snapshot.chapter.completed
                     }
@@ -279,6 +283,7 @@ final class RunActivityController {
     }
 
     private func beginAccount(_ id: UUID, name: String, snapshot: LiveRunSnapshot) {
+        if snapshot.kind == .course { pageQuestions[id] = nil }
         if !runActive {
             // A new activity: forget the previous one's accounts (its activity is replaced on start).
             for task in grace.values { task.cancel() }
@@ -325,6 +330,7 @@ final class RunActivityController {
     }
 
     private func endAccount(_ id: UUID, outcome: Outcome) {
+        pageQuestions[id] = nil
         guard var run = runs[id], run.isLive else { return }
         grace.removeValue(forKey: id)?.cancel()
         // run.snapshot already holds the last running state (every status change refreshes);
@@ -411,6 +417,25 @@ final class RunActivityController {
     }
 
     // MARK: AI answering (called by SolveTracker)
+
+    /// 1.2 (32, user IMG_0353 / 17:33 / 17:34): 「实时题号」 for 作业 — the questions of the page that
+    /// asked (`solve_questions`, counted natively from the received question list), starting at 0
+    /// filled; the answers handed back are counted as filled only when the page's own confirm shows
+    /// (its fill is done — the page reports no per-question step). Build 31 showed nothing in the
+    /// 「填写答案」 stage, and during the AI request the model's answer count (the total at once).
+    /// Per account; dropped when its run begins or ends.
+    private var pageQuestions: [UUID: PageFillCounter] = [:]
+
+    func pageQuestionsReceived(accountID: UUID, total: Int) {
+        guard total > 0 else { return }
+        pageQuestions[accountID] = PageFillCounter(total: total)
+        if runs[accountID]?.isLive != true { refresh() }
+        pushUpdate(immediately: true)
+    }
+
+    func pageQuestionsAnswered(accountID: UUID, answered: Int) {
+        pageQuestions[accountID]?.answersReturned(answered)
+    }
 
     /// The solver is about to send the first batch. Returns nil when the account has no run.
     func solveStarted(accountID: UUID, questions: Int, batches: Int) -> UUID? {
@@ -529,11 +554,12 @@ final class RunActivityController {
             video = candidate
         }
         let taskPoint = phase == .running ? Self.taskPoint(snapshot.step) : nil
-        // 1.2 (31): 「实时题号」 while answering — the exam's own current question (native exam state,
-        // via the step 「填写第 n/m 题」) or the AI request's answered / total; nothing else.
-        let question = features.liveQuestion && phase == .running
-            ? LiveQuestion.make(step: snapshot.step, aiSolved: jobs.reduce(0) { $0 + $1.solvedQuestions },
-                                aiTotal: jobs.reduce(0) { $0 + $1.totalQuestions })
+        // 1.2 (32): the 作业 / 考试 page's own question list (never for 课程 / 章节测验 runs).
+        let page = snapshot.kind != .course ? pageQuestions[primary.accountID] : nil
+        // 1.2 (31): 「实时题号」 while answering. 1.2 (32): questions actually FILLED so far — the exam's
+        // native state (step 「填写第 k/m 题」 → k−1) or the page's fill counter; never the AI count.
+        let question = features.liveQuestion && (phase == .running || phase == .waiting)
+            ? LiveQuestion.make(step: snapshot.step, pageFilled: page?.filled ?? 0, pageTotal: page?.total ?? 0)
             : nil
         let today = DailyStatsStore.shared.today(primary.accountID)
         let hasToday = today.chapters > 0 || today.questions > 0
@@ -751,7 +777,16 @@ final class SolveTracker {
                 self?.batchFinished(answered: answered, failed: failed)
             },
             // 1.2 Beta (27): lets the solver look up this account's page (DeepSeek web routing).
-            accountID: accountID)
+            accountID: accountID,
+            // 1.2 (32): the page's question count / returned answers (「实时题号」 for 作业).
+            received: { @MainActor [weak self] total in
+                guard let self else { return }
+                RunActivityController.shared.pageQuestionsReceived(accountID: self.accountID, total: total)
+            },
+            returned: { @MainActor [weak self] answered in
+                guard let self else { return }
+                RunActivityController.shared.pageQuestionsAnswered(accountID: self.accountID, answered: answered)
+            })
     }
 
     private func started(questions: Int, batches: Int) {

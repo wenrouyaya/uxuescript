@@ -33,7 +33,8 @@ struct FeatureToggleRow: View {
             features[keyPath: entry.key] = value
             app.setFeatures(features)
         })) {
-            SettingsIcon(entry.title, symbol: entry.symbol, color: FeatureColors.color(entry.color))
+            SettingsIcon(entry.title, symbol: entry.symbol, color: FeatureColors.color(entry.color),
+                         replay: app.config.features[keyPath: entry.key] ? 1 : 0)
         }
         .iconRow()
         // 1.2 (31): while 「全部动画」 is off its sub-switches are greyed out; their values are kept.
