@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...29).reversed()), "every build 29 → 1, newest first")
-    for build in 1...29 {
+    expect(all.map(\.build) == Array((1...30).reversed()), "every build 30 → 1, newest first")
+    for build in 1...30 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 29 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 30 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 4, "build \(release.build) has 2–4 summary lines")
@@ -714,7 +714,18 @@ do {
     let b28Release = all.first { $0.build == 28 }!
     // 1.2 Beta (29): b28 records the commit it was built from (b63f390, CI run 50783854591).
     expect(b28Release.commit == "b63f390", "b28 commit is the built commit")
-    let b29Release = ReleaseHistory.current
+    // 1.2 Beta (30): b29 records the commit it was built from (9cdac2c, CI run 50794210452).
+    let b29Release = all.first { $0.build == 29 }!
+    expect(b29Release.commit == "9cdac2c", "b29 commit is the built commit")
+    let b30Release = ReleaseHistory.current
+    expect(b30Release.build == 30 && b30Release.title == "1.2 Beta (30)" && b30Release.version == "1.2 Beta", "b30 is 1.2 Beta (30)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "30") == "1.2 Beta (30)", "display 1.2 Beta (30)")
+    let b30 = (b30Release.notes + b30Release.sections.flatMap(\.items)).joined()
+    for phrase in ["不再发送任何通知", "静默", "3 秒", "视频进度", "分阶段图标", "本地答案缓存", "学习总览", "回到前台时显示欢迎",
+                   "不再停在已取消", "动效与触感", "减弱动态效果", "1.2 Beta (30)"] {
+        expect(b30.contains(phrase), "b30 describes \(phrase)")
+    }
+    expect(!b30.contains("1.3") && !b30.contains("正式版"), "b30 stays 1.2 Beta")
     expect(b29Release.build == 29 && b29Release.title == "1.2 Beta (29)" && b29Release.version == "1.2 Beta", "b29 is 1.2 Beta (29)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "29") == "1.2 Beta (29)", "display 1.2 Beta (29)")
     let b29 = (b29Release.notes + b29Release.sections.flatMap(\.items)).joined()
