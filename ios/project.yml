@@ -115,11 +115,29 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  uXueScriptUITests:
+    # SMOKE ONLY (branch ios-smoke-b31).
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: uXueScript
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: top.wenrouyaya.uxs.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: uXueScript
 schemes:
   uXueScript:
     build:
       targets:
         uXueScript: all
+        uXueScriptUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - uXueScriptUITests
     run:
       config: Debug
     archive:
