@@ -726,10 +726,12 @@ do {
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "32") == "1.2 (32)", "later builds stay 1.2")
     let b31 = (b31Release.notes + b31Release.sections.flatMap(\.items)).joined()
     for phrase in ["1.2 Beta (27)–(30)", "全部动画", "图标动效", "实时题号", "第 12 题 · 还差 28 题", "二级页", "掉帧", "进度」页",
-                   "实验", "学习总览", "DeepSeek 网页版", "1.2 (31)", "滚动到屏幕上"] {
+                   "实验", "学习总览", "DeepSeek 网页版", "1.2 (31)", "滚动到屏幕上",
+                   "提示框高度贴合文字", "弹出页高度贴合内容", "动画页滚动更顺"] {
         expect(b31.contains(phrase), "b31 describes \(phrase)")
     }
     expect(!b31.contains("1.3") && !b31.contains("Beta (31)"), "b31 is 1.2, not Beta / 1.3")
+    expect(b31Release.commit == "77f72d7", "b31 records its feature commit (Info.plist UXSBuildCommit shows the built one)")
     expect(b30Release.build == 30 && b30Release.title == "1.2 Beta (30)" && b30Release.version == "1.2 Beta", "b30 is 1.2 Beta (30)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "30") == "1.2 Beta (30)", "display 1.2 Beta (30)")
     let b30 = (b30Release.notes + b30Release.sections.flatMap(\.items)).joined()
