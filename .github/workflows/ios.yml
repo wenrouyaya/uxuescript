@@ -238,6 +238,38 @@ jobs:
           done
           # 实时题号 reads only native state (step from the exam state / AI counters); Web/ untouched.
           grep -q "LiveQuestion.make(step: snapshot.step" ios/uXueScript/App/RunActivityController.swift
+          # 1.2 (33) — user-approved exception (2026-12-22 17:55) to "don't touch injected/": ONLY work.js
+          # (the 作业 fill script) changes since 1.2 (32) fd3eb0d, and only by the per-question
+          # `fillProgress` message (wraps lastFilled.push, try/catch, restored after the page is filled).
+          test -z "$(git diff --name-only fd3eb0d HEAD -- injected | grep -vxF injected/chaoxing/work.js)" \
+            || { echo "injected/ changed beyond the approved 1.2 (33) work.js hook"; exit 1; }
+          REMOVED="$(git diff -U0 fd3eb0d HEAD -- injected/chaoxing/work.js | grep -E '^-[^-]' || true)"
+          test "$REMOVED" = "$(printf '%s\n' '-import { answerPage } from "@injected/chaoxing/questions/page.js";' '-    skipped = await answerPage(form, SELECTORS.workExam, true);')" \
+            || { echo "work.js: only the import and the answerPage call may be replaced"; printf '%s\n' "$REMOVED"; exit 1; }
+          if git diff -U0 fd3eb0d HEAD -- injected/chaoxing/work.js | grep -E '^\+[^+]' | grep -E 'setTimeout|sleep\(|wait\.|\.click\(|saveWork|submit|confirm\('; then
+            echo "work.js: the fill-progress hook must not add waits, clicks, saves or prompts"; exit 1; fi
+          test "$(grep -c 'uxs:fillProgress' injected/chaoxing/work.js)" = "1"
+          grep -q 'if (sent && typeof sent.catch === "function") sent.catch(() => {});' injected/chaoxing/work.js
+          grep -q 'const restoreProgress = reportFillProgress(form);' injected/chaoxing/work.js
+          # The app reads the message from its log (no Web/ change) and coalesces the Live Activity updates.
+          grep -q 'message.hasPrefix("\[uxs:fillProgress\] "), let tap = AppLog.fillProgressTap' ios/uXueScript/Core/Logger.swift
+          grep -q "AppLog.fillProgressTap = { line in" ios/uXueScript/App/RunActivityController.swift
+          grep -q "fillThrottle.schedule(at: Date(), final: final)" ios/uXueScript/App/RunActivityController.swift
+          # 1.2 (33): icon clips bigger / slower through the two IconMotion knobs; part-drawn icons are paths +
+          # transforms only (no SF Symbols, no symbol effects, no touches); the 课程 cover's icons are the same
+          # clips (no .symbolEffect(.bounce)), started by the cover itself, never by the web page.
+          grep -q "static let amplitude = 1.6" ios/uXueScript/Welcome/IconChoreography.swift
+          grep -q "static let pace = 1.5" ios/uXueScript/Welcome/IconChoreography.swift
+          if grep -nE "symbolEffect|Image\(systemName|Gesture|onTapGesture|import Lottie" ios/uXueScript/UI/PartIconView.swift ios/uXueScript/Welcome/PartIcons.swift | grep -vE "^[^:]+:[0-9]+: *///?"; then
+            echo "part icons: paths and transforms only"; exit 1; fi
+          test "$(grep -c "allowsHitTesting(false)" ios/uXueScript/UI/PartIconView.swift)" -ge 2
+          if grep -n "symbolEffect(.bounce" ios/uXueScript/UI/CourseCoverView.swift; then echo "cover icons use the icon clips"; exit 1; fi
+          grep -qF 'motionKey: \.symbolMotion, autoPlay: false)' ios/uXueScript/UI/CourseCoverView.swift
+          if grep -rnE "CoverIcon|PartIcon|AnimatedSymbol" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
+            echo "no icon animation on the 课程 web page"; exit 1; fi
+          # Icons start only when really on screen (measured against the page's scroll viewport).
+          grep -qF '.environment(\.iconViewport, viewport)' ios/uXueScript/UI/GlassPage.swift
+          grep -q "IconVisibilityGate.fraction(minY:" ios/uXueScript/UI/SettingsIcon.swift
           # The scroll-fix script parses.
           python3 -c "import sys;s=open('ios/uXueScript/Bridge/ScrollFix.swift').read();open(sys.argv[1],'w').write(s.split('#\"\"\"\n',1)[1].split('\n\"\"\"#',1)[0])" "$RUNNER_TEMP/scrollfix.js"
           node --check "$RUNNER_TEMP/scrollfix.js"
@@ -264,6 +296,7 @@ jobs:
             ios/uXueScript/Welcome/RunSummary.swift ios/uXueScript/Welcome/UsageGuide.swift \
             ios/uXueScript/Welcome/Features.swift ios/uXueScript/Welcome/StudyOverview.swift \
             ios/uXueScript/Welcome/SettingsLayout.swift ios/uXueScript/Welcome/IconChoreography.swift \
+            ios/uXueScript/Welcome/PartIcons.swift \
             ios/Shared/LiveStage.swift \
             ios/Tests/WelcomeLogicTests/main.swift \
             -o "$RUNNER_TEMP/welcome-logic-tests"

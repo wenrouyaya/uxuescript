@@ -298,6 +298,9 @@ enum RowMetrics {
     /// Build 26: one icon column for every icon + text row (settings badges, 关于 features, list
     /// buttons with a symbol): a fixed 28 pt box, symbol centred in it, 14 pt to the text.
     static let iconColumn: CGFloat = 28
+    /// 1.2 (33): layout box of a part-drawn icon inside the 28 pt badge (the drawing may overshoot it
+    /// while it plays).
+    static let partIconSize: CGFloat = 19
     static let iconSpacing: CGFloat = 14
     /// Text leading of an icon row (padding + 28 pt icon column + 14 pt spacing).
     static let iconTextLeading: CGFloat = horizontalPadding + iconColumn + iconSpacing
@@ -715,6 +718,8 @@ struct GlassPageStack<Content: View>: View {
     var lazy: Bool
     /// 1.2 (31): whether the scroll view is moving (icons wait until it settles).
     @State private var moving = false
+    /// 1.2 (33): the visible band of the scroll view — icons start only when they are really in it.
+    @State private var viewport = IconViewport(top: 0, bottom: 0)
 
     init(lazy: Bool = false, @ViewBuilder content: () -> Content) {
         self.lazy = lazy
@@ -738,6 +743,13 @@ struct GlassPageStack<Content: View>: View {
                 .padding(.bottom, 32)
             }
         }
+        .coordinateSpace(.named(IconViewport.space))
+        .onGeometryChange(for: IconViewport.self) { proxy in
+            IconViewport(top: proxy.safeAreaInsets.top, bottom: proxy.size.height - proxy.safeAreaInsets.bottom)
+        } action: { band in
+            viewport = band
+        }
+        .environment(\.iconViewport, viewport)
         .environment(\.scrollMoving, moving)
         .onScrollPhaseChange { _, phase in
             if moving != phase.isScrolling { moving = phase.isScrolling }

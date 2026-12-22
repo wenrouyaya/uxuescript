@@ -1,7 +1,7 @@
 import { config } from "@injected/chaoxing/runtime.js";
 import { wait, sleep } from "@injected/utils/async.js";
 import { invoke, confirm } from "@injected/utils/backend.js";
-import { answerPage } from "@injected/chaoxing/questions/page.js";
+import { answerPage, lastFilled } from "@injected/chaoxing/questions/page.js";
 import { SELECTORS } from "@injected/chaoxing/selectors.js";
 import { reviewBeforeSubmit } from "@injected/chaoxing/questions/review.js";
 const page =
@@ -70,6 +70,54 @@ const submitWork = async () => {
 };
 
 /**
+ * uXueScript iOS 1.2 (33)：作业逐题进度（实时活动「已答 n 题」）。page.js 每真正填好一题才会
+ * `lastFilled.push` 一次（跳过、需人工处理、未通过自查的题不会），这里在那之后经日志通道告诉应用
+ * `{type: "fillProgress", filled, total}`；任何错误都吞掉，绝不打断填写。返回还原函数。
+ * @param {Element} form
+ * @returns {() => void}
+ */
+const reportFillProgress = (form) => {
+  try {
+    const total = form.querySelectorAll(SELECTORS.workExam.question).length;
+    const internals =
+      /** @type {Window & {__TAURI_INTERNALS__?: {metadata?: {currentWebview?: {label?: string}}}}} */ (
+        window
+      ).__TAURI_INTERNALS__;
+    const webview = internals?.metadata?.currentWebview?.label ?? "";
+    const push = lastFilled.push;
+    /** @param {...{id: string, kind: string, content: string}} items */
+    lastFilled.push = function (...items) {
+      const filled = push.apply(this, items);
+      try {
+        const message = JSON.stringify({
+          type: "fillProgress",
+          filled,
+          total,
+          webview,
+        });
+        const sent = invoke?.("plugin:log|log", {
+          level: 3,
+          message: `[uxs:fillProgress] ${message}`,
+        });
+        if (sent && typeof sent.catch === "function") sent.catch(() => {});
+      } catch {
+        // 进度只是显示用，出错就不报。
+      }
+      return filled;
+    };
+    return () => {
+      try {
+        delete (/** @type {{push?: unknown}} */ (lastFilled).push);
+      } catch {
+        // 还原失败不影响作业。
+      }
+    };
+  } catch {
+    return () => {};
+  }
+};
+
+/**
  * 确认启动后提取整份作业、请求后端求解、填写并暂存；默认不自动提交。
  * uXueScript iOS 1.1「作业全部作答后自动提交」（默认关闭）：开启且每道题都有答案时自动提交，
  * 开启「提交前复核」时先请用户确认。
@@ -99,7 +147,12 @@ export const main = async () => {
     )
       return;
     const form = await wait.element(null, SELECTORS.workExam.form, document);
-    skipped = await answerPage(form, SELECTORS.workExam, true);
+    const restoreProgress = reportFillProgress(form);
+    try {
+      skipped = await answerPage(form, SELECTORS.workExam, true);
+    } finally {
+      restoreProgress();
+    }
     await saveWork();
     if (config.autoSubmitWork && skipped.length === 0) {
       if (await reviewBeforeSubmit("作业")) {

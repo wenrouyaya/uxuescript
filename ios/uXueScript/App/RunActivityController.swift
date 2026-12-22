@@ -148,6 +148,13 @@ final class RunActivityController {
                 MainActor.assumeIsolated { RunActivityController.shared.noteBeat(line, at: date) }
             }
         }
+        // 1.2 (33): the 作业 page's per-question fill count (work.js logs it after each filled question).
+        AppLog.fillProgressTap = { line in
+            guard let parsed = FillProgressMessage.parse(line) else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { RunActivityController.shared.pageFillProgress(parsed) }
+            }
+        }
         enqueue {
             let stale = TaskActivity.activities
             guard !stale.isEmpty else { return }
@@ -435,6 +442,43 @@ final class RunActivityController {
 
     func pageQuestionsAnswered(accountID: UUID, answered: Int) {
         pageQuestions[accountID]?.answersReturned(answered)
+    }
+
+    /// 1.2 (33): 「实时题号」 per filled question — the page's own message after each question it really
+    /// filled (n from 0, +1 each). Updates are coalesced (≥ 0.5 s apart, the last one always sent); if
+    /// no message arrives, the page's confirm still sets the count (b32 fallback).
+    private var fillThrottle = FillProgressThrottle()
+    private var fillTrailing: Task<Void, Never>?
+
+    func pageFillProgress(_ message: FillProgressMessage.Parsed) {
+        let id = message.account
+        if pageQuestions[id] == nil {
+            guard message.total > 0 else { return }
+            pageQuestions[id] = PageFillCounter(total: message.total)
+        }
+        guard var counter = pageQuestions[id] else { return }
+        let before = counter.filled
+        counter.progress(filled: message.filled)
+        pageQuestions[id] = counter
+        if counter.filled == before && !counter.isComplete { return }
+        pushFillProgress(final: counter.isComplete)
+    }
+
+    private func pushFillProgress(final: Bool) {
+        guard let delay = fillThrottle.schedule(at: Date(), final: final) else { return }
+        if delay <= 0 {
+            fillTrailing?.cancel()
+            fillTrailing = nil
+            pushUpdate(immediately: true)
+            return
+        }
+        fillTrailing = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            self.fillTrailing = nil
+            self.fillThrottle.fired(at: Date())
+            self.pushUpdate(immediately: true)
+        }
     }
 
     /// The solver is about to send the first batch. Returns nil when the account has no run.

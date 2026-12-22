@@ -34,6 +34,10 @@ final class AppLog: ObservableObject {
     /// for the Live Activity's 视频进度). Set once by RunActivityController.
     static var keepaliveTap: ((String, Date) -> Void)?
 
+    /// 1.2 (33): receives the 作业 page's `[uxs:fillProgress] …` lines (per-question fill count for the
+    /// Live Activity's 实时题号). Set once by RunActivityController.
+    static var fillProgressTap: ((String) -> Void)?
+
     @Published private(set) var entries: [LogEntry] = []
 
     private let queue = DispatchQueue(label: "top.wenrouyaya.uxs.log")
@@ -94,6 +98,7 @@ final class AppLog: ObservableObject {
         if target == "webview" && level == .error { RunTallyCounter.shared.note(message) }
         let date = Date()
         if target == "keepalive", let tap = AppLog.keepaliveTap { tap(message, date) }
+        if target == "webview", message.hasPrefix("[uxs:fillProgress] "), let tap = AppLog.fillProgressTap { tap(message) }
         let line = "[\(AppLog.lineFormatter.string(from: date)) \(level.name) \(target)] \(message)\n"
         queue.async { [weak self] in
             self?.handle?.write(Data(line.utf8))

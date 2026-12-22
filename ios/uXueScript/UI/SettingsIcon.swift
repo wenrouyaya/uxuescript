@@ -22,7 +22,7 @@ struct SettingsIcon: View {
         // the title (`RowMetrics.iconTextLeading`), like iOS Settings.
         HStack(alignment: .center, spacing: RowMetrics.iconSpacing) {
             // 1.2 (32): the badge never takes touches — the whole row's tap is the row's action.
-            AnimatedSymbol(symbol: symbol, id: title, replay: replay)
+            AnimatedSymbol(symbol: symbol, id: title, replay: replay, size: RowMetrics.partIconSize)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: RowMetrics.iconColumn, height: RowMetrics.iconColumn)
@@ -152,32 +152,101 @@ struct IconLook {
 /// plain `Image(systemName:)`, no `symbolEffect`, no symbol content transition (build 31's live SF
 /// Symbols effects crashed RenderBox on iOS 27.0.1). It never takes touches (`allowsHitTesting(false)`):
 /// the row's own tap always acts (navigate / toggle) and, for in-place rows, `replay` changes as a side
-/// effect and restarts the clip from frame 0 (a restart replaces a running clip, never stacks). Plays once
-/// per page visit when it first scrolls into view, after the push and after scrolling stops; the finished
-/// clip rests on the normal icon. Off with 「图标动效」, 「全部动画」 or 「减弱动态效果」 → a still symbol.
+/// effect and restarts the clip from frame 0 (a restart replaces a running clip, never stacks). The
+/// finished clip rests on the normal icon. Off with its switch (「图标动效」 / 「封面图标动效」), 「全部动画」
+/// or 「减弱动态效果」 → a still icon.
+/// 1.2 (33): with a `size`, symbols that have a part drawing (PartIconLibrary) are drawn as our own
+/// vector icon whose parts move separately (PartIconView); amplitude / pace come from IconMotion. An icon
+/// plays only when ≥ 60 % of it is inside the page's scroll viewport (IconVisibilityGate: measured
+/// against the viewport of the GlassPageStack it sits in), once per page visit, after the push and when
+/// scrolling has stopped; off-screen rows never play. `autoPlay: false` (课程封面) plays on `replay` only.
 struct AnimatedSymbol: View {
     let symbol: String
     let id: String
     var replay: Int = 0
+    /// Layout size of a part-drawn icon (nil = SF Symbol glyph clip, sized by the font).
+    var size: CGFloat? = nil
+    /// The switch that turns this icon's motion on (设置: 「图标动效」; 课程封面: 「封面图标动效」).
+    var motionKey: WritableKeyPath<FeaturesConfig, Bool> = \.settingsIconMotion
+    /// Plays when scrolled into view (pages) — false: only when `replay` changes (课程封面).
+    var autoPlay = true
 
     @Environment(\.features) private var features
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.pageVisit) private var visit
     @Environment(\.pageVisitToken) private var visitToken
     @Environment(\.scrollMoving) private var scrollMoving
+    @Environment(\.iconViewport) private var viewport
 
     @State private var plays = 0
-    @State private var visible = false
-    @State private var pending = false
-    @State private var work = 0
+    /// Visibility bookkeeping that changes on every scroll frame: kept out of the view's state so
+    /// scrolling never re-renders the icon (only `plays` does).
+    @State private var box = IconPlayBox()
+
+    private var motionOn: Bool { features.motion(motionKey, reduceMotion: reduceMotion) }
+
+    private var part: PartIcon? {
+        guard size != nil else { return nil }
+        return PartIconLibrary.played[symbol]
+    }
 
     private var choreo: IconChoreo? {
-        features.motion(\.settingsIconMotion, reduceMotion: reduceMotion) ? IconChoreography.choreo(symbol) : nil
+        motionOn ? IconChoreography.choreo(symbol) : nil
     }
 
     var body: some View {
+        tracked
+            .onChange(of: scrollMoving) { _, moving in
+                apply(box.gate.scrollChanged(scrolling: moving))
+            }
+            .onChange(of: visitToken) { _, _ in
+                // A new visit of a page that kept this icon on screen (e.g. back from a sub-page).
+                apply(box.gate.newVisit(scrolling: scrollMoving))
+            }
+            .onChange(of: viewport) { _, band in
+                guard let band, let frame = box.frame else { return }
+                measure(frame, band)
+            }
+            // The row's own action changed something in place (a switch) / the cover replays: frame 0.
+            .onChange(of: replay) { _, _ in
+                box.work += 1
+                box.gate.fired()
+                plays += 1
+            }
+            .onDisappear {
+                box.work += 1
+                _ = box.gate.update(fraction: 0, scrolling: false)
+            }
+    }
+
+    @ViewBuilder
+    private var tracked: some View {
+        if autoPlay && motionOn {
+            if viewport != nil {
+                drawing
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        proxy.frame(in: .named(IconViewport.space))
+                    } action: { frame in
+                        box.frame = frame
+                        if let viewport { measure(frame, viewport) }
+                    }
+            } else {
+                drawing
+                    .onScrollVisibilityChange(threshold: IconVisibilityGate.threshold) { isVisible in
+                        apply(box.gate.update(fraction: isVisible ? 1 : 0, scrolling: scrollMoving))
+                    }
+            }
+        } else {
+            drawing
+        }
+    }
+
+    @ViewBuilder
+    private var drawing: some View {
         Group {
-            if let choreo {
+            if let part, let size {
+                PartIconView(icon: part, size: size, plays: plays, animated: motionOn)
+            } else if let choreo {
                 animated(choreo, IconClip.make(choreo))
             } else {
                 Image(systemName: symbol)
@@ -186,8 +255,14 @@ struct AnimatedSymbol: View {
         .allowsHitTesting(false)
     }
 
+    private func measure(_ frame: CGRect, _ band: IconViewport) {
+        let fraction = IconVisibilityGate.fraction(minY: frame.minY, maxY: frame.maxY, top: band.top, bottom: band.bottom)
+        apply(box.gate.update(fraction: fraction, scrolling: scrollMoving))
+    }
+
     private func animated(_ c: IconChoreo, _ clip: IconClip) -> some View {
         let anchor = Self.anchor(c.anchor)
+        let reveals = clip.reveal.count > 1
         return Image(systemName: symbol)
             .keyframeAnimator(initialValue: IconLook(), trigger: plays) { _, look in
                 ZStack {
@@ -200,9 +275,8 @@ struct AnimatedSymbol: View {
                             .scaleEffect(0.8 + 0.2 * look.mix)
                     }
                 }
-                .mask(alignment: .leading) {
-                    Rectangle().scaleEffect(x: max(0, min(1, look.reveal)), y: 1, anchor: .leading)
-                }
+                // 1.2 (33): the only mask is the draw-on reveal, and only for icons that draw on.
+                .modifier(RevealMask(active: reveals, reveal: look.reveal))
                 .opacity(look.opacity)
             } keyframes: { _ in
                 KeyframeTrack(\IconLook.opacity) { for key in clip.opacity { Self.frame(key) } }
@@ -224,56 +298,32 @@ struct AnimatedSymbol: View {
                 KeyframeTrack(\IconPose.fxX) { for key in clip.fxX { Self.frame(key) } }
                 KeyframeTrack(\IconPose.fxY) { for key in clip.fxY { Self.frame(key) } }
             }
-        .onScrollVisibilityChange(threshold: 0.6) { isVisible in
-            visible = isVisible
-            if !isVisible {
-                pending = false
-                work += 1
-            } else if scrollMoving {
-                pending = true
-            } else {
-                appear()
-            }
-        }
-        .onChange(of: scrollMoving) { _, moving in
-            if !moving, pending, visible {
-                pending = false
-                appear()
-            }
-        }
-        .onChange(of: visitToken) { _, _ in
-            // A new visit of a page that kept this icon on screen (e.g. back from a sub-page).
-            if visible { appear() }
-        }
-        // The row's own action changed something in place (a switch): restart from frame 0.
-        .onChange(of: replay) { _, _ in start(after: 0) }
-        .onDisappear { work += 1 }
     }
 
+    /// 1.2 (33): springs respond at IconMotion's pace, so a slower clip still overshoots and settles.
     private static func frame(_ key: IconKey) -> SpringKeyframe<Double> {
-        SpringKeyframe(key.value, duration: key.duration, spring: key.spring ? .bouncy : .smooth)
+        SpringKeyframe(key.value, duration: key.duration,
+                       spring: key.spring ? .bouncy(duration: IconMotion.springResponse) : .smooth(duration: IconMotion.springResponse))
     }
 
-    private func appear() {
-        if let visit {
-            guard visit.claim(id + "|" + symbol) else { return }
-            start(after: visit.staggerDelay())
-        } else {
-            start(after: 0.05)
-        }
-    }
-
-    /// One clip = one trigger change; a newer start cancels a pending older one.
-    private func start(after delay: TimeInterval) {
-        work += 1
-        let token = work
-        if delay <= 0 {
-            plays += 1
+    private func apply(_ action: IconVisibilityGate.Action) {
+        switch action {
+        case .stay:
             return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            guard token == work, visible else { return }
-            plays += 1
+        case .cancel:
+            box.work += 1
+        case .schedule:
+            box.work += 1
+            let token = box.work
+            let delay = visit?.staggerDelay() ?? 0.05
+            let key = id + "|" + symbol
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard token == box.work, box.gate.visible else { return }
+                box.gate.fired()
+                // Once per page visit, also across lazily rebuilt rows.
+                if let visit, !visit.claim(key) { return }
+                plays += 1
+            }
         }
     }
 
@@ -285,5 +335,48 @@ struct AnimatedSymbol: View {
         case .bottomLeading: return .bottomLeading
         case .bottomTrailing: return .bottomTrailing
         }
+    }
+}
+
+/// 1.2 (33): the draw-on reveal (left → right) — the only mask an icon clip ever gets.
+private struct RevealMask: ViewModifier {
+    let active: Bool
+    let reveal: Double
+
+    func body(content: Content) -> some View {
+        if active {
+            content.mask(alignment: .leading) {
+                Rectangle().scaleEffect(x: max(0, min(1, reveal)), y: 1, anchor: .leading)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// 1.2 (33): per-icon bookkeeping that must not re-render the view (frame on every scroll frame, gate,
+/// pending start token).
+final class IconPlayBox {
+    var gate = IconVisibilityGate()
+    var frame: CGRect?
+    var work = 0
+}
+
+/// 1.2 (33): the visible band of a GlassPageStack's scroll view (its frame minus the bars), in the
+/// `IconViewport.space` coordinate space; icons measure themselves against it.
+struct IconViewport: Equatable {
+    static let space = "uxs.iconViewport"
+    var top: CGFloat
+    var bottom: CGFloat
+}
+
+private struct IconViewportKey: EnvironmentKey {
+    static let defaultValue: IconViewport? = nil
+}
+
+extension EnvironmentValues {
+    var iconViewport: IconViewport? {
+        get { self[IconViewportKey.self] }
+        set { self[IconViewportKey.self] = newValue }
     }
 }

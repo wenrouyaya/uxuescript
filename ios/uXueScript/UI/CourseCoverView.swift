@@ -61,6 +61,8 @@ private struct CourseCoverContent: View {
     @ObservedObject private var board = CoverRunBoard.shared
     @State private var pending: CourseWebAction?
     @State private var choosingSpeed = false
+    /// 1.2 (33): taps on 「进入课程」 (its arrow icon replays from frame 0).
+    @State private var enterTaps = 0
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.features) private var motionFeatures
     /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
@@ -233,8 +235,7 @@ private struct CourseCoverContent: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             if menu {
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption2.weight(.semibold))
+                CoverIcon(symbol: "chevron.up.chevron.down", base: 12, style: .caption2)
                     .foregroundStyle(.secondary)
             }
         }
@@ -290,7 +291,7 @@ private struct CourseCoverContent: View {
                         Text(started, style: .timer)
                             .monospacedDigit()
                     } icon: {
-                        Image(systemName: "clock")
+                        CoverIcon(symbol: "clock", base: 17, style: .subheadline)
                     }
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -309,7 +310,7 @@ private struct CourseCoverContent: View {
                     Text(summary)
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
-                    Image(systemName: "list.bullet.clipboard")
+                    CoverIcon(symbol: "list.bullet.clipboard", base: 17, style: .subheadline)
                 }
                 .font(.subheadline.weight(.medium))
                 // Build 25 (user): in-page hints never animate.
@@ -405,11 +406,12 @@ private struct CourseCoverContent: View {
         GlassEffectContainer(spacing: 12) {
             HStack(spacing: 10) {
                 Button {
+                    enterTaps += 1
                     tap(.enter)
                 } label: {
                     HStack(spacing: 8) {
                         Text("进入课程")
-                        Image(systemName: "arrow.right")
+                        CoverIcon(symbol: "arrow.right", base: 20, style: .headline, tap: enterTaps)
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity)
@@ -423,7 +425,7 @@ private struct CourseCoverContent: View {
                         Text(started, style: .timer)
                             .monospacedDigit()
                     } icon: {
-                        Image(systemName: "clock")
+                        CoverIcon(symbol: "clock", base: 17, style: .subheadline)
                     }
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14)
@@ -502,11 +504,12 @@ private struct CourseCoverContent: View {
                 }
             }
             Button {
+                enterTaps += 1
                 tap(.enter)
             } label: {
                 HStack(spacing: 8) {
                     Text("进入课程")
-                    Image(systemName: "arrow.right")
+                    CoverIcon(symbol: "arrow.right", base: 20, style: .headline, tap: enterTaps)
                 }
                 .font(.headline)
                 .frame(maxWidth: .infinity)
@@ -546,15 +549,13 @@ private struct CourseCoverContent: View {
     private var tiles: some View {
         let speed = CourseOptionStops.speedLabel(CourseOptionStops.speedIndex(app.config.options.lockSpeed))
         return HStack(spacing: 10) {
-            QuickTile(title: "学习通首页", accessibility: "学习通首页") {
-                Image(systemName: "house")
-                    .font(.title2.weight(.medium))
+            QuickTile(title: "学习通首页", accessibility: "学习通首页") { taps in
+                CoverIcon(symbol: "house", base: 27, style: .title2, tap: taps)
             } action: { tap(.home) }
-            QuickTile(title: "刷新网页", accessibility: "刷新网页") {
-                Image(systemName: "arrow.clockwise")
-                    .font(.title2.weight(.medium))
+            QuickTile(title: "刷新网页", accessibility: "刷新网页") { taps in
+                CoverIcon(symbol: "arrow.clockwise", base: 27, style: .title2, tap: taps)
             } action: { tap(.reload) }
-            QuickTile(title: "倍速", accessibility: "视频倍速 \(speed)") {
+            QuickTile(title: "倍速", accessibility: "视频倍速 \(speed)") { _ in
                 Text(speed)
                     .font(.system(speedStyle(speed), design: .rounded).weight(.semibold))
                     .monospacedDigit()
@@ -678,14 +679,10 @@ private struct StatTile: View {
 private struct QuickTile<Icon: View>: View {
     let title: String
     let accessibility: String
-    @ViewBuilder var icon: Icon
+    /// 1.2 (33): gets the tile's tap count (its icon replays from frame 0 on each tap).
+    @ViewBuilder var icon: (Int) -> Icon
     let action: () -> Void
 
-    @Environment(\.features) private var features
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.features) private var motionFeatures
-    /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
-    private var reduceMotion: Bool { !motionFeatures.animates(reduceMotion: systemReduceMotion) }
     @State private var taps = 0
 
     var body: some View {
@@ -694,10 +691,9 @@ private struct QuickTile<Icon: View>: View {
             action()
         } label: {
             VStack(spacing: 8) {
-                icon
+                // 1.2 (33): 「封面图标动效」 = the part-drawn icon clip (CoverIcon), no symbol effect.
+                icon(taps)
                     .foregroundStyle(.tint)
-                    // 1.2 Beta (30): 「图标动效」.
-                    .symbolEffect(.bounce, value: features.motion(\.symbolMotion, reduceMotion: reduceMotion) ? taps : 0)
                     .frame(height: 28)
                 Text(title)
                     .font(.subheadline.weight(.semibold))
@@ -836,5 +832,32 @@ struct CourseTabContainer: View {
                     .zIndex(1)
             }
         }
+    }
+}
+
+/// 1.2 (33, user: 课程封面的图标不动): a 课程封面 icon — our own part drawing (PartIconLibrary) that plays
+/// once when the cover appears (after its fade-in) and again, from frame 0, when its button is tapped.
+/// 「封面图标动效」 + 「全部动画」 + 减弱动态效果 decide whether it moves; it never takes touches, so the
+/// button's tap always acts. Native cover only — nothing here touches the course web page.
+private struct CoverIcon: View {
+    let symbol: String
+    var tap: Int = 0
+    @ScaledMetric private var size: CGFloat
+    @State private var shown = 0
+
+    init(symbol: String, base: CGFloat, style: Font.TextStyle, tap: Int = 0) {
+        self.symbol = symbol
+        self.tap = tap
+        _size = ScaledMetric(wrappedValue: base, relativeTo: style)
+    }
+
+    var body: some View {
+        AnimatedSymbol(symbol: symbol, id: "cover." + symbol, replay: shown + tap, size: size,
+                       motionKey: \.symbolMotion, autoPlay: false)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                DispatchQueue.main.asyncAfter(deadline: .now() + CourseCoverTiming.fadeIn + 0.12) { shown += 1 }
+            }
     }
 }

@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...32).reversed()), "every build 32 → 1, newest first")
+    expect(all.map(\.build) == Array((1...33).reversed()), "every build 33 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 32 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 33 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 4, "build \(release.build) has 2–4 summary lines")
@@ -733,13 +733,24 @@ do {
     expect(!b31.contains("1.3") && !b31.contains("Beta (31)"), "b31 is 1.2, not Beta / 1.3")
     expect(b31Release.commit == "11f00b7", "b31 records the commit it was built from (11f00b7)")
     // 1.2 (32): crash / tap / 实时题号 fixes.
-    let b32Release = ReleaseHistory.current
+    let b32Release = all.first { $0.build == 32 }!
+    expect(b32Release.commit == "fd3eb0d", "b32 records the commit it was built from (fd3eb0d)")
     expect(b32Release.build == 32 && b32Release.title == "1.2 (32)" && b32Release.version == "1.2", "b32 is 1.2 (32)")
     let b32 = (b32Release.notes + b32Release.sections.flatMap(\.items)).joined()
     for phrase in ["闪退", "iOS 27", "静止的图", "不再使用系统符号动画", "不接收点按", "已答 n 题 · 还差 m−n 题", "从 0 开始", "1.2 (32)"] {
         expect(b32.contains(phrase), "b32 describes \(phrase)")
     }
     expect(!b32.contains("Beta") && !b32.contains("1.3"), "b32 is 1.2")
+    // 1.2 (33): per-question 作业 count, bigger / slower icons, part icons, cover icons, visibility fix.
+    let b33Release = ReleaseHistory.current
+    expect(b33Release.build == 33 && b33Release.title == "1.2 (33)" && b33Release.version == "1.2", "b33 is 1.2 (33)")
+    let b33 = (b33Release.notes + b33Release.sections.flatMap(\.items)).joined()
+    for phrase in ["作业时实时活动逐题显示已答题数", "图标动画幅度更大、节奏更舒缓", "课程封面图标也有动画", "1.6 倍", "1.5 倍",
+                   "部件", "六成", "0.5 秒", "跳过、需要人工处理和没通过自查的题不算", "1.2 (33)"] {
+        expect(b33.contains(phrase), "b33 describes \(phrase)")
+    }
+    expect(!b33.contains("Beta") && !b33.contains("1.3"), "b33 is 1.2")
+    expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "33") == "1.2 (33)", "display 1.2 (33)")
     expect(b30Release.build == 30 && b30Release.title == "1.2 Beta (30)" && b30Release.version == "1.2 Beta", "b30 is 1.2 Beta (30)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "30") == "1.2 Beta (30)", "display 1.2 Beta (30)")
     let b30 = (b30Release.notes + b30Release.sections.flatMap(\.items)).joined()
@@ -1703,6 +1714,193 @@ do {
     // Dialog sizes (user IMG_0351): confirm card box ≤ 75 % of the layer; sheets = content + bar.
     expect(ConfirmCardLayout.box(container: 874) == 655 && ConfirmCardLayout.box(container: 0) == nil, "confirm card cap 75 %")
     expect(SheetFit.height(content: 180.2, chrome: 64, fallback: 280) == 245 && SheetFit.height(content: 0, chrome: 64, fallback: 280) == 280, "sheet = content + chrome")
+}
+
+do {
+    // 1.2 (33) — IconMotion: two knobs, applied to every glyph clip.
+    let amplitude: Double = IconMotion.amplitude
+    let pace: Double = IconMotion.pace
+    expect(amplitude == 1.6, "icon amplitude 1.6×")
+    expect(pace == 1.5, "icon pace 1.5×")
+    expect(abs(IconMotion.springResponse - 0.75) < 1e-9, "springs slowed with the pace")
+    let angle: Double = IconMotion.amplify(20, channel: .rotation, amplitude: 1.6)
+    let turn: Double = IconMotion.amplify(360, channel: .fxRotation, amplitude: 1.6)
+    expect(abs(angle - 32) < 1e-9, "angles grow")
+    expect(turn == 360, "whole turns stay whole")
+    let grown: Double = IconMotion.amplify(1.1, channel: .scale, amplitude: 1.6)
+    let floor: Double = IconMotion.amplify(0.3, channel: .scale, amplitude: 1.6)
+    expect(abs(grown - 1.16) < 1e-9, "scale deviation grows")
+    expect(floor == 0.02, "scale never below 0.02")
+    let shift: Double = IconMotion.amplify(-4, channel: .fxY, amplitude: 1.6)
+    let fade: Double = IconMotion.amplify(0.45, channel: .opacity, amplitude: 1.6)
+    expect(abs(shift + 6.4) < 1e-9, "offsets grow")
+    expect(fade == 0.45, "fades do not")
+    for (symbol, c) in IconChoreography.table {
+        let base = IconClip.base(c)
+        let played = IconClip.make(c)
+        expect(abs(played.duration - base.duration * IconMotion.pace) < 0.01, "\(symbol): 1.5× slower")
+        func peak(_ clip: IconClip) -> Double {
+            var best = 0.0
+            for key in clip.rotation + clip.fxRotation where abs(key.value) < 180 { best = max(best, abs(key.value)) }
+            return best
+        }
+        expect(abs(peak(played) - peak(base) * IconMotion.amplitude) < 0.0001, "\(symbol): 1.6× bigger")
+    }
+    // Redesigned glyph clips: anticipation → action → settle, several beats.
+    for symbol in ["questionmark.circle", "waveform.path.ecg", "chart.bar", "hand.raised", "list.bullet.indent", "timer", "book.pages"] {
+        let c = IconChoreography.choreo(symbol)!
+        let beats = [c.rotation, c.scale, c.x, c.y].map(\.count).max() ?? 0
+        expect(beats >= 4 && c.parts >= 2, "\(symbol): multi-beat clip (\(beats))")
+    }
+
+    // 1.2 (33) — part-drawn icons (Telegram-like: separate parts, staggered, overshoot, soft settle).
+    let partSymbols = PartIconLibrary.rootSymbols + PartIconLibrary.coverSymbols + PartIconLibrary.motionSymbols
+    expect(Set(partSymbols).count == 20 && PartIconLibrary.icons.count == 20, "20 part icons")
+    expect(Set(PartIconLibrary.rootSymbols) == Set(SettingsPage.allCases.map(\.symbol)), "every 设置 root row is part-drawn")
+    var motionRowSymbols = Set<String>(SettingsSymbols.fixedRows.values)
+    for entry in FeatureCatalog.entries where entry.group == .motion { motionRowSymbols.insert(entry.symbol) }
+    expect(PartIconLibrary.motionSymbols.allSatisfy { motionRowSymbols.contains($0) }, "动画 page rows")
+    for symbol in partSymbols {
+        guard let icon = PartIconLibrary.icon(symbol), let played = PartIconLibrary.played[symbol] else { expect(false, "\(symbol) has a drawing"); continue }
+        expect(icon.parts.count >= 2 && icon.parts.count <= 6 && icon.movingParts >= 2, "\(symbol): 2–6 parts that move (\(icon.parts.count))")
+        expect(Set(icon.parts.map(\.name)).count == icon.parts.count, "\(symbol): named parts")
+        expect(played.duration >= 0.75 && played.duration <= 1.6, "\(symbol): ~0.8–1.5 s (\(played.duration))")
+        expect(abs(played.duration - icon.duration * IconMotion.pace) < 0.0001, "\(symbol): played at IconMotion.pace")
+        expect(!icon.summary.isEmpty && !icon.summary.contains("你"), "\(symbol): described")
+        for part in played.parts {
+            for (channel, track) in part.tracks {
+                let rest = channel == .opacity ? part.restOpacity : channel.rest
+                expect(abs(track.end - rest) < 0.0001, "\(symbol) \(part.name): \(channel) ends at rest")
+                expect(abs(track.value(at: played.duration + 1) - rest) < 0.0001, "\(symbol) \(part.name): \(channel) rests after the clip")
+                if channel == .trim { expect(part.style != .fill, "\(symbol) \(part.name): draws in only as a stroke") }
+            }
+            expect(part.pose(at: played.duration + 0.01) == part.rest, "\(symbol) \(part.name): end frame = the static icon")
+            expect(!part.path.isEmpty, "\(symbol) \(part.name): has a drawing")
+        }
+        // Frame 0 is not the static icon (the clip visibly starts from its first frame) …
+        expect(played.parts.contains { $0.pose(at: 0) != $0.rest }, "\(symbol): starts away from rest")
+        // … and parts are staggered: not every moving part starts at t = 0.
+        var starts: [Double] = []
+        for part in played.parts {
+            var first = Double.infinity
+            for track in part.tracks.values {
+                var t = 0.0
+                for seg in track.segs {
+                    if seg.to != nil { first = min(first, t); break }
+                    t += seg.duration
+                }
+            }
+            if first.isFinite { starts.append(first) }
+        }
+        expect(Set(starts.map { ($0 * 100).rounded() }).count >= 2, "\(symbol): staggered parts")
+    }
+    expect(Set(PartIconLibrary.icons.map(\.summary)).count == PartIconLibrary.icons.count, "every drawing moves its own way")
+    // Curves and tracks.
+    for curve in [PartCurve.linear, .easeOut, .easeInOut, .spring] {
+        expect(curve.ease(0) == 0 && abs(curve.ease(1) - 1) < 1e-12, "\(curve) 0 → 1")
+    }
+    let overshoot = stride(from: 0.0, through: 1.0, by: 0.01).map { PartCurve.spring.ease($0) }.max() ?? 0
+    expect(overshoot > 1.05 && overshoot < 1.2, "spring overshoots softly (\(overshoot))")
+    let segs: [PartSeg] = [PartSeg(to: nil, duration: 0.2, curve: .linear), PartSeg(to: 10, duration: 0.2, curve: .linear),
+                           PartSeg(to: 0, duration: 0.2, curve: .spring)]
+    let track = PartTrack(start: 0, segs: segs)
+    expect(track.value(at: 0.1) == 0, "hold")
+    expect(abs(track.value(at: 0.3) - 5) < 1e-9, "move")
+    expect(abs(track.value(at: 0.4) - 10) < 1e-9, "reach")
+    expect(track.value(at: 1) == 0, "settle")
+    expect(abs(track.duration - 0.6) < 1e-9, "track length")
+    let bigger = track.scaled(.rotation, amplitude: 1.6, pace: 1.5)
+    expect(abs(bigger.value(at: 0.6) - 16) < 1e-9, "track 1.6× bigger")
+    expect(abs(bigger.duration - 0.9) < 1e-9, "track 1.5× slower")
+    let spin = PartTrack(start: 0, segs: [PartSeg(to: 360, duration: 0.5, curve: .easeInOut), PartSeg(to: 0, duration: 0.001, curve: .linear)])
+        .scaled(.rotation, amplitude: 1.6, pace: 1.5)
+    expect(spin.segs[0].to == 360, "a whole turn stays a whole turn")
+    expect(PartTrack(start: 0, segs: [PartSeg(to: 1, duration: 0.2, curve: .spring)]).scaled(.scale, amplitude: 1.6, pace: 1).start == 0, "pop from nothing stays nothing")
+
+    // 1.2 (33) — visibility gate: only rows really on screen play, once per visit, never while scrolling.
+    expect(IconVisibilityGate.fraction(minY: 100, maxY: 120, top: 0, bottom: 800) == 1, "fully visible")
+    expect(IconVisibilityGate.fraction(minY: 790, maxY: 810, top: 0, bottom: 800) == 0.5, "half below the fold")
+    expect(IconVisibilityGate.fraction(minY: 900, maxY: 920, top: 0, bottom: 800) == 0, "below the fold")
+    expect(abs(IconVisibilityGate.fraction(minY: 80, maxY: 100, top: 91, bottom: 800) - 0.45) < 1e-9, "under the navigation bar")
+    expect(IconVisibilityGate.fraction(minY: 10, maxY: 30, top: 0, bottom: 0) == 0, "no viewport yet → not visible")
+    var gate = IconVisibilityGate()
+    expect(gate.update(fraction: 0, scrolling: false) == .stay && !gate.visible, "off-screen row: nothing")
+    expect(gate.update(fraction: 0.5, scrolling: false) == .stay, "50 % visible is not enough")
+    expect(gate.update(fraction: 0.6, scrolling: false) == .schedule, "60 % visible → schedule")
+    expect(gate.update(fraction: 0.9, scrolling: false) == .stay, "no second schedule while visible")
+    expect(gate.update(fraction: 0.2, scrolling: false) == .cancel && !gate.played, "left before its start → cancelled, not played")
+    expect(gate.update(fraction: 1, scrolling: false) == .schedule, "back on screen → schedule again")
+    gate.fired()
+    expect(gate.update(fraction: 0, scrolling: false) == .cancel && gate.update(fraction: 1, scrolling: false) == .stay, "played once per visit")
+    expect(gate.newVisit(scrolling: false) == .schedule, "new visit with the row on screen → plays again")
+    var scroll = IconVisibilityGate()
+    expect(scroll.update(fraction: 1, scrolling: true) == .stay && scroll.pending, "visible while scrolling → waits")
+    expect(scroll.scrollChanged(scrolling: true) == .stay, "still scrolling")
+    expect(scroll.scrollChanged(scrolling: false) == .schedule && !scroll.pending, "scroll settled → schedule")
+    var passBy = IconVisibilityGate()
+    _ = passBy.update(fraction: 1, scrolling: true)
+    _ = passBy.update(fraction: 0, scrolling: true)
+    expect(passBy.scrollChanged(scrolling: false) == .stay && !passBy.played, "scrolled past during a fling → never plays")
+    var hidden = IconVisibilityGate()
+    expect(hidden.newVisit(scrolling: false) == .stay, "new visit, row off-screen → nothing")
+    var visitScrolling = IconVisibilityGate()
+    _ = visitScrolling.update(fraction: 1, scrolling: false)
+    visitScrolling.fired()
+    expect(visitScrolling.newVisit(scrolling: true) == .stay && visitScrolling.pending && visitScrolling.scrollChanged(scrolling: false) == .schedule,
+           "new visit while scrolling → after it settles")
+
+    // 1.2 (33) — 作业 per-question fill messages (work.js → log bridge → 实时题号).
+    let account = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
+    let line = #"[uxs:fillProgress] {"type":"fillProgress","filled":3,"total":40,"webview":"third-party-00000000-0000-4000-8000-000000000001"}"#
+    expect(FillProgressMessage.parse(line) == FillProgressMessage.Parsed(account: account, filled: 3, total: 40), "parse fill message")
+    let badLines: [String] = [
+        "[webview:x] \(line)",
+        "[uxs:fillProgress] {",
+        #"[uxs:fillProgress] {"type":"other","filled":1,"total":2,"webview":"third-party-00000000-0000-4000-8000-000000000001"}"#,
+        #"[uxs:fillProgress] {"type":"fillProgress","filled":1,"total":2,"webview":"main"}"#,
+        #"[uxs:fillProgress] {"type":"fillProgress","filled":-1,"total":2,"webview":"third-party-00000000-0000-4000-8000-000000000001"}"#,
+    ]
+    for bad in badLines {
+        expect(FillProgressMessage.parse(bad) == nil, "only well-formed messages of a known page: \(bad)")
+    }
+    var fills = PageFillCounter(total: 40)
+    fills.answersReturned(38)
+    expect(LiveQuestion.make(step: "填写答案", pageFilled: fills.filled, pageTotal: fills.total)?.compact == "0/40", "n starts at 0")
+    for n in 1...3 { fills.progress(filled: n) }
+    let three = LiveQuestion.make(step: "填写答案", pageFilled: fills.filled, pageTotal: fills.total)
+    expect(fills.filled == 3, "+1 per filled question")
+    expect(three?.line == "已答 3 题 · 还差 37 题", "line after 3 filled")
+    fills.progress(filled: 2)
+    expect(fills.filled == 3, "never counts down")
+    fills.pageConfirmed()
+    expect(fills.filled == 3, "with messages the confirm does not jump to the answers handed over")
+    fills.progress(filled: 99)
+    expect(fills.filled == 40 && fills.isComplete, "clamped to the page")
+    var silent = PageFillCounter(total: 10)
+    silent.answersReturned(8)
+    silent.pageConfirmed()
+    expect(silent.filled == 8 && !silent.progressive, "no messages → end-of-page fallback (b32)")
+    // Throttle: ≥ 0.5 s apart, merged trailing update, final always at once.
+    var throttle = FillProgressThrottle()
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    expect(throttle.schedule(at: t0, final: false) == 0, "first update at once")
+    let wait = throttle.schedule(at: t0.addingTimeInterval(0.1), final: false)
+    expect(wait.map { abs($0 - 0.4) < 1e-5 } ?? false, "next one waits for the rest of 0.5 s")
+    expect(throttle.schedule(at: t0.addingTimeInterval(0.2), final: false) == nil, "merged into the pending trailing update")
+    throttle.fired(at: t0.addingTimeInterval(0.5))
+    expect(throttle.schedule(at: t0.addingTimeInterval(0.6), final: true) == 0 && !throttle.pending, "final count always sent at once")
+    expect(throttle.schedule(at: t0.addingTimeInterval(1.2), final: false) == 0, "after 0.5 s quiet → at once")
+    var burst = FillProgressThrottle()
+    var sent = 0
+    var trailing = 0
+    for i in 0..<40 {
+        switch burst.schedule(at: t0.addingTimeInterval(Double(i) * 0.05), final: i == 39) {
+        case .some(0): sent += 1
+        case .some: trailing += 1
+        case .none: break
+        }
+    }
+    expect(sent <= 6 && trailing <= 5 && sent >= 2, "40 questions in 2 s → a handful of Live Activity updates (\(sent) + \(trailing))")
 }
 
 if failures == 0 {

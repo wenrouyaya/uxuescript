@@ -196,7 +196,84 @@ struct PageFillCounter: Equatable {
 
     init(total: Int) { self.total = max(0, total) }
 
+    /// 1.2 (33): the page reported its fill question by question (`fillProgress`) — then its confirm
+    /// no longer jumps to the answers handed over (the reported count is the real one).
+    var progressive = false
+
     mutating func answersReturned(_ count: Int) { returned = min(max(0, count), total) }
 
-    mutating func pageConfirmed() { filled = max(filled, returned) }
+    /// Fallback when the page sent no per-question message: its confirm after filling → the answers
+    /// it was given count as filled.
+    mutating func pageConfirmed() {
+        guard !progressive else { return }
+        filled = max(filled, returned)
+    }
+
+    /// 1.2 (33): one `fillProgress` message — `filled` questions of the page are filled now (never
+    /// counts down, never above the page's questions).
+    mutating func progress(filled count: Int) {
+        progressive = true
+        filled = max(filled, min(max(0, count), total))
+    }
+
+    /// Every question of the page is filled.
+    var isComplete: Bool { total > 0 && filled >= total }
+}
+
+/// 1.2 (33): the 作业 page's per-question message. The injected homework script (work.js) logs
+/// `[uxs:fillProgress] {"type":"fillProgress","filled":n,"total":m,"webview":"third-party-<id>"}` through
+/// the existing log bridge after each question it really filled (skipped / manual / self-check failures
+/// send nothing); the app reads it from its log (no change to the web layer).
+enum FillProgressMessage {
+    static let prefix = "[uxs:fillProgress] "
+    static let labelPrefix = "third-party-"
+
+    struct Parsed: Equatable {
+        var account: UUID
+        var filled: Int
+        var total: Int
+    }
+
+    static func parse(_ line: String) -> Parsed? {
+        guard line.hasPrefix(prefix) else { return nil }
+        let body = line.dropFirst(prefix.count)
+        guard let data = body.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              object["type"] as? String == "fillProgress",
+              let label = object["webview"] as? String, label.hasPrefix(labelPrefix),
+              let account = UUID(uuidString: String(label.dropFirst(labelPrefix.count))),
+              let filled = (object["filled"] as? NSNumber)?.intValue,
+              let total = (object["total"] as? NSNumber)?.intValue,
+              filled >= 0, total >= 0 else { return nil }
+        return Parsed(account: account, filled: filled, total: total)
+    }
+}
+
+/// 1.2 (33): coalesces the per-question Live Activity updates — at most one every `interval` (0.5 s);
+/// what arrives in between is merged into ONE trailing update; the final count (page complete) is
+/// always sent at once.
+struct FillProgressThrottle: Equatable {
+    static let interval: TimeInterval = 0.5
+    var lastSent = Date.distantPast
+    var pending = false
+
+    /// nil = a trailing update is already scheduled (it will carry this change); 0 = send now; > 0 =
+    /// schedule the trailing update after that many seconds.
+    mutating func schedule(at now: Date, final: Bool) -> TimeInterval? {
+        let wait = Self.interval - now.timeIntervalSince(lastSent)
+        if final || wait <= 0 {
+            lastSent = now
+            pending = false
+            return 0
+        }
+        if pending { return nil }
+        pending = true
+        return wait
+    }
+
+    /// The trailing update went out.
+    mutating func fired(at now: Date) {
+        pending = false
+        lastSent = now
+    }
 }
