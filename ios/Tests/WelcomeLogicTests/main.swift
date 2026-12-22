@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...33).reversed()), "every build 33 → 1, newest first")
+    expect(all.map(\.build) == Array((1...34).reversed()), "every build 34 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 33 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 34 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 2 && release.notes.count <= 4, "build \(release.build) has 2–4 summary lines")
@@ -742,7 +742,18 @@ do {
     }
     expect(!b32.contains("Beta") && !b32.contains("1.3"), "b32 is 1.2")
     // 1.2 (33): per-question 作业 count, bigger / slower icons, part icons, cover icons, visibility fix.
-    let b33Release = ReleaseHistory.current
+    let b33Release = all.first { $0.build == 33 }!
+    expect(b33Release.commit == "a2976f6", "b33 records its own commit")
+    // 1.2 (34): sub-page icon fix, icon audit, 后台中断提示.
+    let b34Release = ReleaseHistory.current
+    expect(b34Release.build == 34 && b34Release.title == "1.2 (34)" && b34Release.version == "1.2", "b34 is 1.2 (34)")
+    let b34 = (b34Release.notes + b34Release.sections.flatMap(\.items)).joined()
+    for phrase in ["修复部分设置二级页图标不动", "后台被暂停时实时活动提示回到前台继续", "后台中断提示", "已暂停", "45 秒",
+                   "不发通知", "六成", "1.2 (34)"] {
+        expect(b34.contains(phrase), "b34 describes \(phrase)")
+    }
+    expect(!b34.contains("Beta") && !b34.contains("1.3"), "b34 is 1.2")
+    expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "34") == "1.2 (34)", "display 1.2 (34)")
     expect(b33Release.build == 33 && b33Release.title == "1.2 (33)" && b33Release.version == "1.2", "b33 is 1.2 (33)")
     let b33 = (b33Release.notes + b33Release.sections.flatMap(\.items)).joined()
     for phrase in ["作业时实时活动逐题显示已答题数", "图标动画幅度更大、节奏更舒缓", "课程封面图标也有动画", "1.6 倍", "1.5 倍",
@@ -1410,11 +1421,11 @@ do {
     // Every switch: catalog entry, default, wording.
     let defaults = FeaturesConfig()
     let entries = FeatureCatalog.entries
-    expect(entries.count == 25, "25 switches (\(entries.count))")
+    expect(entries.count == 26, "26 switches (\(entries.count))")
     expect(Set(entries.map(\.id)).count == entries.count && Set(entries.map(\.title)).count == entries.count, "unique ids / titles")
     let offByDefault = entries.filter { !$0.defaultOn }.map(\.id).sorted()
     expect(offByDefault == ["coverParallax", "studyOverview"], "only 封面视差 and 学习总览 default off: \(offByDefault)")
-    expect(FeatureCatalog.entries(in: .motion).count == 19 && FeatureCatalog.entries(in: .liveActivity).count == 4
+    expect(FeatureCatalog.entries(in: .motion).count == 19 && FeatureCatalog.entries(in: .liveActivity).count == 5
            && FeatureCatalog.entries(in: .ai).count == 1 && FeatureCatalog.entries(in: .course).count == 1, "groups")
     for entry in entries {
         let body = entry.guideBody
@@ -1823,6 +1834,7 @@ do {
     expect(IconVisibilityGate.fraction(minY: 900, maxY: 920, top: 0, bottom: 800) == 0, "below the fold")
     expect(abs(IconVisibilityGate.fraction(minY: 80, maxY: 100, top: 91, bottom: 800) - 0.45) < 1e-9, "under the navigation bar")
     expect(IconVisibilityGate.fraction(minY: 10, maxY: 30, top: 0, bottom: 0) == 0, "no viewport yet → not visible")
+    expect(IconVisibilityGate.measured(minY: 10, maxY: 30, top: 0, bottom: 0) == nil, "no viewport yet → no decision (1.2 (34))")
     var gate = IconVisibilityGate()
     expect(gate.update(fraction: 0, scrolling: false) == .stay && !gate.visible, "off-screen row: nothing")
     expect(gate.update(fraction: 0.5, scrolling: false) == .stay, "50 % visible is not enough")
@@ -1831,12 +1843,14 @@ do {
     expect(gate.update(fraction: 0.2, scrolling: false) == .cancel && !gate.played, "left before its start → cancelled, not played")
     expect(gate.update(fraction: 1, scrolling: false) == .schedule, "back on screen → schedule again")
     gate.fired()
-    expect(gate.update(fraction: 0, scrolling: false) == .cancel && gate.update(fraction: 1, scrolling: false) == .stay, "played once per visit")
+    expect(gate.update(fraction: 0, scrolling: false) == .stay && gate.update(fraction: 1, scrolling: false) == .stay, "played once per visit")
     expect(gate.newVisit(scrolling: false) == .schedule, "new visit with the row on screen → plays again")
     var scroll = IconVisibilityGate()
     expect(scroll.update(fraction: 1, scrolling: true) == .stay && scroll.pending, "visible while scrolling → waits")
     expect(scroll.scrollChanged(scrolling: true) == .stay, "still scrolling")
     expect(scroll.scrollChanged(scrolling: false) == .schedule && !scroll.pending, "scroll settled → schedule")
+    expect(scroll.scrollChanged(scrolling: true) == .cancel, "a scroll before the start cancels it (never during a scroll)")
+    expect(scroll.scrollChanged(scrolling: false) == .schedule, "… and it starts once the scroll settles")
     var passBy = IconVisibilityGate()
     _ = passBy.update(fraction: 1, scrolling: true)
     _ = passBy.update(fraction: 0, scrolling: true)
@@ -1848,6 +1862,99 @@ do {
     visitScrolling.fired()
     expect(visitScrolling.newVisit(scrolling: true) == .stay && visitScrolling.pending && visitScrolling.scrollChanged(scrolling: false) == .schedule,
            "new visit while scrolling → after it settles")
+
+    // 1.2 (34) — pushed page, no scroll: MUST fire (b33: sub-page icons never started).
+    // The first measurements arrive before the page's viewport is known (nil → no decision), then the
+    // band is known and the row is inside it; the page's push may make the row disappear / appear once;
+    // the page's visit begins (onAppear) — the start is scheduled exactly once and nothing cancels it.
+    var pushed = IconVisibilityGate()
+    expect(pushed.update(fraction: IconVisibilityGate.measured(minY: 162, maxY: 190, top: 0, bottom: 0), scrolling: false) == .stay,
+           "pushed: viewport not known yet → waits")
+    let band = (top: 0.0, bottom: 874.0)
+    let first = IconVisibilityGate.measured(minY: 162, maxY: 190, top: band.top, bottom: band.bottom)
+    expect(first == 1, "pushed: the first row (162–190 pt, right under the inline bar) is fully inside the window band")
+    expect(pushed.update(fraction: first, scrolling: false) == .schedule, "pushed: first row → schedule")
+    expect(pushed.newVisit(scrolling: false) == .stay && pushed.scheduled, "pushed: visit begins → the pending start is kept, not doubled")
+    expect(pushed.disappeared() == .cancel && pushed.appeared() == .schedule, "pushed: a disappear / appear during the push re-schedules")
+    expect(pushed.update(fraction: nil, scrolling: false) == .stay && pushed.visible, "pushed: viewport briefly unknown → keeps the row visible")
+    pushed.fired()
+    expect(pushed.played && !pushed.scheduled, "pushed, no scroll: fired")
+    // Back from a sub-page: the row kept its measurement → plays again on the new visit (b33 never did).
+    expect(pushed.disappeared() == .stay, "pushed over by a sub-page")
+    expect(pushed.appeared() == .stay && pushed.newVisit(scrolling: false) == .schedule, "back on the page → plays again")
+    // b33 regression: the inset counted twice put the band's top below the first rows.
+    let b33Band = IconVisibilityGate.measured(minY: 162 - 106, maxY: 190 - 106, top: 106, bottom: 874 - 106)
+    expect(b33Band == 0, "b33 maths: the first row never reached 60 % (documents the bug)")
+    // Every page's rows go through this same gate: simulate it for every catalogued row (push, no scroll).
+    var pageRows: [String: Int] = [:]
+    for (index, row) in IconRowCatalog.rows.enumerated() {
+        pageRows[row.page, default: 0] += 1
+        let top = 120.0 + Double(index % 8) * 56
+        var rowGate = IconVisibilityGate()
+        _ = rowGate.update(fraction: nil, scrolling: false)
+        let action = rowGate.update(fraction: IconVisibilityGate.measured(minY: top, maxY: top + 28, top: 0, bottom: 874), scrolling: false)
+        expect(action == .schedule, "\(row.page) · \(row.title): on screen after the push → starts")
+        // Every row has its own animation: a part drawing (badges) or a glyph choreography.
+        if row.badge, let part = PartIconLibrary.played[row.symbol] {
+            expect(part.duration > 0.3, "\(row.page) · \(row.title): part icon \(row.symbol) plays")
+        } else if let choreo = IconChoreography.choreo(row.symbol) {
+            let clip = IconClip.make(choreo)
+            expect(clip.duration > 0.3, "\(row.page) · \(row.title): clip \(row.symbol) plays (\(clip.duration) s)")
+        } else {
+            expect(false, "\(row.page) · \(row.title): \(row.symbol) has no choreography")
+        }
+    }
+    for page in ["设置（首页）", "账号", "运行", "AI", "动画", "实时活动", "欢迎区与外观", "隐私与数据", "关于", "关于 uXueScript", "使用说明",
+                 "进度（学习总览卡片）", "AI 设置（标签页）"] {
+        expect((pageRows[page] ?? 0) > 0, "icon rows found on \(page)")
+    }
+    // The catalogue matches the settings layout: every switch row of a sub-page is in it.
+    let pageNames: [SettingsPage: String] = [.account: "账号", .run: "运行", .ai: "AI", .motion: "动画", .liveActivity: "实时活动",
+                                             .welcome: "欢迎区与外观", .privacy: "隐私与数据", .about: "关于"]
+    for (page, name) in pageNames {
+        let catalogued = Set(IconRowCatalog.rows.filter { $0.page == name }.map(\.title))
+        let iconRows = SettingsLayout.items(on: page).filter { !["accounts", "clearWebData", "factoryReset"].contains($0.id) } // rows without an icon (account list, two red buttons)
+        for item in iconRows {
+            let title = item.isFeature ? (FeatureCatalog.entries.first { $0.id == item.id }?.title ?? item.title) : item.title
+            expect(catalogued.contains(title), "\(name): row 「\(title)」 is catalogued with an animated icon")
+        }
+    }
+    expect(IconRowCatalog.rows.contains { $0.page == "实时活动" && $0.title == "后台中断提示" && $0.symbol == "pause.circle.fill" },
+           "后台中断提示 row has its icon")
+
+    // 1.2 (34) — 后台中断提示 (Live Activity paused state; no notification).
+    let now = Date(timeIntervalSince1970: 5_000)
+    expect(LivePause.staleDate(now: now, enabled: true, finished: false) == now.addingTimeInterval(45), "running + on → stale after 45 s")
+    expect(LivePause.staleDate(now: now, enabled: false, finished: false) == now.addingTimeInterval(30 * 60), "off → the earlier 30 min")
+    expect(LivePause.staleDate(now: now, enabled: true, finished: true) == nil, "a final state never goes stale")
+    expect(LivePause.heartbeatInterval(enabled: true) == 20 && LivePause.heartbeatInterval(enabled: false) == 600, "re-send 20 s (on) / 10 min (off)")
+    expect(LivePause.heartbeat < LivePause.staleAfter, "a living app refreshes before the stale date")
+    expect(LivePause.shows(enabled: true, finished: false, isStale: true, reported: false), "stale running task → 已暂停")
+    expect(LivePause.shows(enabled: true, finished: false, isStale: false, reported: true), "app-reported stall → 已暂停")
+    expect(!LivePause.shows(enabled: true, finished: false, isStale: false, reported: false), "fresh running task → normal")
+    expect(!LivePause.shows(enabled: false, finished: false, isStale: true, reported: true), "switch off → never")
+    expect(!LivePause.shows(enabled: true, finished: true, isStale: true, reported: true), "finished task → never")
+    expect(LivePause.stalled(inBackground: true, lastProgress: now, now: now.addingTimeInterval(45), requestInFlight: false), "background, 45 s no progress → stalled")
+    expect(!LivePause.stalled(inBackground: true, lastProgress: now, now: now.addingTimeInterval(44), requestInFlight: false), "< 45 s → not yet")
+    expect(!LivePause.stalled(inBackground: false, lastProgress: now, now: now.addingTimeInterval(600), requestInFlight: false), "foreground → never")
+    expect(!LivePause.stalled(inBackground: true, lastProgress: now, now: now.addingTimeInterval(600), requestInFlight: true), "model request in flight → waiting, not stalled")
+    expect(LivePause.compactText(paused: true, normal: "12/40") == "已暂停" && LivePause.compactText(paused: false, normal: "12/40") == "12/40", "compact text")
+    expect(LivePause.line == "后台被系统暂停 · 回到 uXueScript 继续" && LivePause.symbol == "pause.circle.fill" && LivePause.colorName == "orange", "paused wording / icon / colour")
+    let pausedQuestion = LiveQuestion.make(step: "填写答案", pageFilled: 12, pageTotal: 40)
+    expect(LivePause.progressText(question: pausedQuestion, chapterDone: 3, chapterTotal: 9, isCourse: false) == "12/40", "paused keeps n/m (questions)")
+    expect(LivePause.progressText(question: nil, chapterDone: 3, chapterTotal: 9, isCourse: true) == "3/9", "paused keeps n/m (chapters)")
+    for text in [LivePause.compact, LivePause.line] {
+        expect(!text.contains("你") && !text.contains("通知"), "paused wording: \(text)")
+    }
+    let pauseEntry = FeatureCatalog.entry(\.liveBackgroundPause)
+    expect(FeaturesConfig().liveBackgroundPause && pauseEntry?.group == .liveActivity && pauseEntry?.title == "后台中断提示"
+           && pauseEntry?.isMotion == false, "后台中断提示: 实时活动, default on, not motion")
+    expect((pauseEntry?.what.contains("不发通知") ?? false) && (pauseEntry?.what.contains("不响铃") ?? false), "后台中断提示 says no notification / sound")
+    expect(SettingsLayout.featureIDs(on: .liveActivity, section: SettingsLayout.liveSection).contains("liveBackgroundPause"), "后台中断提示 on 实时活动")
+    expect(UsageGuide.allText.contains("后台中断提示") && UsageGuide.allText.contains("已暂停"), "使用说明 explains 后台中断提示")
+    expect(SettingsFooters.liveActivity.contains("后台被暂停"), "实时活动 footer mentions it")
+    let oldConfig = try! JSONDecoder().decode(FeaturesConfig.self, from: Data(#"{"liveQuestion":true}"#.utf8))
+    expect(oldConfig.liveBackgroundPause, "b33 config → 后台中断提示 on")
 
     // 1.2 (33) — 作业 per-question fill messages (work.js → log bridge → 实时题号).
     let account = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!

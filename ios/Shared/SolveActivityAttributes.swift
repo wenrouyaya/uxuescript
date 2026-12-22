@@ -72,12 +72,17 @@ struct SolveActivityAttributes: ActivityAttributes {
         var todayQuestions: Int?
         /// 1.2 (31): 「实时题号」 while answering (nil = not shown).
         var question: LiveQuestion?
+        /// 1.2 (34): 「后台中断提示」 is on (the widget cannot read the app's settings).
+        var pauseHint: Bool = false
+        /// 1.2 (34): the app itself saw the page stall in the background (`LivePause.stalled`).
+        var backgroundPaused: Bool = false
 
         enum CodingKeys: String, CodingKey {
             case phase, title, otherAccounts, kind, course, chapterDone, chapterTotal, chapterTitle, step
             case aiActive, solvedQuestions, totalQuestions, doneBatches, totalBatches, runSolved
             case failedBatches, failedSolves, startedAt, endedAt, detail
             case stage, video, taskPoint, todayChapters, todayQuestions, question
+            case pauseHint, backgroundPaused
         }
 
         init(phase: Phase, title: String, otherAccounts: Int, kind: String, course: String?,
@@ -86,7 +91,8 @@ struct SolveActivityAttributes: ActivityAttributes {
              runSolved: Int, failedBatches: Int, failedSolves: Int,
              startedAt: Date, endedAt: Date?, detail: String?,
              stage: LiveStage? = nil, video: LiveVideo? = nil, taskPoint: Int? = nil,
-             todayChapters: Int? = nil, todayQuestions: Int? = nil, question: LiveQuestion? = nil) {
+             todayChapters: Int? = nil, todayQuestions: Int? = nil, question: LiveQuestion? = nil,
+             pauseHint: Bool = false, backgroundPaused: Bool = false) {
             self.phase = phase
             self.title = title
             self.otherAccounts = otherAccounts
@@ -113,6 +119,8 @@ struct SolveActivityAttributes: ActivityAttributes {
             self.todayChapters = todayChapters
             self.todayQuestions = todayQuestions
             self.question = question
+            self.pauseHint = pauseHint
+            self.backgroundPaused = backgroundPaused
         }
 
         init(from decoder: Decoder) throws {
@@ -143,7 +151,25 @@ struct SolveActivityAttributes: ActivityAttributes {
             todayChapters = try? c.decodeIfPresent(Int.self, forKey: .todayChapters)
             todayQuestions = try? c.decodeIfPresent(Int.self, forKey: .todayQuestions)
             question = try? c.decodeIfPresent(LiveQuestion.self, forKey: .question)
+            pauseHint = (try? c.decodeIfPresent(Bool.self, forKey: .pauseHint)) ?? false
+            backgroundPaused = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundPaused)) ?? false
         }
+
+        /// 1.2 (34): the paused state shows (switch on, still running, stale or reported by the app).
+        func showsPause(isStale: Bool) -> Bool {
+            LivePause.shows(enabled: pauseHint, finished: isFinished, isStale: isStale, reported: backgroundPaused)
+        }
+
+        /// 1.2 (34): the state the widget draws — `backgroundPaused` folded together with the system's
+        /// staleness, so every view only reads `pausedShown`.
+        func displayed(isStale: Bool) -> Self {
+            var copy = self
+            copy.backgroundPaused = showsPause(isStale: isStale)
+            return copy
+        }
+
+        /// 1.2 (34): draw 「已暂停」 (only meaningful on a `displayed(isStale:)` copy).
+        var pausedShown: Bool { LivePause.shows(enabled: pauseHint, finished: isFinished, isStale: false, reported: backgroundPaused) }
 
         var isFinished: Bool { phase != .running && phase != .waiting }
 

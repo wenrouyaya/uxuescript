@@ -277,3 +277,63 @@ struct FillProgressThrottle: Equatable {
         lastSent = now
     }
 }
+
+// MARK: 1.2 (34) — 后台中断提示
+
+/// 1.2 (34, user): iOS suspends the app (and its web view) in the background after a few questions, so
+/// answering silently stops. A suspended app runs no code, so the Live Activity tells the user itself:
+/// every update of a running task carries `staleDate = now + 45 s` and is re-sent every 20 s while the
+/// app is alive; once the app is suspended no update arrives, the system marks the activity stale and
+/// the widget shows 「已暂停」 / 「后台被系统暂停 · 回到 uXueScript 继续」 (pause icon, orange) with the
+/// n/m progress kept. If the app still gets CPU in the background but the page makes no progress for
+/// 45 s, it pushes the same state itself (`backgroundPaused`). Back in front, the next update clears
+/// it. No notification, alert or sound — only the activity's own content changes. Pure logic.
+enum LivePause {
+    /// staleDate of a running task's update while the switch is on.
+    static let staleAfter: TimeInterval = 45
+    /// Re-send interval while the app is alive (well under `staleAfter`).
+    static let heartbeat: TimeInterval = 20
+    /// No progress for this long while in the background → the app reports the pause itself.
+    static let stallAfter: TimeInterval = 45
+
+    static let compact = "已暂停"
+    static let line = "后台被系统暂停 · 回到 uXueScript 继续"
+    static let symbol = "pause.circle.fill"
+    static let colorName = "orange"
+
+    /// Whether the widget shows the paused state: the switch is on (carried in the state), the task is
+    /// still running / waiting, and the activity went stale or the app reported the pause.
+    static func shows(enabled: Bool, finished: Bool, isStale: Bool, reported: Bool) -> Bool {
+        enabled && !finished && (isStale || reported)
+    }
+
+    /// staleDate of an update: 45 s for a running task with the switch on, else the earlier 30 min;
+    /// nil for a final state (never stale).
+    static func staleDate(now: Date, enabled: Bool, finished: Bool, legacy: TimeInterval = 30 * 60) -> Date? {
+        if finished { return nil }
+        return now.addingTimeInterval(enabled ? staleAfter : legacy)
+    }
+
+    /// Re-send interval of the running state.
+    static func heartbeatInterval(enabled: Bool, legacy: TimeInterval = 10 * 60) -> TimeInterval {
+        enabled ? heartbeat : legacy
+    }
+
+    /// The app is in the background and the page has made no progress for `stallAfter` (a model
+    /// request in flight is progress being waited for, not a stall).
+    static func stalled(inBackground: Bool, lastProgress: Date, now: Date, requestInFlight: Bool) -> Bool {
+        inBackground && !requestInFlight && now.timeIntervalSince(lastProgress) >= stallAfter
+    }
+
+    /// Compact trailing text: 「已暂停」 while paused, else the normal text.
+    static func compactText(paused: Bool, normal: String) -> String {
+        paused ? compact : normal
+    }
+
+    /// n/m kept on the paused state (questions filled while answering, else chapters).
+    static func progressText(question: LiveQuestion?, chapterDone: Int, chapterTotal: Int, isCourse: Bool) -> String? {
+        if let question { return question.compact }
+        if isCourse && chapterTotal > 0 { return "\(chapterDone)/\(chapterTotal)" }
+        return nil
+    }
+}

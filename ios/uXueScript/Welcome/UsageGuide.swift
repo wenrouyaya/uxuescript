@@ -164,7 +164,7 @@ enum SettingsFooters {
     static let guideRow = "各项功能的详细说明见「使用说明」。"
     /// 1.2 Beta (30).
     static let motion = "只用于本软件自己的页面，课程网页不加动画；减弱动态效果时自动关闭。"
-    static let liveActivity = "完成时静默变为已完成、不响铃；视频进度需要开启后台保活。"
+    static let liveActivity = "完成时静默收起、不响铃；后台被暂停时提示回到前台，不发通知。"
     static let answerCache = "只存通过自查的答案，日志不记答案；清空前会先确认。"
 
     static let provider = "带图片的题需要模型支持识图；章节测验填完会自动提交。"

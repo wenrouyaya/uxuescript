@@ -1,4 +1,7 @@
 import SwiftUI
+#if DEBUG
+import os
+#endif
 
 /// Row title with a small SF Symbol in a rounded-square colour badge, like iOS Settings.
 /// 1.2 (31): the symbol is an `AnimatedSymbol` — its own choreography (IconChoreography) plays when the
@@ -56,13 +59,17 @@ struct TappableAnimatedSymbol: View {
 final class PageVisit: ObservableObject {
     @Published private(set) var token = 0
     private var played = Set<String>()
-    private var nextSlot = Date.distantPast
+    /// 1.2 (34): icons measured before the page's `onAppear` (during the push) also wait for the push.
+    private var nextSlot = Date().addingTimeInterval(PageVisit.pushDelay)
+
+    /// Icons wait this long after a page appears (its push / entrance), then start 70 ms apart.
+    static let pushDelay: TimeInterval = 0.6
 
     func begin() {
         played.removeAll()
         // 1.2 (31, probe): icons wait for the page's push / entrance (0.6 s; 1.2 (32): never during a push / pop) before the first plays,
         // so building the page and playing icons do not land in the same frames.
-        nextSlot = Date().addingTimeInterval(0.6)
+        nextSlot = Date().addingTimeInterval(Self.pushDelay)
         token += 1
     }
 
@@ -200,7 +207,7 @@ struct AnimatedSymbol: View {
                 apply(box.gate.scrollChanged(scrolling: moving))
             }
             .onChange(of: visitToken) { _, _ in
-                // A new visit of a page that kept this icon on screen (e.g. back from a sub-page).
+                // A new visit of the page (pushed, or shown again after a sub-page): plays again if on screen.
                 apply(box.gate.newVisit(scrolling: scrollMoving))
             }
             .onChange(of: viewport) { _, band in
@@ -211,11 +218,16 @@ struct AnimatedSymbol: View {
             .onChange(of: replay) { _, _ in
                 box.work += 1
                 box.gate.fired()
+                Self.debugStart(id + "|" + symbol, reason: "replay")
                 plays += 1
             }
+            // 1.2 (34): appearing again re-decides from the last measurement (b33 zeroed the row on
+            // disappear and, with an unchanged frame, nothing ever measured it again).
+            .onAppear {
+                apply(box.gate.appeared())
+            }
             .onDisappear {
-                box.work += 1
-                _ = box.gate.update(fraction: 0, scrolling: false)
+                apply(box.gate.disappeared())
             }
     }
 
@@ -223,9 +235,10 @@ struct AnimatedSymbol: View {
     private var tracked: some View {
         if autoPlay && motionOn {
             if viewport != nil {
+                // 1.2 (34): measured in window (global) coordinates, the same space as the viewport band.
                 drawing
                     .onGeometryChange(for: CGRect.self) { proxy in
-                        proxy.frame(in: .named(IconViewport.space))
+                        proxy.frame(in: .global)
                     } action: { frame in
                         box.frame = frame
                         if let viewport { measure(frame, viewport) }
@@ -256,7 +269,7 @@ struct AnimatedSymbol: View {
     }
 
     private func measure(_ frame: CGRect, _ band: IconViewport) {
-        let fraction = IconVisibilityGate.fraction(minY: frame.minY, maxY: frame.maxY, top: band.top, bottom: band.bottom)
+        let fraction = IconVisibilityGate.measured(minY: frame.minY, maxY: frame.maxY, top: band.top, bottom: band.bottom)
         apply(box.gate.update(fraction: fraction, scrolling: scrollMoving))
     }
 
@@ -318,13 +331,22 @@ struct AnimatedSymbol: View {
             let delay = visit?.staggerDelay() ?? 0.05
             let key = id + "|" + symbol
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                guard token == box.work, box.gate.visible else { return }
+                guard token == box.work, box.gate.visible, !box.gate.scrolling else { return }
                 box.gate.fired()
                 // Once per page visit, also across lazily rebuilt rows.
                 if let visit, !visit.claim(key) { return }
+                Self.debugStart(key, reason: "visible")
                 plays += 1
             }
         }
+    }
+
+    /// 1.2 (34): one line per icon start in debug builds (Console, subsystem uxs.icons) for device
+    /// checks; compiled out of release builds.
+    private static func debugStart(_ key: String, reason: String) {
+        #if DEBUG
+        Logger(subsystem: "uxs.icons", category: "start").debug("icon start \(key, privacy: .public) (\(reason, privacy: .public))")
+        #endif
     }
 
     private static func anchor(_ anchor: IconAnchor) -> UnitPoint {
@@ -362,10 +384,11 @@ final class IconPlayBox {
     var work = 0
 }
 
-/// 1.2 (33): the visible band of a GlassPageStack's scroll view (its frame minus the bars), in the
-/// `IconViewport.space` coordinate space; icons measure themselves against it.
+/// 1.2 (33): the visible band of a GlassPageStack's scroll view; icons measure themselves against it.
+/// 1.2 (34): both in window (global) coordinates — the scroll view's own frame, without adding its
+/// safe-area insets (on pushed sub-pages the inset was counted on top of a frame that already sat
+/// under the bar, so the band started ~100–240 pt too low and the first rows never reached 60 %).
 struct IconViewport: Equatable {
-    static let space = "uxs.iconViewport"
     var top: CGFloat
     var bottom: CGFloat
 }

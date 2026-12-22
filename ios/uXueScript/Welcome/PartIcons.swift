@@ -417,6 +417,13 @@ enum PartIconLibrary {
 /// frame against the page's scroll viewport; the clip starts only when ≥ 60 % of it is visible, once per
 /// page visit, never while the page scrolls (it waits for the scroll to settle) and not if it leaves
 /// the screen before its start. Pure state machine; the view calls `fired()` when the clip really starts.
+///
+/// 1.2 (34, user: sub-page icons never moved): the gate keeps the last measured share instead of a
+/// one-way `visible` flag, so every event (a measurement, the page appearing again, a new visit, the
+/// scroll settling) re-evaluates the same rule from the same facts. An unknown viewport (`nil`) keeps
+/// the last measurement instead of counting as "off-screen"; a disappearance only cancels a pending
+/// start and the next appearance re-evaluates (b33 zeroed the row on `onDisappear` and nothing ever
+/// measured it again, because the frame had not changed).
 struct IconVisibilityGate: Equatable {
     static let threshold = 0.6
 
@@ -428,55 +435,84 @@ struct IconVisibilityGate: Equatable {
         case cancel
     }
 
-    private(set) var visible = false
-    private(set) var pending = false
+    /// Last measured share of the icon inside the viewport (nil = never measured).
+    private(set) var fraction: Double?
+    /// In the view tree (onAppear / onDisappear; a measurement > 0 also means it is there).
+    private(set) var attached = true
+    private(set) var scrolling = false
+    /// A start is scheduled and has not fired.
+    private(set) var scheduled = false
+    /// Played during this visit.
     private(set) var played = false
+
+    var visible: Bool { attached && (fraction ?? 0) >= Self.threshold }
+
+    /// On screen but waiting for the scroll to settle.
+    var pending: Bool { visible && scrolling && !played }
 
     /// Share of the icon's height inside the viewport band [top, bottom] (same coordinate space).
     static func fraction(minY: Double, maxY: Double, top: Double, bottom: Double) -> Double {
+        measured(minY: minY, maxY: maxY, top: top, bottom: bottom) ?? 0
+    }
+
+    /// Like `fraction`, but nil when the band or the frame is not known yet (no decision).
+    static func measured(minY: Double, maxY: Double, top: Double, bottom: Double) -> Double? {
         let height = maxY - minY
-        guard height > 0, bottom > top else { return 0 }
+        guard height > 0, bottom > top else { return nil }
         let overlap = min(maxY, bottom) - max(minY, top)
         return max(0, min(1, overlap / height))
     }
 
-    mutating func update(fraction: Double, scrolling: Bool) -> Action {
-        let now = fraction >= Self.threshold
-        guard now != visible else { return .stay }
-        visible = now
-        if !now {
-            pending = false
-            return .cancel
+    /// A new measurement (nil = viewport unknown: keep the last one).
+    mutating func update(fraction: Double?, scrolling: Bool) -> Action {
+        if let fraction {
+            self.fraction = fraction
+            if fraction > 0 { attached = true }
         }
-        if played { return .stay }
-        if scrolling {
-            pending = true
-            return .stay
-        }
-        return .schedule
+        self.scrolling = scrolling
+        return evaluate()
     }
 
     mutating func scrollChanged(scrolling: Bool) -> Action {
-        guard !scrolling, pending, visible, !played else { return .stay }
-        pending = false
-        return .schedule
+        self.scrolling = scrolling
+        return evaluate()
     }
 
-    /// A new visit of the page that kept this icon (e.g. back from a sub-page).
+    /// The row (re)appeared in the view tree: decide again from the last measurement.
+    mutating func appeared() -> Action {
+        attached = true
+        return evaluate()
+    }
+
+    /// The row left the view tree: a pending start is cancelled; the measurement is kept.
+    mutating func disappeared() -> Action {
+        attached = false
+        return evaluate()
+    }
+
+    /// A new visit of the page (pushed / shown again): plays again if it is on screen.
     mutating func newVisit(scrolling: Bool) -> Action {
         played = false
-        pending = false
-        guard visible else { return .stay }
-        if scrolling {
-            pending = true
-            return .stay
-        }
-        return .schedule
+        self.scrolling = scrolling
+        return evaluate()
     }
 
-    /// The clip started.
+    /// The clip started (also when the row's own action replays it).
     mutating func fired() {
         played = true
-        pending = false
+        scheduled = false
+    }
+
+    private mutating func evaluate() -> Action {
+        if visible && !scrolling && !played {
+            if scheduled { return .stay }
+            scheduled = true
+            return .schedule
+        }
+        if scheduled {
+            scheduled = false
+            return .cancel
+        }
+        return .stay
     }
 }

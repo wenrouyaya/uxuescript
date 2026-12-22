@@ -122,6 +122,10 @@ final class RunActivityController {
     private var lastSent: State?
     private var pendingPush: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
+    /// 1.2 (34) 「后台中断提示」: when the shown state last changed (real progress), and whether the app
+    /// itself saw the run stall in the background (pushed as `backgroundPaused`).
+    private var lastProgressAt = Date()
+    private var backgroundPaused = false
     private var loggedDisabled = false
     private var observers: [NSObjectProtocol] = []
 
@@ -168,6 +172,13 @@ final class RunActivityController {
     /// An activity can only be requested in the foreground; a run that became 运行中 in the
     /// background gets its activity when the app comes back (scenePhase .active / didBecomeActive).
     func applicationDidBecomeActive() {
+        // 1.2 (34): back in front — the next update clears 「已暂停」 (also the stale state: new staleDate).
+        lastProgressAt = Date()
+        if backgroundPaused {
+            backgroundPaused = false
+            logInfo("[灵动岛] 回到前台，取消「已暂停」提示")
+            if runActive && runRequested { sendUpdate(force: true) }
+        }
         refresh()
         if runActive && !runRequested { startActivity() }
     }
@@ -274,6 +285,14 @@ final class RunActivityController {
     func noteBeat(_ line: String, at date: Date) {
         guard let parsed = LiveVideo.parseBeat(line, at: date), let app else { return }
         guard let id = app.accounts.first(where: { $0.name == parsed.account })?.id else { return }
+        // 1.2 (34): a keep-alive beat of a running account means its page is alive (not suspended).
+        if runs[id]?.isLive == true {
+            lastProgressAt = date
+            if backgroundPaused {
+                backgroundPaused = false
+                pushUpdate(immediately: true)
+            }
+        }
         let old = videos[id]
         if let video = parsed.video {
             videos[id] = video
@@ -300,6 +319,8 @@ final class RunActivityController {
             lastEnded = nil
             runID += 1
             runStarted = Date()
+            lastProgressAt = Date()
+            backgroundPaused = false
             runActive = true
             runRequested = false
             lastPush = .distantPast
@@ -631,7 +652,16 @@ final class RunActivityController {
             stage: stage, video: video, taskPoint: taskPoint,
             todayChapters: hasToday ? today.chapters : nil,
             todayQuestions: hasToday ? today.questions : nil,
-            question: question)
+            question: question,
+            pauseHint: features.liveBackgroundPause,
+            backgroundPaused: features.liveBackgroundPause && backgroundPaused && (phase == .running || phase == .waiting))
+    }
+
+    /// 1.2 (34): whether 「后台中断提示」 is on (short stale date + 20 s heartbeat).
+    private var pauseHintOn: Bool { app?.config.features.liveBackgroundPause ?? true }
+
+    private func staleDate(for state: State) -> Date? {
+        LivePause.staleDate(now: Date(), enabled: state.pauseHint, finished: state.isFinished, legacy: Self.staleAfter)
     }
 
     /// 「第 2 个 · 视频」 → 2.
@@ -676,7 +706,7 @@ final class RunActivityController {
             do {
                 let activity = try TaskActivity.request(
                     attributes: SolveActivityAttributes(),
-                    content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(Self.staleAfter)),
+                    content: ActivityContent(state: state, staleDate: self.staleDate(for: state)),
                     pushType: nil)
                 self.current = (run, activity)
                 self.lastPush = Date()
@@ -717,6 +747,14 @@ final class RunActivityController {
     private func sendUpdate(force: Bool) {
         guard runActive, runRequested, let state = makeState() else { return }
         if !force, state == lastSent { return }
+        // 1.2 (34): any change other than the pause flag itself is progress.
+        if let last = lastSent {
+            var a = last
+            var b = state
+            a.backgroundPaused = false
+            b.backgroundPaused = false
+            if a != b { lastProgressAt = Date() }
+        }
         logChapterChange(state)
         lastSent = state
         lastPush = Date()
@@ -725,7 +763,7 @@ final class RunActivityController {
         enqueue { [weak self] in
             guard let self, let current = self.current, current.run == run,
                   current.activity.activityState == .active else { return }
-            await current.activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(Self.staleAfter)))
+            await current.activity.update(ActivityContent(state: state, staleDate: self.staleDate(for: state)))
         }
     }
 
@@ -750,13 +788,32 @@ final class RunActivityController {
 
     /// Re-sends the state now and then, so a long task point without progress events (a 40-min
     /// video) is not marked stale while the app is alive; a suspended app lets it go stale.
+    /// 1.2 (34): with 「后台中断提示」 on, every 20 s (stale date 45 s), so a suspended app's activity goes
+    /// stale (「已暂停」) within a minute; if the app still runs in the background but the page has made
+    /// no progress for 45 s, it pushes the paused state itself.
     private func scheduleHeartbeat() {
         heartbeat?.cancel()
+        let interval = LivePause.heartbeatInterval(enabled: pauseHintOn, legacy: Self.heartbeatInterval)
         heartbeat = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.heartbeatInterval * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
             guard let self, !Task.isCancelled, self.runActive else { return }
             self.heartbeat = nil
+            self.checkBackgroundStall()
             self.sendUpdate(force: true)
+        }
+    }
+
+    private func checkBackgroundStall() {
+        guard pauseHintOn else {
+            backgroundPaused = false
+            return
+        }
+        let inBackground = UIApplication.shared.applicationState == .background
+        let stalled = LivePause.stalled(inBackground: inBackground, lastProgress: lastProgressAt, now: Date(),
+                                        requestInFlight: runs.values.contains { $0.isLive && !$0.jobs.isEmpty })
+        if stalled != backgroundPaused {
+            backgroundPaused = stalled
+            if stalled { logInfo("[灵动岛] 后台 \(Int(LivePause.stallAfter)) 秒没有进度，实时活动显示「已暂停」") }
         }
     }
 

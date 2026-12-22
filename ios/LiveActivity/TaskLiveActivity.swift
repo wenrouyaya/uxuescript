@@ -8,17 +8,18 @@ import WidgetKit
 struct TaskLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SolveActivityAttributes.self) { context in
-            LockScreenView(state: context.state, isStale: context.isStale)
+            // 1.2 (34): 「后台中断提示」 — a stale running task (the app was suspended) shows 「已暂停」.
+            LockScreenView(state: context.state.displayed(isStale: context.isStale), isStale: context.isStale)
                 .activityBackgroundTint(nil)
                 .activitySystemActionForegroundColor(.primary)
         } dynamicIsland: { context in
-            let state = context.state
+            let state = context.state.displayed(isStale: context.isStale)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
                         StateIcon(state: state)
                             .font(.title3)
-                        Text(verbatim: state.stage?.title ?? state.kind)
+                        Text(verbatim: state.pausedShown ? LivePause.compact : (state.stage?.title ?? state.kind))
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -59,11 +60,13 @@ struct TaskLiveActivity: Widget {
 extension SolveActivityAttributes.ContentState {
     /// 1.2 Beta (30): the stage icon (分阶段图标) when the app sent one, else the earlier icon.
     var symbol: String {
+        if pausedShown { return LivePause.symbol }
         if let stage { return stage.symbol }
         return legacySymbol
     }
 
     var tint: Color {
+        if pausedShown { return LiveColors.color(LivePause.colorName) }
         if let stage { return LiveColors.color(stage.colorName) }
         return legacyTint
     }
@@ -232,7 +235,7 @@ private struct CompactTrailing: View {
     }
 
     var body: some View {
-        Text(verbatim: text)
+        Text(verbatim: LivePause.compactText(paused: state.pausedShown, normal: text))
             .font(.caption2.monospacedDigit().weight(.semibold))
             .foregroundStyle(state.tint)
             .lineLimit(1)
@@ -245,7 +248,7 @@ private struct MinimalView: View {
     let state: SolveActivityAttributes.ContentState
 
     var body: some View {
-        if state.phase == .running && (state.question != nil || state.aiActive || state.chapterTotal > 0) {
+        if !state.pausedShown && state.phase == .running && (state.question != nil || state.aiActive || state.chapterTotal > 0) {
             ProgressView(value: state.fraction) {
                 Image(systemName: state.symbol).font(.system(size: 9, weight: .bold))
             }
@@ -340,7 +343,18 @@ private struct NoteLine: View {
     let isStale: Bool
 
     var body: some View {
-        if state.phase == .waiting {
+        if state.pausedShown {
+            // 1.2 (34): 「后台中断提示」 — the progress rows above stay (n/m kept).
+            Label {
+                Text(verbatim: LivePause.line)
+            } icon: {
+                Image(systemName: LivePause.symbol)
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(LiveColors.color(LivePause.colorName))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        } else if state.phase == .waiting {
             Text(verbatim: "等待确认：请打开 uXueScript 处理弹窗")
                 .font(.caption2)
                 .foregroundStyle(.orange)
@@ -413,6 +427,7 @@ private struct LockScreenView: View {
     }
 
     private var statusText: (String, Color) {
+        if state.pausedShown { return (LivePause.compact, LiveColors.color(LivePause.colorName)) }
         if state.phase == .running, let video = state.video, !state.aiActive {
             return video.paused ? ("⏸ 已暂停", .secondary) : ("▶ 播放中", .green)
         }

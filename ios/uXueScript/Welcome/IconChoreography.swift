@@ -237,6 +237,10 @@ enum IconChoreography {
                                             summary: "圆圈和对勾逐笔画出，再缩成一点「啵」地弹大，像打勾确认"),
         "list.number": IconChoreo(steps: [fx(0, .draw)], scale: leapScale(delay: 0.42), y: leap(3, delay: 0.42),
                                   summary: "1、2、3 逐行写出，写完整列蹲一下再跳起落定"),
+        // 1.2 (34) 「后台中断提示」.
+        "pause.circle.fill": IconChoreo(steps: [fx(0, .draw)], scale: squash(0.85, 1.12, delay: 0.35),
+                                        swap: IconSwap(symbol: "play.circle.fill", at: 0.5, back: 0.85),
+                                        summary: "圆环逐笔画出，暂停键一压一弹，变成播放再变回暂停，像「回来继续」"),
         // ── 欢迎区与外观
         "person.fill": IconChoreo(steps: [fx(0.1, .bounceUp)], rotation: tilt(-8, delay: 0.2),
                                   swap: IconSwap(symbol: "person.fill.checkmark", at: 0.35, back: 0.9),

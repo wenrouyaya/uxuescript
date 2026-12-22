@@ -74,6 +74,8 @@ struct FeaturesConfig: Codable, Equatable {
     var allMotion = true
     var settingsIconMotion = true
     var liveQuestion = true
+    /// 1.2 (34): 「后台中断提示」 — the Live Activity shows 「已暂停」 when the app is suspended mid-run.
+    var liveBackgroundPause = true
 
     init() {}
 
@@ -81,7 +83,7 @@ struct FeaturesConfig: Codable, Equatable {
         case livelyText, numberRoll, countUp, symbolMotion, haptics, glassMorph, progressRing, elasticScroll
         case zoomTransition, pressBounce, tabBlur, celebration, shimmer, listCascade, coverFlow, coverParallax
         case toastBlur, liveVideo, livePhaseIcons, liveQuickEnd, answerCache, studyOverview
-        case allMotion, settingsIconMotion, liveQuestion
+        case allMotion, settingsIconMotion, liveQuestion, liveBackgroundPause
     }
 
     init(from decoder: Decoder) throws {
@@ -115,6 +117,7 @@ struct FeaturesConfig: Codable, Equatable {
         allMotion = v(.allMotion, d.allMotion)
         settingsIconMotion = v(.settingsIconMotion, d.settingsIconMotion)
         liveQuestion = v(.liveQuestion, d.liveQuestion)
+        liveBackgroundPause = v(.liveBackgroundPause, d.liveBackgroundPause)
     }
 
     /// Effective motion switch: off when the system 「减弱动态效果」 is on (haptics and data
@@ -312,6 +315,12 @@ enum FeatureCatalog {
                      what: "作业和考试作答时，灵动岛显示已填写的题数「12/40」，展开和锁屏显示「已答 12 题 · 还差 28 题」和进度条。从 0 开始，只数真正填进页面的题；跳过或需要人工处理的题不算。考试逐题填写时每填一题加一；作业页面整页填写，填完后一次更新。",
                      when: "想在锁屏上看到答了多少题时保持开启。",
                      risk: "只显示本软件实际读到的数字；读不到题目数量时不显示。"),
+        // 1.2 (34).
+        FeatureEntry(key: \.liveBackgroundPause, id: "liveBackgroundPause", title: "后台中断提示", symbol: "pause.circle.fill", color: "orange",
+                     group: .liveActivity, isMotion: false,
+                     what: "运行中切到后台后，iOS 可能在答了几题后暂停本软件和网页，答题随之停下。开启后，灵动岛显示「已暂停」，展开和锁屏显示「后台被系统暂停 · 回到 uXueScript 继续」和暂停图标，已答的题数和章节进度保留。约 45 秒没有新的进度时出现，回到本软件、任务继续后自动恢复。只改变实时活动的显示，不发通知、不响铃。",
+                     when: "想在锁屏上及时知道任务被系统暂停、需要回到前台时保持开启。",
+                     risk: "运行中本软件每 20 秒刷新一次实时活动，会多耗一点电；在后台长时间等待模型回复、或网页本身停住时也可能显示「已暂停」，回到前台即可确认。"),
     ]
 
     /// 1.2 (31): the 动画 page's sub-switches (every motion switch except the master).

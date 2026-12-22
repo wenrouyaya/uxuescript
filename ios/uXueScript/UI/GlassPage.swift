@@ -743,11 +743,14 @@ struct GlassPageStack<Content: View>: View {
                 .padding(.bottom, 32)
             }
         }
-        .coordinateSpace(.named(IconViewport.space))
+        // 1.2 (34): the band is the scroll view's own frame in window coordinates — the same space the
+        // icons measure in (b33 added the safe-area inset to a named-space origin; on pushed sub-pages
+        // that put the band's top far below the bar and the first rows never started).
         .onGeometryChange(for: IconViewport.self) { proxy in
-            IconViewport(top: proxy.safeAreaInsets.top, bottom: proxy.size.height - proxy.safeAreaInsets.bottom)
+            let frame = proxy.frame(in: .global)
+            return IconViewport(top: frame.minY, bottom: frame.maxY)
         } action: { band in
-            viewport = band
+            if band != viewport { viewport = band }
         }
         .environment(\.iconViewport, viewport)
         .environment(\.scrollMoving, moving)

@@ -217,7 +217,7 @@ jobs:
           # The completed Live Activity ends silently after 3 s (no alert), others keep their rule.
           grep -q "dismissalPolicy: .immediate)" ios/uXueScript/App/RunActivityController.swift
           # 1.2 (31): settings = root rows + lazy grouped sub-pages; 「全部动画」 / 「图标动效」 / 「实时题号」
-          # default on; icons animate only when scrolled into view (onScrollVisibilityChange), never on
+          # default on; icons animate only when scrolled into view (onScrollVisibilityChange / the gate), never on
           # the 课程 web page; every icon symbol drawn by a settings row has its own choreography.
           grep -q "var allMotion = true" ios/uXueScript/Welcome/Features.swift
           grep -q "var settingsIconMotion = true" ios/uXueScript/Welcome/Features.swift
@@ -225,7 +225,11 @@ jobs:
           test "$(grep -c "GlassPageStack(lazy: true)" ios/uXueScript/UI/SettingsView.swift)" -ge 2
           grep -q "LazyVStack(alignment: .leading, spacing: 28)" ios/uXueScript/UI/GlassPage.swift
           grep -q "onScrollVisibilityChange(threshold:" ios/uXueScript/UI/SettingsIcon.swift
-          if grep -nE "onAppear" ios/uXueScript/UI/SettingsIcon.swift | grep -v "visit.begin()"; then echo "icons start on visibility only"; exit 1; fi
+          # 1.2 (34): the gate may hear the icon's own onAppear (`box.gate.appeared()` — it still waits for the
+          # push and ≥ 60 % visibility); nothing else may start an icon from onAppear.
+          if grep -nE "onAppear" ios/uXueScript/UI/SettingsIcon.swift | grep -vE "^[0-9]+: *//" | grep -v "visit.begin()" | grep -vE "^[0-9]+: *\.onAppear \{$"; then echo "icons start on visibility only"; exit 1; fi
+          test "$(grep -cE "^ *\.onAppear \{$" ios/uXueScript/UI/SettingsIcon.swift)" -le 1
+          if grep -nE "^ *\.onAppear \{$" -A2 ios/uXueScript/UI/SettingsIcon.swift | grep -E "^[0-9]+-" | grep -vE "gate\.appeared\(\)|^[0-9]+- *\}$"; then echo "onAppear only feeds the visibility gate"; exit 1; fi
           # 1.2 (32): icon clips on static glyphs — no SF Symbols effect / symbol transition (crashed RenderBox
           # on iOS 27.0.1 in build 31) and the icons never take touches (rows' taps must always act).
           if grep -nE "symbolEffect|TapGesture|onTapGesture|simultaneousGesture" ios/uXueScript/UI/SettingsIcon.swift | grep -vE "^[0-9]+: *///?"; then
@@ -269,7 +273,23 @@ jobs:
             echo "no icon animation on the 课程 web page"; exit 1; fi
           # Icons start only when really on screen (measured against the page's scroll viewport).
           grep -qF '.environment(\.iconViewport, viewport)' ios/uXueScript/UI/GlassPage.swift
-          grep -q "IconVisibilityGate.fraction(minY:" ios/uXueScript/UI/SettingsIcon.swift
+          # 1.2 (34): `measured` = `fraction` but nil before the viewport is known (no decision yet).
+          grep -q "IconVisibilityGate.measured(minY:" ios/uXueScript/UI/SettingsIcon.swift
+          grep -q "static func fraction(minY:" ios/uXueScript/Welcome/PartIcons.swift
+          # 1.2 (34): every animated icon row goes through the gate (audit generated from the sources, catalog
+          # in the tests must be current); the page viewport is the scroll view's own global frame.
+          python3 ios/tools/icon_audit.py --check
+          grep -q "let frame = proxy.frame(in: .global)" ios/uXueScript/UI/GlassPage.swift
+          # 1.2 (34) 后台中断提示: Live Activity content only (stale / app-reported), never a notification.
+          grep -q "^enum LivePause" ios/Shared/LiveStage.swift
+          grep -q "LivePause.staleDate(now: Date()" ios/uXueScript/App/RunActivityController.swift
+          grep -q "LivePause.stalled(inBackground:" ios/uXueScript/App/RunActivityController.swift
+          grep -q "LivePause.shows(" ios/Shared/SolveActivityAttributes.swift
+          grep -q "var liveBackgroundPause = true" ios/uXueScript/Welcome/Features.swift
+          if grep -rnE "AlertConfiguration|UNUserNotificationCenter|alertConfiguration:" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "^[^:]+:[0-9]+: *//"; then
+            echo "后台中断提示 must not alert or notify"; exit 1; fi
+          # injected/ is frozen again after the one-off 1.2 (33) work.js exception.
+          test -z "$(git diff --name-only a2976f6 HEAD -- injected)" || { echo "injected/ is frozen since 1.2 (33)"; exit 1; }
           # The scroll-fix script parses.
           python3 -c "import sys;s=open('ios/uXueScript/Bridge/ScrollFix.swift').read();open(sys.argv[1],'w').write(s.split('#\"\"\"\n',1)[1].split('\n\"\"\"#',1)[0])" "$RUNNER_TEMP/scrollfix.js"
           node --check "$RUNNER_TEMP/scrollfix.js"
@@ -298,6 +318,7 @@ jobs:
             ios/uXueScript/Welcome/SettingsLayout.swift ios/uXueScript/Welcome/IconChoreography.swift \
             ios/uXueScript/Welcome/PartIcons.swift \
             ios/Shared/LiveStage.swift \
+            ios/Tests/WelcomeLogicTests/IconRows.generated.swift \
             ios/Tests/WelcomeLogicTests/main.swift \
             -o "$RUNNER_TEMP/welcome-logic-tests"
           "$RUNNER_TEMP/welcome-logic-tests"
