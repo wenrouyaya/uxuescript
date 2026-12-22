@@ -64,7 +64,9 @@ enum SmokeHooks {
         after(10) {
             app.selectedTab = .course
         }
-        after(13) {
+        // Run 51013642775: at 13 s the course page was still loading and its first navigation
+        // answered the short card before the test could measure it → show it once the page settled.
+        after(35) {
             let short = "是否开始作业答题？每道题都填好后会自动提交（设置里可以关闭）；有题目需要人工处理时只暂存、不提交。\n\n含图片的题目需要当前模型支持视觉输入；否则图片可能被忽略，答案可能不准确。"
             app.activeSession?.prompt = PromptRequest(message: short, title: nil, readSeconds: 0, confirmLabel: "开始", cancelLabel: "取消") { value in
                 say("confirm short answered \(value)")

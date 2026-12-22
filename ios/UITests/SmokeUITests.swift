@@ -79,8 +79,12 @@ final class SmokeUITests: XCTestCase {
         app.launchEnvironment["UXS_SMOKE"] = "confirm"
         app.launch()
         let card = app.descendants(matching: .any)["confirmCard"]
-        check(card.waitForExistence(timeout: 40), "confirm card shown")
+        check(card.waitForExistence(timeout: 70), "confirm card shown")
         sleep(2)
+        // The short card has no title (「uXueScript」); the long one is 「长说明」.
+        let firstTitle = app.descendants(matching: .any)["confirmCard.title"].label
+        note("first card title=\(firstTitle)")
+        check(firstTitle == "uXueScript", "first card is the short one (title \(firstTitle))")
         shot("c01-confirm-short")
         let screen = app.windows.firstMatch.frame
         let title = app.descendants(matching: .any)["confirmCard.title"]
