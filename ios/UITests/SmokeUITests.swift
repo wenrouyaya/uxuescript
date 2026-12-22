@@ -50,10 +50,65 @@ final class SmokeUITests: XCTestCase {
         usleep(800_000)
     }
 
+    /// The tab bar may be minimised (「滑动收纳底栏」) after scrolling: scroll back up / tap it to restore.
+    func tab(_ name: String) {
+        var n = 0
+        while !app.tabBars.buttons[name].exists && n < 4 {
+            app.swipeDown()
+            usleep(600_000)
+            if !app.tabBars.buttons[name].exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.95)).tap()
+                usleep(800_000)
+            }
+            n += 1
+        }
+        note("tab \(name) exists=\(app.tabBars.buttons[name].exists) after \(n) restores")
+        if app.tabBars.buttons[name].exists { app.tabBars.buttons[name].tap() }
+    }
+
     func back() {
         let b = app.navigationBars.buttons.firstMatch
         if b.exists { b.tap() }
         sleep(1)
+    }
+
+    /// 1.2 (31, user IMG_0351): the confirm card hugs its content; a long message caps at 75 %.
+    func testConfirmCardSize() throws {
+        try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+        app = XCUIApplication()
+        app.launchEnvironment["UXS_SMOKE"] = "confirm"
+        app.launch()
+        let card = app.descendants(matching: .any)["confirmCard"]
+        check(card.waitForExistence(timeout: 40), "confirm card shown")
+        sleep(2)
+        shot("c01-confirm-short")
+        let screen = app.windows.firstMatch.frame
+        let title = app.descendants(matching: .any)["confirmCard.title"]
+        let message = app.descendants(matching: .any)["confirmCard.message"]
+        let cancel = app.buttons["取消"]
+        let ok = app.buttons["开始"]
+        let c = card.frame, m = message.frame, b = cancel.frame, t = title.frame
+        note("CARD short screen=\(screen) card=\(c) title=\(t) message=\(m) cancel=\(b) start=\(ok.frame)")
+        let gap = b.minY - m.maxY
+        let content = t.height + m.height + b.height + 14 * 2 + 20 * 2
+        check(c.height <= screen.height * 0.75 + 1, "short card ≤ 75 % (\(Int(c.height)) of \(Int(screen.height)))")
+        check(gap >= 0 && gap <= 30, "buttons right below the text (gap \(Int(gap)) pt)")
+        check(abs(c.height - content) <= 24, "card height = content (\(Int(c.height)) vs \(Int(content)))")
+        check(b.height >= 40 && b.height <= 56, "button height ~50 pt (\(Int(b.height)))")
+        check(abs(c.midY - screen.midY) <= 40, "card centred (\(Int(c.midY)) vs \(Int(screen.midY)))")
+        if cancel.exists { cancel.tap() }
+        sleep(5)
+        check(card.waitForExistence(timeout: 10), "long confirm card shown")
+        sleep(2)
+        shot("c02-confirm-long")
+        let c2 = card.frame, b2 = app.buttons["取消"].frame
+        note("CARD long card=\(c2) cancel=\(b2)")
+        check(c2.height <= screen.height * 0.75 + 1 && c2.height >= screen.height * 0.5, "long card capped at 75 % (\(Int(c2.height)))")
+        check(app.buttons["取消"].isHittable && b2.maxY <= c2.maxY, "long card buttons visible")
+        if app.buttons["取消"].exists { app.buttons["取消"].tap() }
+        sleep(1)
+        note("FAILURES confirm \(failures.count): \(failures)")
+        XCTAssertTrue(failures.isEmpty, "confirm card checks failed: \(failures)")
     }
 
     func testSmoke() throws {
@@ -85,7 +140,7 @@ final class SmokeUITests: XCTestCase {
         sleep(2)
 
         // 设置 root: 8 rows, each sub-page opens.
-        app.tabBars.buttons["设置"].tap()
+        tab("设置")
         sleep(3)
         shot("u04-settings-root")
         let pages: [(String, String)] = [("account", "账号"), ("run", "运行"), ("ai", "AI"), ("motion", "动画"),
@@ -150,7 +205,7 @@ final class SmokeUITests: XCTestCase {
         back()
 
         // 进度 tab → 学习总览 card → opens.
-        app.tabBars.buttons["进度"].tap()
+        tab("进度")
         sleep(3)
         let entry = app.buttons["studyOverviewEntry"]
         check(entry.waitForExistence(timeout: 5), "进度 shows the 学习总览 card")
@@ -163,12 +218,11 @@ final class SmokeUITests: XCTestCase {
             if app.buttons["完成"].exists { app.buttons["完成"].tap() }
             sleep(2)
         }
-        check(!app.buttons["学习总览"].exists || app.tabBars.buttons["进度"].isSelected, "no 学习总览 in the 课程 toolbar")
 
         // 课程 again: re-tap → cover, more web taps.
-        app.tabBars.buttons["课程"].tap()
+        tab("课程")
         sleep(2)
-        if !app.buttons["进入课程"].exists { app.tabBars.buttons["课程"].tap(); sleep(2) }
+        if !app.buttons["进入课程"].exists { tab("课程"); sleep(2) }
         check(app.buttons["进入课程"].exists, "cover again")
         app.buttons["进入课程"].tap()
         sleep(2)

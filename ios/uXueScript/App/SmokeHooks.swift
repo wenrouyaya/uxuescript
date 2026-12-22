@@ -52,7 +52,36 @@ enum SmokeHooks {
         }
     }
 
+    /// 1.2 (31): UXS_SMOKE=confirm — shows the course confirm card (the IMG_0351 text), then a very
+    /// long one, so the XCUITest can measure that the card hugs its content / caps at 75 %.
+    static func startConfirm(app: AppModel) {
+        guard !started, ProcessInfo.processInfo.environment["UXS_SMOKE"] == "confirm" else { return }
+        started = true
+        if let url = docs?.appendingPathComponent("smoke.txt") { try? FileManager.default.removeItem(at: url) }
+        say("confirm smoke launch build=\(AppInfo.build)")
+        after(6) { DisclaimerGate.shared.agree() }
+        after(8) { LayerModel.shared.enterWorkspace() }
+        after(10) {
+            app.selectedTab = .course
+        }
+        after(13) {
+            let short = "是否开始作业答题？每道题都填好后会自动提交（设置里可以关闭）；有题目需要人工处理时只暂存、不提交。\n\n含图片的题目需要当前模型支持视觉输入；否则图片可能被忽略，答案可能不准确。"
+            app.activeSession?.prompt = PromptRequest(message: short, title: nil, readSeconds: 0, confirmLabel: "开始", cancelLabel: "取消") { value in
+                say("confirm short answered \(value)")
+                after(3) {
+                    let long = (1...60).map { "第 \($0) 行：这是一段很长的说明文字，用来检查确认框在内容超出时只让说明部分滚动。" }.joined(separator: "\n")
+                    app.activeSession?.prompt = PromptRequest(message: long, title: "长说明", readSeconds: 0, confirmLabel: "开始", cancelLabel: "取消") { value in
+                        say("confirm long answered \(value)")
+                    }
+                    say("confirm long shown")
+                }
+            }
+            say("confirm short shown")
+        }
+    }
+
     static func start(app: AppModel) {
+        startConfirm(app: app)
         guard !started, let mode = ProcessInfo.processInfo.environment["UXS_SMOKE"], mode == "ui" else { return }
         started = true
         if let url = docs?.appendingPathComponent("smoke.txt") { try? FileManager.default.removeItem(at: url) }
