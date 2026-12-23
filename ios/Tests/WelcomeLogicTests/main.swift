@@ -667,14 +667,14 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...35).reversed()), "every build 35 → 1, newest first")
+    expect(all.map(\.build) == Array((1...36).reversed()), "every build 36 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 35 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 7, "本次更新 2–7 lines (1.2 (35): the user's seven lines)")
+    expect(ReleaseHistory.current.build == 36 && ReleaseHistory.current.notes == ["重绘免责声明图标（更圆润的举手手势）"], "本次更新 = the user's one line (1.2 (36))")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
-        expect(release.notes.count >= 2 && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35))")
+        expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 from build 31.
@@ -749,8 +749,17 @@ do {
     expect(b34Release.build == 34 && b34Release.title == "1.2 (34)" && b34Release.version == "1.2", "b34 is 1.2 (34)")
     // 1.2 (35): part icons everywhere, Live Activity follows the run, pause hint fixed, page animations back,
     // calmer timing, 视频实时进度, 混音播放（实验）.
-    let b35Release = ReleaseHistory.current
-    expect(b35Release.build == 35 && b35Release.title == "1.2 (35)" && b35Release.version == "1.2" && b35Release.commit == "4cbc474", "b35 is 1.2 (35)")
+    let b35Release = ReleaseHistory.all.first { $0.build == 35 }!
+    expect(b35Release.build == 35 && b35Release.title == "1.2 (35)" && b35Release.version == "1.2" && b35Release.commit == "d2af694", "b35 is 1.2 (35), built from d2af694")
+    // 1.2 (36): the 免责声明 icon redrawn as a rounder raised hand.
+    let b36Release = ReleaseHistory.current
+    expect(b36Release.build == 36 && b36Release.title == "1.2 (36)" && b36Release.version == "1.2" && b36Release.commit == "d2af694", "b36 is 1.2 (36) (stores its parent)")
+    let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()
+    for phrase in ["重绘免责声明图标（更圆润的举手手势）", "系统自带", "拇指", "绕手腕", "1.2 (36)"] {
+        expect(b36.contains(phrase), "b36 describes \(phrase)")
+    }
+    expect(!b36.contains("Beta") && !b36.contains("1.3 (") && !b36.contains("你"), "b36 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "36") == "1.2 (36)", "display 1.2 (36)")
     expect(b35Release.notes == ["图标改为分部件动画", "实时活动跟随任务状态结束", "修复后台中断提示不显示", "恢复设置页文字模糊等动画",
                                 "放慢部分过快的动画", "实时活动显示视频实时进度", "新增混音播放（实验）开关"], "b35 notes are the requested lines")
     let b35 = (b35Release.notes + b35Release.sections.flatMap(\.items)).joined()
@@ -1805,6 +1814,86 @@ do {
         expect(beats >= 4 && c.parts >= 2, "\(symbol): multi-beat clip (\(beats))")
     }
 
+    // 1.2 (36) — the 免责声明 hand traced from SF Symbols hand.raised(.fill) (设置 › 关于 badge hand.raised.fill, 关于 uXueScript
+    // hand.raised outline), waving like Telegram's hand: springy rise, thumb then index → pinky pop out, anticipation, 2½ swings.
+    expect(SettingsSymbols.symbol("disclaimer") == "hand.raised.fill" && SettingsSymbols.aboutFeatures.contains("hand.raised"), "免责声明 rows use the hand")
+    func firstMove(_ part: IconPart, _ channel: PartChannel) -> Double {
+        guard let track = part.tracks[channel] else { return .infinity }
+        var t = 0.0
+        for seg in track.segs { if seg.to != nil { return t }; t += seg.duration }
+        return .infinity
+    }
+    guard let handFill = PartIconLibrary.icon("hand.raised.fill"), let handLine = PartIconLibrary.icon("hand.raised") else {
+        fatalError("hand icons missing")
+    }
+    for hand in [handFill, handLine] {
+        expect(hand.parts.map(\.name) == ["手掌", "拇指", "食指", "中指", "无名指", "小指"], "\(hand.symbol): palm, thumb, four fingers")
+    }
+    // Filled: one style, SF proportions — slim round-tipped fingers (capsules), middle tallest, thumb on the right.
+    expect(handFill.parts.allSatisfy { $0.style == .fill }, "hand.raised.fill: all filled")
+    var tops: [String: Double] = [:]
+    for part in handFill.parts.dropFirst(2) {
+        guard case .rrect(let x, let y, let w, let h, let r) = part.path[0] else { expect(false, "\(part.name): capsule"); continue }
+        expect(abs(r - w / 2) < 0.01 && w > 1.5 && w < 2.1 && h > 4 * w, "\(part.name): slim, long, round tip (\(w) × \(h))")
+        tops[part.name] = y
+        _ = x
+    }
+    let middleTop = tops["中指"] ?? 0, ringTop = tops["无名指"] ?? 0, indexTop = tops["食指"] ?? 0, pinkyTop = tops["小指"] ?? 0
+    expect(middleTop < ringTop && middleTop < indexTop, "middle finger tallest")
+    expect(ringTop < pinkyTop && indexTop < pinkyTop, "pinky shortest")
+    func maxX(_ cmds: [PartPathCmd]) -> Double {
+        cmds.reduce(0.0) { best, cmd in
+            switch cmd {
+            case .move(let x, _), .line(let x, _), .quad(_, _, let x, _): return max(best, x)
+            default: return best
+            }
+        }
+    }
+    expect(maxX(handFill.parts[1].path) > maxX(handFill.parts[0].path) && maxX(handFill.parts[1].path) > 18, "thumb on the right, angled out")
+    // Outline: thin strokes like the system's regular weight.
+    expect(handLine.parts.allSatisfy { $0.style == .stroke(1) }, "hand.raised: one thin outline stroke")
+    for symbol in ["hand.raised.fill", "hand.raised"] {
+        guard let played = PartIconLibrary.played[symbol] else { continue }
+        let parts = played.parts
+        let palm = parts[0]
+        // The same motion for both drawings.
+        expect(parts.map(\.tracks) == PartIconLibrary.played[symbol == "hand.raised" ? "hand.raised.fill" : "hand.raised"]!.parts.map(\.tracks),
+               "\(symbol): same motion as the other 免责声明 icon")
+        // Springy rise of the whole hand.
+        expect((palm.tracks[.y]?.start ?? 0) > 3 && palm.tracks[.y]?.segs.first?.curve == .spring, "\(symbol): springy rise")
+        // Thumb first, then index → pinky pop out with a spring (scale overshoot), staggered.
+        let pops = parts.dropFirst().map { firstMove($0, .scale) }
+        expect(pops == pops.sorted() && Set(pops).count == 5, "\(symbol): thumb, then index → pinky (\(pops))")
+        expect(parts.dropFirst().allSatisfy { part in part.tracks[.scale]!.segs.contains { $0.curve == .spring && $0.to == 1 } }, "\(symbol): each pops with a bounce")
+        // Wave around the wrist: anticipation the other way, then 2½ swings with decreasing amplitude, after the cascade.
+        let keys = palm.tracks[.rotation]!.segs.compactMap(\.to)
+        expect(keys.count >= 5 && keys[0] > 0 && keys[1] < 0, "\(symbol): anticipation before the first swing (\(keys))")
+        let swings = Array(keys.dropFirst().dropLast())
+        expect(swings.count >= 3 && zip(swings, swings.dropFirst()).allSatisfy { $0 * $1 < 0 && abs($1) < abs($0) }, "\(symbol): alternating, damped swings")
+        expect(abs(swings[0]) > 14 && abs(swings[0]) < 22, "\(symbol): big but friendly first swing (\(swings[0])°)")
+        let waveStart = firstMove(palm, .rotation)
+        let cascadeEnd = parts.dropFirst().map { $0.tracks[.scale]!.duration }.max() ?? 0
+        expect(waveStart >= cascadeEnd - 0.0001, "\(symbol): waves once the fingers are out")
+        // Fingers flex with each swing (their own angle differs from the palm's), and stay attached: at every frame each
+        // finger's base pivot lands where the palm's wave carries it.
+        for part in parts.dropFirst(2) {
+            let flexes = stride(from: waveStart, through: played.duration, by: 0.02).contains { abs(part.value(.rotation, at: $0) - palm.value(.rotation, at: $0)) > 0.8 }
+            expect(flexes, "\(symbol) \(part.name): flexes with the swing")
+        }
+        for t in stride(from: waveStart, through: played.duration, by: 0.05) {
+            let a = palm.value(.rotation, at: t) * Double.pi / 180
+            for part in parts.dropFirst() {
+                let vx = part.ax - palm.ax, vy = part.ay - palm.ay
+                let ex = palm.ax + vx * cos(a) - vy * sin(a) + palm.value(.x, at: t)
+                let ey = palm.ay + vx * sin(a) + vy * cos(a) + palm.value(.y, at: t)
+                let gx = part.ax + part.value(.x, at: t), gy = part.ay + part.value(.y, at: t)
+                expect(abs(ex - gx) < 0.45 && abs(ey - gy) < 0.45, "\(symbol) \(part.name): stays on the palm at \(t)")
+            }
+        }
+        expect(played.duration >= 1.8 && played.duration <= 2.1, "\(symbol): lively but unhurried (\(played.duration) s)")
+    }
+    expect(handFill.parts.map { [$0.ax, $0.ay] } == handLine.parts.map { [$0.ax, $0.ay] }, "same pivots in both drawings")
+
     // 1.2 (33) — part-drawn icons (Telegram-like: separate parts, staggered, overshoot, soft settle).
     // 1.2 (35): every icon is part-drawn (20 of 1.2 (33) + 65 more).
     let partSymbols = PartIconLibrary.icons.map(\.symbol)
@@ -1824,7 +1913,7 @@ do {
         guard let icon = PartIconLibrary.icon(symbol), let played = PartIconLibrary.played[symbol] else { expect(false, "\(symbol) has a drawing"); continue }
         expect(icon.parts.count >= 2 && icon.parts.count <= 6 && icon.movingParts >= 2, "\(symbol): 2–6 parts that move (\(icon.parts.count))")
         expect(Set(icon.parts.map(\.name)).count == icon.parts.count, "\(symbol): named parts")
-        expect(played.duration >= 0.75 && played.duration <= 1.6, "\(symbol): ~0.8–1.5 s (\(played.duration))")
+        expect(played.duration >= 0.75 && played.duration <= (symbol.hasPrefix("hand.raised") ? 2.1 : 1.6), "\(symbol): ~0.8–1.5 s, the waving 免责声明 hand ≤ 2.1 s (\(played.duration))")
         expect(abs(played.duration - icon.duration * IconMotion.pace) < 0.0001, "\(symbol): played at IconMotion.pace")
         expect(!icon.summary.isEmpty && !icon.summary.contains("你"), "\(symbol): described")
         for part in played.parts {
