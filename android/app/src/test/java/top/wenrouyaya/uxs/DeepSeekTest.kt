@@ -226,7 +226,9 @@ class DeepSeekTest {
             list.map { AnswerItem(it, "api", "B") }
         })
         assertEquals(1, webTexts.size)
-        assertFalse(webTexts[0].contains("公式"))
+        // (The shared system prompt explains 「[公式: …]」 markers itself; no formula question is sent.)
+        assertFalse(webTexts[0].contains("frac"))
+        assertFalse(webTexts[0].contains("看图"))
         assertEquals(listOf("page_2", "page_3"), apiIds)
         assertEquals(setOf("1", "2", "3"), answers.map { it.index }.toSet())
         assertEquals("B", answers.first { it.index == "3" }.content)
