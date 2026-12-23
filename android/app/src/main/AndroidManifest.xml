@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- The only permission: network for 学习通 pages and the DeepSeek API.
-         No foreground service, no notifications (no POST_NOTIFICATIONS), no wake lock. -->
+         No foreground service, no notification permission, no wake lock. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
