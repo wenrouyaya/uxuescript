@@ -31,7 +31,7 @@ fun ProgressScreen(model: AppModel) {
             AccountProgressCard(model, session)
         }
         item {
-            Footnote("进度来自课程网页脚本上报的状态，每 2 秒读取一次课程目录和视频位置。本软件只在前台运行：切到后台或锁屏后系统可能暂停网页，回到本软件后继续。")
+            Footnote("进度来自课程网页脚本上报的状态，每 2 秒读取一次课程目录和视频位置。开启「后台保活」时切到后台或锁屏也继续运行，进度每 3 秒更新到通知。")
         }
     }
 }

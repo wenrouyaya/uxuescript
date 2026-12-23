@@ -204,7 +204,10 @@ private fun RunPage(model: AppModel) {
 
     SectionTitle("课程")
     SwitchRow("自动静音", options.muteWebview) { v -> model.update { it.copy(options = it.options.copy(muteWebview = v)) } }
-    SwitchRow("跳过读秒", model.config.general.skipCountdown, "确认框的确认按钮立即可用，仍需用户选择") { v ->
+    SwitchRow("自动确认", model.config.general.autoConfirm, "课程、作业、考试的开始与提示确认框立即选「确定」，不等待、不读秒") { v ->
+        model.update { it.copy(general = it.general.copy(autoConfirm = v)) }
+    }
+    SwitchRow("跳过读秒", model.config.general.skipCountdown, "仍需显示的确认框（如提交前复核）按钮立即可用") { v ->
         model.update { it.copy(general = it.general.copy(skipCountdown = v)) }
     }
     SwitchRow("使用旧版主页", model.config.general.oldHome, "下次点主页或重启后生效") { v -> model.update { it.copy(general = it.general.copy(oldHome = v)) } }
@@ -212,7 +215,42 @@ private fun RunPage(model: AppModel) {
 
     SectionTitle("运行")
     SwitchRow("运行时保持屏幕常亮", model.config.device.keepScreenOn) { v -> model.update { it.copy(device = it.device.copy(keepScreenOn = v)) } }
-    Footnote("本软件只在前台运行，不使用前台服务，也不发送任何通知。运行课程时请保持本软件在前台、屏幕点亮；切到后台或锁屏后系统可能暂停网页。")
+    SwitchRow("后台保活", model.config.device.backgroundKeepAlive, if (model.keepAliveOn) "正在后台保活" else "运行课程时自动开启") { v ->
+        model.update { it.copy(device = it.device.copy(backgroundKeepAlive = v)) }
+    }
+    Footnote("开启后，有账号运行时显示常驻通知「uXueScript 正在后台运行」，并保持 CPU 和网页运行，切到后台或锁屏也继续；全部运行结束 15 秒后自动关闭。")
+    val context = LocalContext.current
+    NavRow("通知权限", if (BackgroundSetup.notificationsGranted(context)) "已允许" else "未允许，点此打开") {
+        BackgroundSetup.openNotificationSettings(context)
+    }
+    NavRow("忽略电池优化", if (BackgroundSetup.ignoringBatteryOptimizations(context)) "已允许" else "未允许，点此设置") {
+        BackgroundSetup.openBatteryPrompt(context)
+    }
+    NavRow("自启动与后台运行（系统设置）", "小米 / OPPO / vivo / 华为 / 荣耀 / 三星等") {
+        BackgroundSetup.openOemSettings(context)
+    }
+    Footnote("通知或电池优化未允许时仍可运行，但后台可能被系统暂停。部分手机还需在最近任务里锁定本软件。")
+}
+
+/** One-time guide after the first run start (「后台保活」). */
+@Composable
+fun BackgroundGuide(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    OverlayDialog("让课程在后台继续运行", onDismiss = onDismiss, buttons = {
+        TextButton(onClick = onDismiss) { Text("知道了") }
+        TextButton(onClick = {
+            onDismiss()
+            BackgroundSetup.openOemSettings(context)
+        }) { Text("去设置") }
+    }) {
+        Text(
+            "已开启后台保活：运行时会显示常驻通知，锁屏或切到后台也继续。\n\n" +
+                "部分手机还会限制后台应用，建议在系统设置里为 uXueScript：\n" +
+                "• 允许自启动 / 后台运行，电池设为「无限制」\n" +
+                "• 在最近任务里锁定本软件\n\n" +
+                "以后可在「设置 › 运行」再次打开这些设置。",
+        )
+    }
 }
 
 @Composable

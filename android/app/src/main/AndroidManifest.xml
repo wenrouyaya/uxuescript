@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The only permission: network for 学习通 pages and the DeepSeek API.
-         No foreground service, no notification permission, no wake lock. -->
+    <!-- Network for 学习通 pages and the DeepSeek API. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 后台保活 (1.0 (2)): foreground service (mediaPlayback) with an ongoing notification, a partial
+         wake lock while a run is on, and the direct 忽略电池优化 prompt. All optional at runtime. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:allowBackup="false"
@@ -26,5 +32,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".app.KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
 </manifest>

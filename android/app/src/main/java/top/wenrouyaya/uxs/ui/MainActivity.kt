@@ -1,10 +1,12 @@
 package top.wenrouyaya.uxs.ui
 
+import android.Manifest
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +43,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.wenrouyaya.uxs.app.AppModel
+import top.wenrouyaya.uxs.core.logInfo
+import top.wenrouyaya.uxs.core.logWarn
 
 private enum class Tab(val title: String, val icon: ImageVector) {
     COURSE("课程", Icons.Filled.Home),
@@ -51,18 +55,27 @@ private enum class Tab(val title: String, val icon: ImageVector) {
 }
 
 /**
- * The only Activity. Foreground only: no service, no notification; the screen stays on while an
- * account runs (when 运行时保持屏幕常亮 is on). WebViews live in [AppModel] and are attached to
- * this Activity's window through the course page's web stage.
+ * The only Activity. The screen stays on while an account runs (when 运行时保持屏幕常亮 is on).
+ * WebViews live in [AppModel] and are attached to this Activity's window through the course page's
+ * web stage; they are never paused here, so with 「后台保活」 they keep running when this Activity
+ * stops. On the first run start it asks for the notification permission, then 忽略电池优化, then shows
+ * the one-time background guide.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var model: AppModel
+    private var showGuide by mutableStateOf(false)
+
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        logInfo("[keepalive] 通知权限：${if (granted) "已允许" else "未允许（后台保活仍会运行，只是不显示通知）"}")
+        askBatteryThenGuide()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         model = AppModel.get(this)
         model.webContext.baseContext = this
         model.onRunningChanged = { applyKeepScreenOn() }
+        model.onRunStarted = { askBackgroundPermissions() }
         applyKeepScreenOn()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -86,6 +99,7 @@ class MainActivity : ComponentActivity() {
                     } else {
                         if (!model.started) model.start()
                         Workspace(model)
+                        if (showGuide) BackgroundGuide(onDismiss = { showGuide = false })
                     }
                 }
             }
@@ -100,9 +114,50 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** First run start: notification permission → 忽略电池优化 → one-time guide. Each asked once. */
+    private fun askBackgroundPermissions() {
+        if (!model.activityVisible) return
+        try {
+            if (BackgroundSetup.shouldAskNotifications(this)) {
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                askBatteryThenGuide()
+            }
+        } catch (e: Exception) {
+            logWarn("[keepalive] 权限请求失败：${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun askBatteryThenGuide() {
+        try {
+            BackgroundSetup.askBatteryOnce(this)
+            if (BackgroundSetup.takeGuide(this)) showGuide = true
+        } catch (e: Exception) {
+            logWarn("[keepalive] 电池优化设置失败：${e.javaClass.simpleName}")
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        model.activityVisible = true
+    }
+
+    override fun onStop() {
+        model.activityVisible = false
+        // Nothing is paused: with 后台保活 the WebViews and their timers keep running.
+        if (model.keepAliveOn) {
+            for (session in model.sessions) {
+                session.webView.onResume()
+                session.webView.resumeTimers()
+            }
+        }
+        super.onStop()
+    }
+
     override fun onDestroy() {
         if (model.webContext.baseContext === this) model.webContext.baseContext = applicationContext
         model.onRunningChanged = null
+        model.onRunStarted = null
         super.onDestroy()
     }
 }

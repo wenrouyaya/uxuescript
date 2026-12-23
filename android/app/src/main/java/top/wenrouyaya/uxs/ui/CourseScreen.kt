@@ -37,6 +37,7 @@ import top.wenrouyaya.uxs.app.AppModel
 import top.wenrouyaya.uxs.web.AccountSession
 import top.wenrouyaya.uxs.web.PagePanel
 import top.wenrouyaya.uxs.web.PromptRequest
+import top.wenrouyaya.uxs.core.ConfirmPolicy
 
 /** 课程: toolbar + the web stage (every account's WebView stays attached; the active one on top). */
 @Composable
@@ -150,8 +151,7 @@ private fun WebStage(model: AppModel, modifier: Modifier) {
 /** The course confirm of the active account (replaces the desktop chaoxing-mask window). */
 @Composable
 fun PromptOverlay(model: AppModel, session: AccountSession, prompt: PromptRequest) {
-    val skip = model.config.general.skipCountdown
-    var remaining by remember(prompt) { mutableIntStateOf(if (skip) 0 else prompt.readSeconds) }
+    var remaining by remember(prompt) { mutableIntStateOf(ConfirmPolicy.readSeconds(prompt.readSeconds, model.config.general.skipCountdown)) }
     LaunchedEffect(prompt) {
         while (remaining > 0) {
             delay(1000)

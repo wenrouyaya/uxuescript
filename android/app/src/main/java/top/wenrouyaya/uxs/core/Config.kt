@@ -15,14 +15,18 @@ data class OptionsConfig(
     val switchingCd: Double? = 1.0,
     val autoDiscuss: Boolean = false,
     val keepSpeedOnWatchDuration: Boolean = false,
-    val autoSubmitWork: Boolean = false,
+    /** Android 1.0 (2): default ON (作业全部作答后自动提交), as in the user's iOS setup. */
+    val autoSubmitWork: Boolean = true,
     val reviewBeforeSubmit: Boolean = false,
     val answerUnmarkedQuiz: Boolean = false,
 )
 
 data class GeneralConfig(
     val oldHome: Boolean = false,
-    val skipCountdown: Boolean = false,
+    /** Android 1.0 (2): default ON — a shown confirm has no reading countdown. */
+    val skipCountdown: Boolean = true,
+    /** Android 1.0 (2) 「自动确认」, default ON: the scripts' confirms are answered 确定 at once (ConfirmPolicy). */
+    val autoConfirm: Boolean = true,
     val concurrency: Int = 10,
     val batchSize: Int = 5,
 )
@@ -30,6 +34,8 @@ data class GeneralConfig(
 data class DeviceConfig(
     val keepScreenOn: Boolean = true,
     val pageScrollFix: Boolean = true,
+    /** Android 1.0 (2) 「后台保活」, default ON: foreground service + wake lock while an account runs. */
+    val backgroundKeepAlive: Boolean = true,
 )
 
 data class AccountTab(val id: String, val name: String)
@@ -60,6 +66,8 @@ data class AppConfig(
     val deepseek: DeepSeekConfig = DeepSeekConfig(),
     val answerCache: Boolean = true,
     val disclaimerAccepted: Boolean = false,
+    /** Revision of the Android defaults this config was written with (1.0 (1) wrote none → 1). */
+    val defaultsRevision: Int = ConfigCodec.DEFAULTS_REVISION,
 )
 
 /** Slider / wheel stops of 倍速 and 等待时间 (ios Welcome/AppLayer.swift CourseOptionStops). */
@@ -115,6 +123,12 @@ object CourseOptionStops {
 
 /** JSON (de)serialization of [AppConfig]; missing / malformed fields fall back to defaults. */
 object ConfigCodec {
+    /**
+     * 2 = Android 1.0 (2): 跳过读秒, 自动确认, 作业自动提交 and 后台保活 default ON. A config saved by
+     * 1.0 (1) (no `defaultsRevision`) gets these four switched ON once; later choices are kept.
+     */
+    const val DEFAULTS_REVISION = 2
+
     fun encode(c: AppConfig): String {
         val o = c.options
         val g = c.general
@@ -139,12 +153,14 @@ object ConfigCodec {
             "general" to Js.obj(
                 "oldHome" to JsonPrimitive(g.oldHome),
                 "skipCountdown" to JsonPrimitive(g.skipCountdown),
+                "autoConfirm" to JsonPrimitive(g.autoConfirm),
                 "concurrency" to JsonPrimitive(g.concurrency),
                 "batchSize" to JsonPrimitive(g.batchSize),
             ),
             "device" to Js.obj(
                 "keepScreenOn" to JsonPrimitive(d.keepScreenOn),
                 "pageScrollFix" to JsonPrimitive(d.pageScrollFix),
+                "backgroundKeepAlive" to JsonPrimitive(d.backgroundKeepAlive),
             ),
             "deepseek" to Js.obj(
                 "baseUrl" to JsonPrimitive(ds.baseUrl),
@@ -154,6 +170,7 @@ object ConfigCodec {
             ),
             "answerCache" to JsonPrimitive(c.answerCache),
             "disclaimerAccepted" to JsonPrimitive(c.disclaimerAccepted),
+            "defaultsRevision" to JsonPrimitive(c.defaultsRevision),
         )
         return json.toString()
     }
@@ -164,6 +181,11 @@ object ConfigCodec {
         if (text.isNullOrBlank()) return fresh
         val root = try { Js.parse(text) as? JsonObject } catch (_: Exception) { null } ?: return fresh
         val defaults = OptionsConfig()
+        val generalDefaults = GeneralConfig()
+        val deviceDefaults = DeviceConfig()
+        // Saved before this revision: the new ON defaults replace the old saved OFF values once.
+        val upgrade = (root["defaultsRevision"].intValue ?: 1) < DEFAULTS_REVISION
+        fun upgraded(saved: Boolean?, fallback: Boolean): Boolean = if (upgrade) fallback else saved ?: fallback
         val o = root["options"]
         fun optDouble(e: JsonElement?, key: String, fallback: Double?): Double? {
             val obj = e as? JsonObject ?: return fallback
@@ -176,14 +198,15 @@ object ConfigCodec {
             switchingCd = CourseOptionStops.clampedWait(optDouble(o, "switchingCd", defaults.switchingCd)),
             autoDiscuss = o["autoDiscuss"].boolValue ?: false,
             keepSpeedOnWatchDuration = o["keepSpeedOnWatchDuration"].boolValue ?: false,
-            autoSubmitWork = o["autoSubmitWork"].boolValue ?: false,
+            autoSubmitWork = upgraded(o["autoSubmitWork"].boolValue, defaults.autoSubmitWork),
             reviewBeforeSubmit = o["reviewBeforeSubmit"].boolValue ?: false,
             answerUnmarkedQuiz = o["answerUnmarkedQuiz"].boolValue ?: false,
         )
         val g = root["general"]
         val general = GeneralConfig(
             oldHome = g["oldHome"].boolValue ?: false,
-            skipCountdown = g["skipCountdown"].boolValue ?: false,
+            skipCountdown = upgraded(g["skipCountdown"].boolValue, generalDefaults.skipCountdown),
+            autoConfirm = upgraded(g["autoConfirm"].boolValue, generalDefaults.autoConfirm),
             concurrency = CourseOptionStops.clampedConcurrency(g["concurrency"].intValue),
             batchSize = CourseOptionStops.clampedBatch(g["batchSize"].intValue),
         )
@@ -191,6 +214,7 @@ object ConfigCodec {
         val device = DeviceConfig(
             keepScreenOn = d["keepScreenOn"].boolValue ?: true,
             pageScrollFix = d["pageScrollFix"].boolValue ?: true,
+            backgroundKeepAlive = upgraded(d["backgroundKeepAlive"].boolValue, deviceDefaults.backgroundKeepAlive),
         )
         val seen = HashSet<String>()
         val tabs = (root["tabs"].arrayValue ?: emptyList()).mapNotNull { item ->
@@ -223,6 +247,7 @@ object ConfigCodec {
             deepseek = deepseek,
             answerCache = root["answerCache"].boolValue ?: true,
             disclaimerAccepted = root["disclaimerAccepted"].boolValue ?: false,
+            defaultsRevision = DEFAULTS_REVISION,
         )
     }
 

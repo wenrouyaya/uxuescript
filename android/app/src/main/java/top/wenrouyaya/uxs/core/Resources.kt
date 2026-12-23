@@ -16,7 +16,7 @@ object Resources {
 }
 
 object AppInfo {
-    const val VERSION_NAME = "1.0 (1)"
+    const val VERSION_NAME = "1.0 (2)"
     /** Version of the shared scripts / config / provider presets (and the AI User-Agent). */
     const val CORE_VERSION = "2.6.0"
     const val HOMEPAGE = "https://github.com/unraous/uxuescript"

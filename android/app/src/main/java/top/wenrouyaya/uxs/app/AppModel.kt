@@ -23,6 +23,7 @@ import top.wenrouyaya.uxs.core.AppLog
 import top.wenrouyaya.uxs.core.AppModelLimits
 import top.wenrouyaya.uxs.core.ConfigCodec
 import top.wenrouyaya.uxs.core.DeepSeekConfig
+import top.wenrouyaya.uxs.core.KeepAlivePolicy
 import top.wenrouyaya.uxs.core.LogEntry
 import top.wenrouyaya.uxs.core.Resources
 import top.wenrouyaya.uxs.core.logInfo
@@ -36,7 +37,8 @@ import java.util.UUID
 
 /**
  * Host state (ios App/AppModel.swift): configuration, accounts and their sessions, logs.
- * Main thread only. Foreground only: no service, no notifications, nothing kept alive.
+ * Main thread only. While an account runs and 「后台保活」 is on, [KeepAliveService] keeps the process,
+ * the CPU and the WebViews running in the background (Android 1.0 (2)).
  */
 class AppModel private constructor(private val appContext: Context) {
     companion object {
@@ -267,16 +269,74 @@ class AppModel private constructor(private val appContext: Context) {
     val defaultModels: List<String> get() = preset.models
     val defaultBaseUrl: String get() = preset.baseUrl
 
-    // MARK: Running state (keep screen on while something runs, foreground only)
+    // MARK: Running state (keep screen on, background keep-alive)
 
     var onRunningChanged: ((Boolean) -> Unit)? = null
+    /** Called once per run start (not running → running) while 后台保活 is on: permission prompts. */
+    var onRunStarted: (() -> Unit)? = null
+
+    /** The Activity is started (visible); the 2 s ticker runs there, the background ticker otherwise. */
+    var activityVisible = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) scheduleBackgroundTick()
+        }
+
+    /** KeepAliveService was started by us and not stopped yet. */
+    var keepAliveOn by mutableStateOf(false); private set
+    private var idleSince: Long? = null
+    /** A refused start (system says no, e.g. from the background) is retried at most once a minute. */
+    private var lastStartFailure = 0L
+    private val keepAliveRecheck = Runnable { refreshRunningState() }
 
     fun refreshRunningState() {
         val running = sessions.any { it.running }
         if (running != anyRunning) {
             anyRunning = running
+            idleSince = if (running) null else System.currentTimeMillis()
             onRunningChanged?.invoke(running)
+            if (running && config.device.backgroundKeepAlive) onRunStarted?.invoke()
         }
+        updateKeepAlive()
+    }
+
+    private fun updateKeepAlive() {
+        val enabled = config.device.backgroundKeepAlive
+        val now = System.currentTimeMillis()
+        when (KeepAlivePolicy.decide(enabled, anyRunning, keepAliveOn, idleSince, now)) {
+            KeepAlivePolicy.Action.START -> if (now - lastStartFailure >= 60_000L) {
+                keepAliveOn = KeepAliveService.start(appContext, notificationText())
+                if (!keepAliveOn) lastStartFailure = now
+                if (keepAliveOn && !activityVisible) scheduleBackgroundTick()
+            }
+            KeepAlivePolicy.Action.STOP -> {
+                KeepAliveService.stop(appContext)
+                keepAliveOn = false
+            }
+            KeepAlivePolicy.Action.NONE -> {}
+        }
+        for (session in sessions) session.setKeepAlive(keepAliveOn, audio = keepAliveOn && session.running)
+        if (keepAliveOn) KeepAliveService.update(appContext, notificationText())
+        main.removeCallbacks(keepAliveRecheck)
+        KeepAlivePolicy.recheckIn(enabled, anyRunning, keepAliveOn, idleSince, now)?.let { main.postDelayed(keepAliveRecheck, it + 250) }
+    }
+
+    private fun notificationText(): String =
+        KeepAlivePolicy.notificationText(sessions.filter { it.running }.map { it.statusLine() })
+
+    /** While the Activity is not visible and keep-alive runs: the same tick every 3 s from here. */
+    private val backgroundTick = object : Runnable {
+        override fun run() {
+            if (activityVisible || !keepAliveOn) return
+            tick()
+            main.postDelayed(this, 3000)
+        }
+    }
+
+    private fun scheduleBackgroundTick() {
+        main.removeCallbacks(backgroundTick)
+        if (!activityVisible && keepAliveOn) main.postDelayed(backgroundTick, 3000)
     }
 
     /** Every 2 s while the Activity is shown: catalog + media position of running course pages. */

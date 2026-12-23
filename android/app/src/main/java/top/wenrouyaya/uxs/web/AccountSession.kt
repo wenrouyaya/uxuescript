@@ -35,6 +35,7 @@ import top.wenrouyaya.uxs.bridge.BridgeMessage
 import top.wenrouyaya.uxs.bridge.BridgeProtocol
 import top.wenrouyaya.uxs.core.AppInfo
 import top.wenrouyaya.uxs.core.AppLog
+import top.wenrouyaya.uxs.core.ConfirmPolicy
 import top.wenrouyaya.uxs.core.Js
 import top.wenrouyaya.uxs.core.LogLevel
 import top.wenrouyaya.uxs.core.PageType
@@ -176,7 +177,7 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
     var isolated: Boolean = false; private set
     private var documentStartScripts: List<String>? = null
 
-    lateinit var webView: WebView; private set
+    lateinit var webView: UxsWebView; private set
     /** Bumped when the WebView instance is replaced (render process gone). */
     var webViewGeneration by mutableIntStateOf(0); private set
 
@@ -214,8 +215,8 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
 
     // MARK: WebView
 
-    private fun createWebView(): WebView {
-        val view = WebView(context)
+    private fun createWebView(): UxsWebView {
+        val view = UxsWebView(context)
         // A profile must be set before anything else touches the WebView.
         isolated = false
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
@@ -243,6 +244,12 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
             userAgentString = AppInfo.DESKTOP_USER_AGENT
         }
         cookieManager()?.setAcceptThirdPartyCookies(view, true)
+        // 后台保活: the renderer keeps its importance when the app is not visible (less likely killed).
+        try {
+            view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        } catch (_: Exception) {
+        }
+        view.forceVisible = keepAlive
         view.addJavascriptInterface(BridgePort(this), BridgeProtocol.INTERFACE_NAME)
         installScripts(view)
         view.webViewClient = Client()
@@ -333,6 +340,14 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
 
     private fun requestConfirm(message: String, options: JsonElement?, completion: (Boolean) -> Unit) {
         noteResultConfirm(message)
+        val title = options["title"].stringValue
+        // 「自动确认」: answered 确定 at once — no dialog, no reading countdown (ConfirmPolicy).
+        if (ConfirmPolicy.autoAccept(app.config, title)) {
+            logInfo("[${app.accountLabel(id)}] 已自动确认：${title ?: message.lineSequence().firstOrNull { it.isNotBlank() }?.take(40) ?: "确认"}")
+            completion(true)
+            app.refreshRunningState()
+            return
+        }
         if (prompt?.isOpen == true) {
             logDebug("已忽略账号 [${app.accountLabel(id)}] 的重复课程确认请求")
             completion(false)
@@ -341,7 +356,7 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
         lateinit var request: PromptRequest
         request = PromptRequest(
             message = message,
-            title = options["title"].stringValue,
+            title = title,
             readSeconds = maxOf(0, options["readSeconds"].intValue ?: 0),
             confirmLabel = options["confirmLabel"].stringValue ?: "Yes",
             cancelLabel = options["cancelLabel"].stringValue ?: "No",
@@ -377,6 +392,49 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
             pageRun = null
             app.refreshRunningState()
         }
+    }
+
+    // MARK: Background keep-alive (Android 1.0 (2))
+
+    /** 后台保活 is active for the app (service on): the WebView keeps reporting itself visible. */
+    var keepAlive = false; private set
+    /** The silent in-page AudioContext is on (this account runs while 后台保活 is active). */
+    private var pageAudio = false
+
+    fun setKeepAlive(active: Boolean, audio: Boolean) {
+        if (destroyed) return
+        if (active != keepAlive) {
+            keepAlive = active
+            webView.forceVisible = active
+        }
+        if (active) {
+            // Never paused while a run is on: undo anything that paused the WebView or its timers.
+            webView.onResume()
+            webView.resumeTimers()
+        }
+        val wantAudio = active && audio
+        if (wantAudio != pageAudio) {
+            pageAudio = wantAudio
+            webView.evaluateJavascript(KeepAliveScript.command(wantAudio)) { result ->
+                logDebug("[keepalive] [${app.accountLabel(id)}] 页面静音保活 ${unwrapJsString(result) ?: result}")
+            }
+        }
+    }
+
+    /** One line for the 后台运行 notification. */
+    fun statusLine(): String {
+        val name = app.accountLabel(id)
+        val state = when {
+            solvingCount > 0 -> "AI 答题中"
+            pageRun != null -> "${pageRun}运行中"
+            progress.state == CoursePhase.EXECUTING -> {
+                val task = progress.task.category.takeIf { it.isNotEmpty() }?.let { " · " + TaskCategory.name(it) } ?: ""
+                val chapterText = if (chapter.total > 0) " · 章节 ${chapter.completed}/${chapter.total}" else ""
+                "运行中$chapterText$task"
+            }
+            else -> "运行中"
+        }
+        return "$name · $state"
     }
 
     // MARK: Chapter
@@ -493,6 +551,7 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
 
     private fun pageFinished(url: String?) {
         if (url == null) return
+        if (pageAudio) webView.evaluateJavascript(KeepAliveScript.command(true), null)
         history.push(url)
         syncHistory()
         progress = CourseProgress()
@@ -756,11 +815,21 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
 
     private inner class Chrome : WebChromeClient() {
         override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+            if (ConfirmPolicy.autoAcceptPageDialog(app.config, running)) {
+                logInfo("[${app.accountLabel(id)}] 运行中已自动关闭网页提示：${(message ?: "").take(60)}")
+                result.confirm()
+                return true
+            }
             showPanel(PagePanel.Kind.ALERT, message ?: "", null) { _, _ -> result.confirm() }
             return true
         }
 
         override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+            if (ConfirmPolicy.autoAcceptPageDialog(app.config, running)) {
+                logInfo("[${app.accountLabel(id)}] 运行中已自动确认网页确认框：${(message ?: "").take(60)}")
+                result.confirm()
+                return true
+            }
             showPanel(PagePanel.Kind.CONFIRM, message ?: "", null) { ok, _ -> if (ok) result.confirm() else result.cancel() }
             return true
         }

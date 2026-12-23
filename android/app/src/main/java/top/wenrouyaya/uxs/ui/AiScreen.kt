@@ -182,7 +182,7 @@ fun AiScreen(model: AppModel) {
         SwitchRow("作业全部作答后自动提交", o.autoSubmitWork) { v -> model.update { it.copy(options = it.options.copy(autoSubmitWork = v)) } }
         SwitchRow("提交前复核", o.reviewBeforeSubmit) { v -> model.update { it.copy(options = it.options.copy(reviewBeforeSubmit = v)) } }
         SwitchRow("无任务点标记的测验也作答", o.answerUnmarkedQuiz) { v -> model.update { it.copy(options = it.options.copy(answerUnmarkedQuiz = v)) } }
-        Footnote("以上开关默认关闭，下次打开课程或作业页面时生效。章节测验填写完成后会自动提交；作业和考试默认需要用户手动提交。模型答案可能有误，请用户自行核对。")
+        Footnote("「作业全部作答后自动提交」默认开启，其余开关默认关闭；下次打开课程或作业页面时生效。章节测验填写完成后会自动提交；考试需要用户手动提交。模型答案可能有误，请用户自行核对。")
         Text("", modifier = Modifier.padding(bottom = 24.dp), style = MaterialTheme.typography.bodySmall)
     }
 
