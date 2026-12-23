@@ -87,22 +87,19 @@ final class RunActivityController {
     private typealias TaskActivity = Activity<SolveActivityAttributes>
 
     private static let minimumUpdateInterval: TimeInterval = 3
-    /// Running state must stay off this long before an account's run counts as ended (page loads
-    /// between two tasks / after a return trip, like the keep-awake grace).
-    private static let endGrace: TimeInterval = 15
-    private static let finishedVisibleFor: TimeInterval = 4 * 60
-    private static let stoppedVisibleFor: TimeInterval = 60
     private static let staleAfter: TimeInterval = 30 * 60
     private static let heartbeatInterval: TimeInterval = 10 * 60
 
     private weak var app: AppModel?
     private var runs: [UUID: AccountRun] = [:]
     private var jobOwner: [UUID: UUID] = [:]
-    private var grace: [UUID: Task<Void, Never>] = [:]
     /// Accounts whose run just ended with an explicit outcome while their running signal was still
     /// on: no new run until the signal has been off once (no end → start flapping).
     private var waitForIdle: Set<UUID> = []
     private var lastEnded: UUID?
+    /// 1.2 (35): per-account real run state (LiveRunState.swift) and the 2 s re-check.
+    private var trackers: [UUID: LiveAccountTracker] = [:]
+    private var reconcile: Task<Void, Never>?
 
     private var runID = 0
     /// 1.2 Beta (30): the video each account's page plays (keep-alive heartbeat, 视频进度).
@@ -136,6 +133,10 @@ final class RunActivityController {
         })
         observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { RunActivityController.shared.applicationDidBecomeActive() }
+        })
+        // 1.2 (35): entering the background re-checks at once (the app may be suspended any moment).
+        observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { RunActivityController.shared.applicationDidEnterBackground() }
         })
     }
 
@@ -179,8 +180,69 @@ final class RunActivityController {
             logInfo("[灵动岛] 回到前台，取消「已暂停」提示")
             if runActive && runRequested { sendUpdate(force: true) }
         }
+        // 1.2 (35): reconcile with the real run state (ends runs that went idle while suspended) and end
+        // activities no run owns.
         refresh()
+        endOrphans()
         if runActive && !runRequested { startActivity() }
+    }
+
+    /// 1.2 (35): the app went to the background. Idle runs end now (no grace: a suspended app fires no
+    /// timer); a live run sends a fresh update (new staleDate) and — when the system will suspend the app
+    /// soon (no background audio keep-alive) — 「已暂停」 right away, since it cannot send it later.
+    func applicationDidEnterBackground() {
+        let task = beginBackgroundWork("enterBackground")
+        refresh(immediate: true)
+        if runActive && runRequested {
+            let remaining = UIApplication.shared.backgroundTimeRemaining
+            if pauseHintOn && LivePause.willSuspend(backgroundTimeRemaining: remaining) && !backgroundPaused {
+                backgroundPaused = true
+                logInfo("[灵动岛] 应用进入后台且没有后台保活，实时活动显示「已暂停」")
+            }
+            sendUpdate(force: true)
+        }
+        enqueue { [weak self] in self?.endBackgroundWork(task) }
+    }
+
+    /// End every system activity that is not the current run's (left over from a replaced run, an
+    /// earlier launch or a crash).
+    private func endOrphans() {
+        enqueue { [weak self] in
+            guard let self else { return }
+            let owned = self.runActive ? self.current?.activity.id : nil
+            let all = TaskActivity.activities
+            let orphanIDs = Set(LiveRunRules.orphans(all.map(\.id), owned: owned))
+            let orphans = all.filter { orphanIDs.contains($0.id) && $0.activityState == .active }
+            guard !orphans.isEmpty else { return }
+            for activity in orphans {
+                await activity.end(activity.content, dismissalPolicy: .immediate)
+            }
+            if owned == nil { self.current = nil }
+            logInfo("[灵动岛] 已结束 \(orphans.count) 个不属于当前任务的实时活动")
+        }
+    }
+
+    // MARK: Background work (1.2 (35))
+
+    /// Open background tasks by token (the expiration handler only captures the token).
+    private var backgroundWork: [Int: UIBackgroundTaskIdentifier] = [:]
+    private var backgroundWorkToken = 0
+
+    /// Keeps the process alive while queued ActivityKit calls (an end, a 「已暂停」 update) still run.
+    private func beginBackgroundWork(_ name: String) -> Int {
+        backgroundWorkToken += 1
+        let token = backgroundWorkToken
+        let id = UIApplication.shared.beginBackgroundTask(withName: "uxs.liveActivity." + name) {
+            // Called on the main thread; must end the task before returning.
+            MainActor.assumeIsolated { RunActivityController.shared.endBackgroundWork(token) }
+        }
+        if id != .invalid { backgroundWork[token] = id }
+        return token
+    }
+
+    private func endBackgroundWork(_ token: Int) {
+        guard let id = backgroundWork.removeValue(forKey: token) else { return }
+        UIApplication.shared.endBackgroundTask(id)
     }
 
     private func applicationWillTerminate() {
@@ -199,8 +261,9 @@ final class RunActivityController {
         Task.detached {
             for activity in activities {
                 if let state, activity.activityState == .active {
+                    // 1.2 (35): final 已中断, gone a few seconds later (was 2 min).
                     await activity.end(ActivityContent(state: state, staleDate: nil),
-                                       dismissalPolicy: .after(Date().addingTimeInterval(120)))
+                                       dismissalPolicy: .after(Date().addingTimeInterval(LiveRunRules.finalVisible)))
                 } else {
                     await activity.end(nil, dismissalPolicy: .immediate)
                 }
@@ -213,29 +276,39 @@ final class RunActivityController {
     // MARK: Account runs
 
     /// Re-reads every account's running state. Called on every course status, page load, exam
-    /// state, solve start/end, prompt change and account change (via `AppModel.refreshRunningState`).
-    func refresh() {
+    /// state, solve start/end, prompt change and account change (via `AppModel.refreshRunningState`),
+    /// 1.2 (35): also every 2 s while a run is live and on entering / leaving the background.
+    func refresh() { refresh(immediate: false) }
+
+    private func refresh(immediate: Bool) {
         guard let app else { return }
+        let now = Date()
         // Accounts that were closed (or replaced by a reset) while running.
         for (id, run) in runs where run.isLive && app.sessions[id] == nil {
             endAccount(id, outcome: .stopped("账号已关闭"))
         }
+        for id in trackers.keys where app.sessions[id] == nil { trackers[id] = nil }
         var changed = false
         for account in app.accounts {
             let id = account.id
             guard let session = app.sessions[id] else { continue }
             let snapshot = session.liveSnapshot
-            if snapshot.running {
+            // 1.2 (35): the REAL running state (LiveRunState.swift), not just the session's flag.
+            let signals = Self.signals(session, snapshot: snapshot)
+            let key = LiveRunRules.signature(running: snapshot.running, kind: snapshot.kind.rawValue, step: snapshot.step,
+                                             chapterTitle: snapshot.chapter.title, chapterDone: snapshot.chapter.completed,
+                                             chapterTotal: snapshot.chapter.total, waiting: snapshot.waitingConfirm,
+                                             url: session.currentURL?.absoluteString, signals: signals)
+            var tracker = trackers[id] ?? LiveAccountTracker(now: now)
+            let decision = tracker.observe(signals, key: key, now: now, immediate: immediate)
+            trackers[id] = tracker
+            if decision == .running {
                 if waitForIdle.contains(id) { continue }
                 if var run = runs[id], run.isLive {
-                    if let pending = grace.removeValue(forKey: id) {
-                        pending.cancel()
-                        logDebug("[灵动岛] \(account.name) 的任务继续运行")
-                    }
                     run.name = account.name
                     // A navigation just stopped this run: the old document still reports 运行中 until
                     // the new one loads — keep the 已停止 reason (1.2 Beta (30) fix).
-                    if let marked = stopMarkedAt[id], Date().timeIntervalSince(marked) < Self.stopMarkHold {
+                    if let marked = stopMarkedAt[id], now.timeIntervalSince(marked) < Self.stopMarkHold {
                         // keep run.stopReason
                     } else {
                         stopMarkedAt[id] = nil
@@ -251,22 +324,62 @@ final class RunActivityController {
                     }
                     runs[id] = run
                     changed = true
-                } else {
+                } else if LiveRunRules.canStart(signals) {
                     beginAccount(id, name: account.name, snapshot: snapshot)
                 }
             } else {
                 waitForIdle.remove(id)
-                if var run = runs[id], run.isLive {
-                    if run.snapshot.waitingConfirm {
-                        run.snapshot.waitingConfirm = false
-                        runs[id] = run
-                        changed = true
+                guard var run = runs[id], run.isLive else { continue }
+                if run.snapshot.waitingConfirm {
+                    run.snapshot.waitingConfirm = false
+                    runs[id] = run
+                    changed = true
+                }
+                if case .end(let stopped) = decision {
+                    let outcome: Outcome
+                    if let reason = run.stopReason {
+                        outcome = reason
+                    } else if stopped {
+                        outcome = .stopped("已离开任务页面")
+                    } else if session.progress.state == .finished {
+                        outcome = .completed
+                    } else {
+                        outcome = .interrupted("任务页面已结束")
                     }
-                    scheduleGrace(id)
+                    logInfo("[灵动岛] \(account.name) 的任务已不在运行，结束实时活动（\(Self.describe(outcome))）")
+                    endAccount(id, outcome: outcome)
                 }
             }
         }
         if changed { pushUpdate(immediately: false) }
+        scheduleReconcile()
+    }
+
+    /// 1.2 (35): progress that is not part of the snapshot (a filled question, a moving video, an AI batch)
+    /// keeps state that outlives pages alive like any visible change.
+    private func touch(_ id: UUID) {
+        trackers[id]?.lastSignal = Date()
+    }
+
+    /// 1.2 (35): what keeps this account running, read from its session.
+    private static func signals(_ session: AccountSession, snapshot: LiveRunSnapshot) -> LiveAccountSignals {
+        LiveAccountSignals(reported: snapshot.running,
+                           courseExecuting: session.progress.state == .executing,
+                           solving: session.solvingCount > 0,
+                           promptOpen: session.prompt?.isOpen == true,
+                           loading: session.isLoading)
+    }
+
+    /// 1.2 (35): wall-clock re-check every 2 s while a run is live (replaces the per-account 15 s
+    /// `Task.sleep` grace, which never fired once the app was suspended).
+    private func scheduleReconcile() {
+        guard reconcile == nil, runs.values.contains(where: { $0.isLive }) else { return }
+        reconcile = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(LiveRunRules.reconcileInterval * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            self.reconcile = nil
+            self.refresh()
+        }
     }
 
     /// A toolbar navigation (主页 / 刷新 / 后退 / 前进) of this account: if its run does not come
@@ -278,6 +391,12 @@ final class RunActivityController {
         run.stopReason = .stopped("已离开任务页面")
         stopMarkedAt[id] = Date()
         runs[id] = run
+        // 1.2 (35): leftovers of the stopped run (AI request in flight, old page state) no longer count;
+        // the run ends ~2 s later unless the course starts again.
+        var tracker = trackers[id] ?? LiveAccountTracker(now: Date())
+        tracker.markStopped(at: Date())
+        trackers[id] = tracker
+        refresh()
     }
 
     /// 1.2 Beta (30): one keep-alive heartbeat line (any account). Updates that account's video; a
@@ -285,21 +404,29 @@ final class RunActivityController {
     func noteBeat(_ line: String, at date: Date) {
         guard let parsed = LiveVideo.parseBeat(line, at: date), let app else { return }
         guard let id = app.accounts.first(where: { $0.name == parsed.account })?.id else { return }
-        // 1.2 (34): a keep-alive beat of a running account means its page is alive (not suspended).
-        if runs[id]?.isLive == true {
+        let old = videos[id]
+        // 1.2 (35): a beat without a video does not drop a reading the probe made moments ago.
+        let probedRecently = old.map { date.timeIntervalSince($0.at) < VideoProbe.interval * 3 } ?? false
+        if parsed.video == nil && probedRecently && app.config.features.liveVideoRealtime { return }
+        // 1.2 (35): the 进度 tab reads the same reading (「视频实时进度」).
+        LiveVideoBoard.shared.note(id, parsed.video)
+        // 1.2 (35): a beat is progress only when the video really moved (1.2 (34) counted every beat, so a
+        // page that stayed alive in the background while the task stood still never showed 「已暂停」).
+        if runs[id]?.isLive == true, LivePause.beatIsProgress(old: old, new: parsed.video) {
             lastProgressAt = date
+            touch(id)
             if backgroundPaused {
                 backgroundPaused = false
                 pushUpdate(immediately: true)
             }
         }
-        let old = videos[id]
         if let video = parsed.video {
-            videos[id] = video
+            videos[id] = LiveVideo.newer(old, video)
         } else {
             videos[id] = nil
         }
-        guard old != videos[id], runs[id]?.isLive == true, app.config.features.liveVideo else { return }
+        guard old != videos[id], runs[id]?.isLive == true, app.config.features.liveVideo,
+              LiveVideo.needsPush(shown: shownVideo, new: videos[id]) else { return }
         pushUpdate(immediately: false)
     }
 
@@ -312,8 +439,6 @@ final class RunActivityController {
         if snapshot.kind == .course { pageQuestions[id] = nil }
         if !runActive {
             // A new activity: forget the previous one's accounts (its activity is replaced on start).
-            for task in grace.values { task.cancel() }
-            grace.removeAll()
             runs.removeAll()
             jobOwner.removeAll()
             lastEnded = nil
@@ -335,6 +460,7 @@ final class RunActivityController {
         let began = Date()
         DispatchQueue.main.async { CoverRunBoard.shared.began(id, at: began) }
         logInfo("[灵动岛] \(name) 的\(snapshot.kind.rawValue)任务运行中")
+        startVideoProbe()
         if runRequested {
             pushUpdate(immediately: true)
         } else {
@@ -342,25 +468,9 @@ final class RunActivityController {
         }
     }
 
-    private func scheduleGrace(_ id: UUID) {
-        guard grace[id] == nil else { return }
-        grace[id] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.endGrace * 1_000_000_000))
-            guard let self, !Task.isCancelled else { return }
-            self.grace[id] = nil
-            if let session = self.app?.sessions[id], session.liveSnapshot.running {
-                self.refresh()
-                return
-            }
-            guard let run = self.runs[id], run.isLive else { return }
-            self.endAccount(id, outcome: run.stopReason ?? .interrupted("任务页面已结束"))
-        }
-    }
-
     private func endAccount(_ id: UUID, outcome: Outcome) {
         pageQuestions[id] = nil
         guard var run = runs[id], run.isLive else { return }
-        grace.removeValue(forKey: id)?.cancel()
         // run.snapshot already holds the last running state (every status change refreshes);
         // the page may have moved on, so it is not re-read here.
         if app?.sessions[id]?.liveSnapshot.running == true { waitForIdle.insert(id) }
@@ -444,6 +554,60 @@ final class RunActivityController {
         }
     }
 
+    // MARK: 视频实时进度 (1.2 (35))
+
+    private var videoProbe: Task<Void, Never>?
+    /// The video the Live Activity shows now (for `LiveVideo.needsPush`).
+    private var shownVideo: LiveVideo?
+
+    /// Every 3 s while a run is live: reads each running course page's video (read-only script) and
+    /// pushes the Live Activity when the reading differs from what it shows.
+    private func startVideoProbe() {
+        guard videoProbe == nil else { return }
+        videoProbe = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(VideoProbe.interval * 1_000_000_000))
+                guard let self, !Task.isCancelled, self.runActive else { return }
+                self.probeVideos()
+            }
+        }
+    }
+
+    private func probeVideos() {
+        guard let app, app.config.features.liveVideoRealtime else { return }
+        for (id, run) in runs where run.isLive && run.snapshot.kind == .course {
+            guard let session = app.sessions[id], session.progress.state == .executing else {
+                LiveVideoBoard.shared.clear(id)
+                continue
+            }
+            VideoProbe.read(session.webView) { [weak self] video in
+                self?.videoRead(id, video)
+            }
+        }
+    }
+
+    private func videoRead(_ id: UUID, _ video: LiveVideo?) {
+        guard runs[id]?.isLive == true else { return }
+        let old = videos[id]
+        // A probe that finds nothing keeps a fresh heartbeat reading.
+        guard let video else {
+            if let old, !old.isFresh(now: Date()) { videos[id] = nil; LiveVideoBoard.shared.clear(id) }
+            return
+        }
+        if LivePause.beatIsProgress(old: old, new: video) {
+            lastProgressAt = video.at
+            touch(id)
+            if backgroundPaused {
+                backgroundPaused = false
+                pushUpdate(immediately: true)
+            }
+        }
+        videos[id] = LiveVideo.newer(old, video)
+        LiveVideoBoard.shared.note(id, video)
+        guard app?.config.features.liveVideo == true, LiveVideo.needsPush(shown: shownVideo, new: video) else { return }
+        pushUpdate(immediately: false)
+    }
+
     // MARK: AI answering (called by SolveTracker)
 
     /// 1.2 (32, user IMG_0353 / 17:33 / 17:34): 「实时题号」 for 作业 — the questions of the page that
@@ -456,6 +620,11 @@ final class RunActivityController {
 
     func pageQuestionsReceived(accountID: UUID, total: Int) {
         guard total > 0 else { return }
+        // 1.2 (35): the page asks for answers again → a fresh run even right after a stop.
+        if var tracker = trackers[accountID] {
+            tracker.freshStart(at: Date())
+            trackers[accountID] = tracker
+        }
         pageQuestions[accountID] = PageFillCounter(total: total)
         if runs[accountID]?.isLive != true { refresh() }
         pushUpdate(immediately: true)
@@ -478,6 +647,7 @@ final class RunActivityController {
             pageQuestions[id] = PageFillCounter(total: message.total)
         }
         guard var counter = pageQuestions[id] else { return }
+        touch(id)
         let before = counter.filled
         counter.progress(filled: message.filled)
         pageQuestions[id] = counter
@@ -518,6 +688,7 @@ final class RunActivityController {
     func solveBatchFinished(_ jobID: UUID, answered: Int, failed: Bool) {
         guard let owner = jobOwner[jobID], var run = runs[owner], var job = run.jobs[jobID] else { return }
         job.doneBatches = min(job.totalBatches, job.doneBatches + 1)
+        touch(owner)
         if failed { job.failedBatches += 1 } else { job.solvedQuestions += answered }
         run.jobs[jobID] = job
         runs[owner] = run
@@ -654,7 +825,8 @@ final class RunActivityController {
             todayQuestions: hasToday ? today.questions : nil,
             question: question,
             pauseHint: features.liveBackgroundPause,
-            backgroundPaused: features.liveBackgroundPause && backgroundPaused && (phase == .running || phase == .waiting))
+            backgroundPaused: features.liveBackgroundPause && backgroundPaused && (phase == .running || phase == .waiting),
+            videoLive: features.liveVideoRealtime)
     }
 
     /// 1.2 (34): whether 「后台中断提示」 is on (short stale date + 20 s heartbeat).
@@ -747,15 +919,19 @@ final class RunActivityController {
     private func sendUpdate(force: Bool) {
         guard runActive, runRequested, let state = makeState() else { return }
         if !force, state == lastSent { return }
-        // 1.2 (34): any change other than the pause flag itself is progress.
+        // 1.2 (34): any change other than the pause flag itself is progress. 1.2 (35): the video counts by
+        // its position (whole seconds) / play state only, not by each beat's timestamp.
         if let last = lastSent {
             var a = last
             var b = state
             a.backgroundPaused = false
             b.backgroundPaused = false
-            if a != b { lastProgressAt = Date() }
+            a.video = nil
+            b.video = nil
+            if a != b || LivePause.videoMark(last.video) != LivePause.videoMark(state.video) { lastProgressAt = Date() }
         }
         logChapterChange(state)
+        shownVideo = state.video
         lastSent = state
         lastPush = Date()
         scheduleHeartbeat()
@@ -793,13 +969,23 @@ final class RunActivityController {
     /// no progress for 45 s, it pushes the paused state itself.
     private func scheduleHeartbeat() {
         heartbeat?.cancel()
-        let interval = LivePause.heartbeatInterval(enabled: pauseHintOn, legacy: Self.heartbeatInterval)
+        var interval = LivePause.heartbeatInterval(enabled: pauseHintOn, legacy: Self.heartbeatInterval)
+        // 1.2 (35): in the background a stall is checked every 10 s (the pause shows ≤ ~55 s after the
+        // last progress); an unchanged state is re-sent only at the normal heartbeat.
+        let inBackground = UIApplication.shared.applicationState == .background
+        if pauseHintOn && inBackground { interval = min(interval, LivePause.backgroundCheck) }
+        let due = lastPush.addingTimeInterval(LivePause.heartbeatInterval(enabled: pauseHintOn, legacy: Self.heartbeatInterval))
         heartbeat = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
             guard let self, !Task.isCancelled, self.runActive else { return }
             self.heartbeat = nil
+            let wasPaused = self.backgroundPaused
             self.checkBackgroundStall()
-            self.sendUpdate(force: true)
+            if self.backgroundPaused != wasPaused || Date() >= due {
+                self.sendUpdate(force: true)
+            } else {
+                self.scheduleHeartbeat()
+            }
         }
     }
 
@@ -825,13 +1011,23 @@ final class RunActivityController {
         let state = makeState()
         let run = runID
         runActive = false
+        reconcile?.cancel()
+        reconcile = nil
+        videoProbe?.cancel()
+        videoProbe = nil
         guard let state else { return }
         logInfo("[灵动岛] 任务结束：\(state.phaseTitle)，\(state.summary)")
+        // 1.2 (35): keep the process alive until the end really reached ActivityKit (the page and its
+        // keep-alive stop with the run, so the app may be suspended right after).
+        let work = beginBackgroundWork("end")
         enqueue { [weak self] in
-            guard let self, let current = self.current, current.run == run else { return }
+            guard let self else { return }
+            defer { self.endBackgroundWork(work) }
+            guard let current = self.current, current.run == run else { return }
             self.current = nil
             await self.end(current.activity, state: state)
         }
+        endOrphans()
     }
 
     private func end(_ activity: TaskActivity, state: State) async {
@@ -845,11 +1041,16 @@ final class RunActivityController {
             await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .immediate)
             return
         }
-        let visible: TimeInterval
+        // 1.2 (35): every other final state (已停止 / 已中断 / 失败) is gone a few seconds later; 已完成 with
+        // 「完成后自动收起」 off stays as the user chose.
+        let kind: LiveRunRules.FinalKind
         switch state.phase {
-        case .succeeded, .partial, .failed: visible = Self.finishedVisibleFor
-        default: visible = Self.stoppedVisibleFor
+        case .succeeded, .partial: kind = .completed
+        case .failed: kind = .failed
+        case .stopped: kind = .stopped
+        default: kind = .interrupted
         }
+        let visible = LiveRunRules.dismissal(kind, quickEnd: app?.config.features.liveQuickEnd ?? true)
         await activity.end(ActivityContent(state: state, staleDate: nil),
                            dismissalPolicy: .after(Date().addingTimeInterval(visible)))
     }

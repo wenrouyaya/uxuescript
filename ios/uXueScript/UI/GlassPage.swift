@@ -12,6 +12,8 @@ struct PageRevealState: Equatable {
     var baseDelay: TimeInterval = 0
     /// 「动画速度」 multiplier of every element's delay and duration.
     var speed: Double = 1
+    /// 1.2 (35): 「舒缓动画节奏」 (MotionTiming).
+    var calm = true
 }
 
 private struct PageRevealKey: EnvironmentKey {
@@ -59,9 +61,10 @@ struct RevealItem: ViewModifier {
     func body(content: Content) -> some View {
         let hidden = reveal.enabled && !reveal.shown
         let cascade = features.listCascade
+        // 1.2 (35): calmer, unified timing (MotionTiming) × 「动画速度」.
         let animation: Animation? = reveal.enabled && reveal.shown
-            ? .smooth(duration: PageRevealTiming.duration * reveal.speed)
-                .delay(reveal.baseDelay + delay * reveal.speed)
+            ? .smooth(duration: MotionTiming.duration(PageRevealTiming.duration, calm: reveal.calm, speed: reveal.speed))
+                .delay(reveal.baseDelay + MotionTiming.stagger(delay, calm: reveal.calm, speed: reveal.speed))
             : nil
         switch kind {
         case .card:
@@ -71,31 +74,20 @@ struct RevealItem: ViewModifier {
                 .offset(y: hidden ? PageRevealTiming.cardOffset : 0)
                 .animation(animation, value: reveal.shown)
         case .row:
-            if lightweight {
-                // 1.2 (31): one transform per row, no blur / opacity layer (settings pages).
-                content
-                    .offset(y: hidden ? PageRevealTiming.rowOffset : 0)
-                    .animation(animation, value: reveal.shown)
-            } else {
-                content
-                    .offset(y: hidden ? PageRevealTiming.rowOffset : 0)
-                    .blur(radius: hidden && cascade ? 4 : 0)
-                    .opacity(hidden && cascade ? 0 : 1)
-                    .animation(animation, value: reveal.shown)
-            }
+            // 1.2 (35): every page again (b31's lightweight settings rows dropped the blur float-up): rows
+            // rise, sharpen from a blur and fade in one after another (「列表瀑布入场」).
+            content
+                .offset(y: hidden ? PageRevealTiming.rowOffset : 0)
+                .blur(radius: hidden && cascade ? 4 : 0)
+                .opacity(hidden && cascade ? 0 : 1)
+                .animation(animation, value: reveal.shown)
         case .text:
-            if lightweight {
-                content
-                    .opacity(hidden ? 0 : 1)
-                    .offset(y: hidden ? PageRevealTiming.cardOffset : 0)
-                    .animation(animation, value: reveal.shown)
-            } else {
-                content
-                    .opacity(hidden ? 0 : 1)
-                    .offset(y: hidden ? PageRevealTiming.cardOffset : 0)
-                    .blur(radius: hidden ? PageRevealTiming.textBlur : 0)
-                    .animation(animation, value: reveal.shown)
-            }
+            // 1.2 (35): headers / footers / page titles sharpen from a blur on every page again.
+            content
+                .opacity(hidden ? 0 : 1)
+                .offset(y: hidden ? PageRevealTiming.cardOffset : 0)
+                .blur(radius: hidden ? PageRevealTiming.textBlur : 0)
+                .animation(animation, value: reveal.shown)
         }
     }
 }
@@ -148,7 +140,8 @@ private struct WorkspacePage: ViewModifier {
             .paletteTint()
             .environment(\.pageReveal, PageRevealState(enabled: enabled, shown: shown, token: token,
                                                        baseDelay: baseDelay,
-                                                       speed: app.config.welcome.animationSpeed.scale))
+                                                       speed: app.config.welcome.animationSpeed.scale,
+                                                       calm: app.config.features.calmMotion))
             .onGeometryChange(for: Bool.self) { proxy in
                 proxy.size.width > 0 && proxy.size.height > 0
             } action: { hasSize in
@@ -233,7 +226,8 @@ private struct NativePageEntrance: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.pageReveal, PageRevealState(enabled: enabled, shown: shown, token: token, baseDelay: 0,
-                                                       speed: app.config.welcome.animationSpeed.scale))
+                                                       speed: app.config.welcome.animationSpeed.scale,
+                                                       calm: app.config.features.calmMotion))
             .onAppear { if active { enter() } }
             .onDisappear(perform: leave)
             .onChange(of: active) { _, isActive in
@@ -301,6 +295,8 @@ enum RowMetrics {
     /// 1.2 (33): layout box of a part-drawn icon inside the 28 pt badge (the drawing may overshoot it
     /// while it plays).
     static let partIconSize: CGFloat = 19
+    /// 1.2 (35): part icons of badge-less rows (关于 uXueScript, 使用说明, 新建账号).
+    static let plainPartIconSize: CGFloat = 22
     static let iconSpacing: CGFloat = 14
     /// Text leading of an icon row (padding + 28 pt icon column + 14 pt spacing).
     static let iconTextLeading: CGFloat = horizontalPadding + iconColumn + iconSpacing
@@ -357,8 +353,9 @@ struct GlassSection<Header: View, Content: View, Footer: View>: View {
                 .padding(.bottom, 8)
                 // 1.2 Beta (30): 「灵动文字动画」 on section headers (plays with the page entrance).
                 // 1.2 (31): on lightweight (settings) pages only the first card's header, once per visit.
-                .livelyText(shown: !reveal.enabled || reveal.shown, delay: reveal.baseDelay + cardDelay * reveal.speed,
-                            enabled: !lightweight || order == 0, once: lightweight ? "header" : nil)
+                // 1.2 (35): every card's header again (b31 kept only the first card's, once per visit).
+                .livelyText(shown: !reveal.enabled || reveal.shown,
+                            delay: reveal.baseDelay + MotionTiming.stagger(cardDelay, calm: reveal.calm, speed: reveal.speed))
                 .revealItem(.text, delay: cardDelay)
 
             Group(subviews: content) { rows in
@@ -769,11 +766,12 @@ struct GlassPageStack<Content: View>: View {
 struct ExplainFooter: View {
     let text: String
     @State private var open = false
+    @Environment(\.motionClock) private var clock
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
-                withAnimation(.snappy(duration: 0.25)) { open.toggle() }
+                withAnimation(.snappy(duration: clock.duration(0.25))) { open.toggle() }
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: open ? "chevron.up.circle" : "info.circle")

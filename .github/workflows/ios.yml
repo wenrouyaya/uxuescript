@@ -293,6 +293,44 @@ jobs:
           # The scroll-fix script parses.
           python3 -c "import sys;s=open('ios/uXueScript/Bridge/ScrollFix.swift').read();open(sys.argv[1],'w').write(s.split('#\"\"\"\n',1)[1].split('\n\"\"\"#',1)[0])" "$RUNNER_TEMP/scrollfix.js"
           node --check "$RUNNER_TEMP/scrollfix.js"
+          # 1.2 (35) — the Live Activity follows the real run state (LiveRunState.swift): wall-clock re-check, ends on
+          # background entry / foreground reconcile, orphans ended, short final dismissal; no notification of any kind.
+          grep -q "LiveRunRules.canStart(signals)" ios/uXueScript/App/RunActivityController.swift
+          grep -q "tracker.observe(signals, key: key, now: now, immediate: immediate)" ios/uXueScript/App/RunActivityController.swift
+          grep -q "didEnterBackgroundNotification" ios/uXueScript/App/RunActivityController.swift
+          grep -q "endOrphans()" ios/uXueScript/App/RunActivityController.swift
+          grep -q "LiveRunRules.dismissal(kind" ios/uXueScript/App/RunActivityController.swift
+          grep -q "beginBackgroundWork(\"end\")" ios/uXueScript/App/RunActivityController.swift
+          if grep -n "scheduleGrace" ios/uXueScript/App/RunActivityController.swift; then echo "the 15 s Task.sleep grace is gone"; exit 1; fi
+          # 后台中断提示: staleDate on every running update, a beat counts only when the video moved, the widget folds isStale.
+          test "$(grep -c "staleDate: self.staleDate(for: state)" ios/uXueScript/App/RunActivityController.swift)" -ge 2
+          grep -q "LivePause.beatIsProgress(old: old, new: parsed.video)" ios/uXueScript/App/RunActivityController.swift
+          test "$(grep -c "displayed(isStale: context.isStale)" ios/LiveActivity/TaskLiveActivity.swift)" -ge 2
+          grep -q 'static let line = "已暂停 · 回到 uXueScript 继续"' ios/Shared/LiveStage.swift
+          # 视频实时进度: read-only probe from the app (no Web/ / Shim / injected change), default on.
+          grep -q "var liveVideoRealtime = true" ios/uXueScript/Welcome/Features.swift
+          git diff --quiet 4cbc474 HEAD -- ios/uXueScript/Bridge/Shim.swift || { echo "Shim.swift heartbeat payload must stay as is"; exit 1; }
+          if grep -nE "currentTime *=[^=]|\.play\(|\.pause\(|playbackRate *=[^=]" ios/Shared/LiveStage.swift; then echo "video probe only reads"; exit 1; fi
+          # 混音播放（实验）: default OFF; the one-time WebStage.swift exception may only touch its audio-session part (from
+          # the KeepAlive doc comment on) — nothing about WKWebView creation, config, layout, navigation or UA.
+          grep -q "var mixPlayback = false" ios/uXueScript/Welcome/Features.swift
+          grep -q "MixPlaybackPolicy.active(enabled: config.features.mixPlayback, running: running)" ios/uXueScript/App/AppModel.swift
+          KA="$(git show 4cbc474:ios/uXueScript/Web/WebStage.swift | grep -n "^/// Keeps the process alive in the background" | cut -d: -f1)"
+          test -n "$KA"
+          for start in $(git diff -U0 4cbc474 HEAD -- ios/uXueScript/Web/WebStage.swift | grep -E '^@@' | sed -E 's/^@@ -([0-9]+).*/\1/'); do
+            test "$start" -ge "$KA" || { echo "WebStage.swift changed outside its audio-session region (line $start < $KA)"; exit 1; }
+          done
+          if grep -rnE "MPNowPlayingInfoCenter|MPRemoteCommandCenter" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "^[^:]+:[0-9]+: *//" | grep -vE "^ios/uXueScript/(App/MixPlayback|Web/WebStage)\.swift:"; then
+            echo "Now Playing / remote commands only in MixPlayback"; exit 1; fi
+          if grep -nE "try!|as!|\.first!|\]!" ios/uXueScript/App/MixPlayback.swift ios/uXueScript/App/MixPlaybackPolicy.swift ios/uXueScript/App/LiveVideoBoard.swift; then echo "no force unwraps"; exit 1; fi
+          # 恢复动画: rows blur-float up and every card header plays its lively text on every native page again.
+          grep -q ".blur(radius: hidden && cascade ? 4 : 0)" ios/uXueScript/UI/GlassPage.swift
+          if grep -n "enabled: !lightweight || order == 0" ios/uXueScript/UI/GlassPage.swift; then echo "settings headers animate again"; exit 1; fi
+          # 舒缓动画节奏: one timing scale (MotionTiming) for the native animations; ConfirmCard / PromptLayer untouched.
+          grep -q "static let floor: TimeInterval = 0.35" ios/uXueScript/Welcome/AppLayer.swift
+          grep -q "var calmMotion = true" ios/uXueScript/Welcome/Features.swift
+          if grep -nE "MotionTiming|motionClock" ios/uXueScript/UI/PromptTransition.swift; then echo "prompt animations unchanged"; exit 1; fi
+          git diff --quiet 4cbc474 HEAD -- ios/uXueScript/UI/PromptTransition.swift || { echo "ConfirmCard / PromptLayer animations unchanged"; exit 1; }
           echo "guards ok"
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)
@@ -322,6 +360,16 @@ jobs:
             ios/Tests/WelcomeLogicTests/main.swift \
             -o "$RUNNER_TEMP/welcome-logic-tests"
           "$RUNNER_TEMP/welcome-logic-tests"
+
+      - name: Unit tests (1.2 (35) Live Activity run state, 后台中断提示, 视频实时进度, 混音播放 policy)
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          xcrun --sdk macosx swiftc -swift-version 5 \
+            ios/uXueScript/App/LiveRunState.swift ios/uXueScript/App/MixPlaybackPolicy.swift ios/Shared/LiveStage.swift \
+            ios/Tests/LiveRunStateTests/main.swift \
+            -o "$RUNNER_TEMP/live-run-state-tests"
+          "$RUNNER_TEMP/live-run-state-tests"
 
       - name: Unit tests (1.1 answer self-check, plain swiftc executable)
         timeout-minutes: 10
@@ -367,7 +415,15 @@ jobs:
           "$RUNNER_TEMP/answer-cache-tests"
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        timeout-minutes: 15
+        # 1.2 (35): `brew install` hung > 10 min on 2026-12-23; the release zip first, brew as the fallback.
+        run: |
+          if curl -fsSL --max-time 120 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip \
+             && unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg" && "$RUNNER_TEMP/xg/xcodegen/bin/xcodegen" --version; then
+            echo "$RUNNER_TEMP/xg/xcodegen/bin" >> "$GITHUB_PATH"
+          else
+            brew install xcodegen
+          fi
 
       - name: Bundle injected scripts and shared resources
         run: ios/tools/prepare.sh

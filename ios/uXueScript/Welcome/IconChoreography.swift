@@ -266,6 +266,13 @@ enum IconChoreography {
         "info.square.fill": IconChoreo(steps: [fx(0, .draw), fx(0.28, .bounceDown)], rotation: swing(8, delay: 0.4), anchor: .bottom,
                                        summary: "「i」的竖笔画出，圆点从上方掉下，方框被砸得一歪再回正"),
         // ── AI 设置
+        // 1.2 (35): switch rows of this build (drawn as part icons; these glyph clips are only the fallback).
+        "film.fill": IconChoreo(steps: [fx(0, .draw)], y: dropIn(5),
+                                summary: "胶片逐笔画出，从上方滑下来落定"),
+        "metronome.fill": IconChoreo(steps: [fx(0, .wiggleClockwise)], scale: squash(0.9, 1.06, delay: 0.3),
+                                     summary: "节拍器左右摆两下，再轻轻一压回弹"),
+        "speaker.wave.2.circle.fill": IconChoreo(steps: [fx(0, .draw)], scale: squash(0.86, 1.1, delay: 0.3),
+                                                 summary: "圆环和声波逐笔画出，喇叭一压一弹"),
         "archivebox.fill": IconChoreo(steps: [fx(0.5, .bounceDown)], scale: [k(1, 0.2), k(0.82, 0.1), s(1.08, 0.16), s(1, 0.22)], y: dropIn(8),
                                       summary: "箱子从上方落下，落地被压扁再回弹，箱盖按下又弹起，像把答案收好"),
         "tray.full.fill": IconChoreo(steps: [fx(0.3, .bounceDown)], y: dropIn(7), swap: IconSwap(symbol: "tray.fill", at: 0.45, back: 0.9),

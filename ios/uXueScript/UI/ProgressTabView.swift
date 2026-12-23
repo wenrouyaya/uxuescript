@@ -75,6 +75,8 @@ private struct TodayStudyRow: View {
 
 private struct AccountProgressView: View {
     @ObservedObject var session: AccountSession
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.motionClock) private var clock
     @State private var cover: UIImage?
     @State private var coverURL: String?
 
@@ -116,9 +118,12 @@ private struct AccountProgressView: View {
                 let chapter = session.chapterTracker.chapter
                 if chapter.total > 0 {
                     ProgressView(value: Double(chapter.completed), total: Double(max(chapter.total, 1))) {
+                        // 1.2 (35): the count rolls when it changes (「数字滚动」).
                         Text("章节 \(chapter.completed)/\(chapter.total) 已完成")
                             .font(.caption)
+                            .rollingNumber(Double(chapter.completed))
                     }
+                    .animation(.smooth(duration: clock.duration(0.5)), value: chapter.completed)
                 }
                 if !chapter.title.isEmpty {
                     LabeledContent("当前章节", value: chapter.title)
@@ -128,6 +133,10 @@ private struct AccountProgressView: View {
                 }
                 if !progress.task.category.isEmpty {
                     LabeledContent("任务点", value: "第 \(progress.task.index + 1) 个 · \(TaskCategory.name(progress.task.category))")
+                }
+                // 1.2 (35) 「视频实时进度」.
+                if app.config.features.liveVideoRealtime, progress.state == .executing {
+                    VideoProgressRow(accountID: session.id)
                 }
             }
             if let url = session.currentURL {
@@ -153,6 +162,37 @@ private struct AccountProgressView: View {
         } catch {
             logWarn("课程封面加载失败: \(Solver.describe(error))")
             cover = nil
+        }
+    }
+}
+
+/// 1.2 (35) 「视频实时进度」: the playing video of this account (LiveVideoBoard), 「视频 03:12 / 15:40」 and a
+/// bar; between two readings the position advances at the 倍速 every second (TimelineView), frozen while
+/// paused. Hidden when no fresh reading exists.
+private struct VideoProgressRow: View {
+    let accountID: UUID
+    @ObservedObject private var board = LiveVideoBoard.shared
+
+    var body: some View {
+        if let video = board.videos[accountID] {
+            TimelineView(.periodic(from: video.at, by: 1)) { context in
+                if video.isFresh(now: context.date) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ProgressView(value: video.fraction(at: context.date))
+                            .tint(.blue)
+                        HStack {
+                            Text(video.progressText(at: context.date))
+                                .monospacedDigit()
+                            Spacer(minLength: 4)
+                            Text([video.rateText, video.paused ? "已暂停" : video.remainingText].compactMap { $0 }.joined(separator: " · "))
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(.caption)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    }
+                }
+            }
         }
     }
 }

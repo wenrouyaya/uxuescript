@@ -76,6 +76,13 @@ struct FeaturesConfig: Codable, Equatable {
     var liveQuestion = true
     /// 1.2 (34): 「后台中断提示」 — the Live Activity shows 「已暂停」 when the app is suspended mid-run.
     var liveBackgroundPause = true
+    /// 1.2 (35): 「视频实时进度」 — the app reads the playing video itself every 3 s (read-only) for the Live
+    /// Activity (countdown in the island, 「视频 mm:ss / mm:ss」) and the 进度 tab.
+    var liveVideoRealtime = true
+    /// 1.2 (35): 「舒缓动画节奏」 — the calmer, unified timing scale (MotionTiming); off = the 1.2 (34) timing.
+    var calmMotion = true
+    /// 1.2 (35): 「混音播放（实验）」 — default OFF.
+    var mixPlayback = false
 
     init() {}
 
@@ -83,7 +90,7 @@ struct FeaturesConfig: Codable, Equatable {
         case livelyText, numberRoll, countUp, symbolMotion, haptics, glassMorph, progressRing, elasticScroll
         case zoomTransition, pressBounce, tabBlur, celebration, shimmer, listCascade, coverFlow, coverParallax
         case toastBlur, liveVideo, livePhaseIcons, liveQuickEnd, answerCache, studyOverview
-        case allMotion, settingsIconMotion, liveQuestion, liveBackgroundPause
+        case allMotion, settingsIconMotion, liveQuestion, liveBackgroundPause, liveVideoRealtime, calmMotion, mixPlayback
     }
 
     init(from decoder: Decoder) throws {
@@ -118,6 +125,9 @@ struct FeaturesConfig: Codable, Equatable {
         settingsIconMotion = v(.settingsIconMotion, d.settingsIconMotion)
         liveQuestion = v(.liveQuestion, d.liveQuestion)
         liveBackgroundPause = v(.liveBackgroundPause, d.liveBackgroundPause)
+        liveVideoRealtime = v(.liveVideoRealtime, d.liveVideoRealtime)
+        calmMotion = v(.calmMotion, d.calmMotion)
+        mixPlayback = v(.mixPlayback, d.mixPlayback)
     }
 
     /// Effective motion switch: off when the system 「减弱动态效果」 is on (haptics and data
@@ -149,7 +159,7 @@ struct FeaturesConfig: Codable, Equatable {
 
 /// Where a switch is shown in 设置.
 enum FeatureGroup: String, CaseIterable {
-    case motion, liveActivity, ai, course
+    case motion, liveActivity, ai, course, run
 
     var title: String {
         switch self {
@@ -157,6 +167,7 @@ enum FeatureGroup: String, CaseIterable {
         case .liveActivity: return "实时活动"
         case .ai: return "本地答案缓存"
         case .course: return "学习总览"
+        case .run: return "运行"
         }
     }
 }
@@ -307,7 +318,7 @@ enum FeatureCatalog {
                      risk: "触感反馈不是动画，不受总开关影响；课程、作业和考试的确认弹窗保持原样；开启系统「减弱动态效果」时同样全部关闭。"),
         FeatureEntry(key: \.settingsIconMotion, id: "settingsIconMotion", title: "图标动效", symbol: "square.stack.3d.up.fill", color: "purple",
                      group: .motion, isMotion: true,
-                     what: "设置、关于、使用说明和进度页的图标各有一段自己的小动画：设置首页和动画页的图标由几个部件分别动起来（画出线条、弹出、摆动、旋转），其余图标逐渐显现、弹跳、摆动、旋转、换成相关图标再换回来，播完回到原样。每个图标真正滚动到屏幕上时才播放一次；打开或关闭这一行的开关时再播放一次。图标不接收点按，点一行总是直接执行这一行。",
+                     what: "设置、关于、使用说明和进度页的图标各有一段自己的小动画：每个图标都是本软件自己画的线条图标，由几个部件分别动起来（画出线条、弹出、摆动、旋转、展开），错开节奏，播完回到原样。每个图标真正滚动到屏幕上时才播放一次；打开或关闭这一行的开关时再播放一次。图标不接收点按，点一行总是直接执行这一行。",
                      when: "喜欢更生动的设置页时保持开启。",
                      risk: "只播放屏幕上看得到的图标，每段约 1 秒多；关掉后图标保持静止。"),
         FeatureEntry(key: \.liveQuestion, id: "liveQuestion", title: "实时题号", symbol: "list.number", color: "green",
@@ -318,9 +329,25 @@ enum FeatureCatalog {
         // 1.2 (34).
         FeatureEntry(key: \.liveBackgroundPause, id: "liveBackgroundPause", title: "后台中断提示", symbol: "pause.circle.fill", color: "orange",
                      group: .liveActivity, isMotion: false,
-                     what: "运行中切到后台后，iOS 可能在答了几题后暂停本软件和网页，答题随之停下。开启后，灵动岛显示「已暂停」，展开和锁屏显示「后台被系统暂停 · 回到 uXueScript 继续」和暂停图标，已答的题数和章节进度保留。约 45 秒没有新的进度时出现，回到本软件、任务继续后自动恢复。只改变实时活动的显示，不发通知、不响铃。",
+                     what: "运行中切到后台后，iOS 可能在答了几题后暂停本软件和网页，答题随之停下。开启后，灵动岛显示「已暂停」，展开和锁屏显示「已暂停 · 回到 uXueScript 继续」和暂停图标，已答的题数和章节进度保留。约 45 秒没有新的进度时出现（视频不再前进也算没有进度）；没有后台保活时，切到后台后立即显示，因为系统很快会暂停本软件。回到本软件、任务继续后自动恢复。只改变实时活动的显示，不发通知、不响铃。",
                      when: "想在锁屏上及时知道任务被系统暂停、需要回到前台时保持开启。",
                      risk: "运行中本软件每 20 秒刷新一次实时活动，会多耗一点电；在后台长时间等待模型回复、或网页本身停住时也可能显示「已暂停」，回到前台即可确认。"),
+        // 1.2 (35).
+        FeatureEntry(key: \.liveVideoRealtime, id: "liveVideoRealtime", title: "视频实时进度", symbol: "film.fill", color: "blue",
+                     group: .liveActivity, isMotion: false,
+                     what: "刷视频时，本软件每 3 秒读取一次课程页面里正在播放的视频（只读取播放位置、总时长、是否暂停和倍速，不改动页面），在灵动岛显示视频剩余时间倒计时，展开和锁屏显示「视频 03:12 / 15:40」和进度条，「进度」页的课程卡片也显示同样的视频进度。两次读取之间按倍速自动往前走，暂停时停住。",
+                     when: "想随时看到当前视频看到哪里、还要多久时保持开启。",
+                     risk: "只显示本软件实际读到的数字；视频放在读取不到的页面里时不显示。运行中每 3 秒读取一次，会多耗一点电。锁屏上的视频行还受「视频进度」开关控制。"),
+        FeatureEntry(key: \.calmMotion, id: "calmMotion", title: "舒缓动画节奏", symbol: "metronome.fill", color: "teal",
+                     group: .motion, isMotion: true,
+                     what: "所有原生页面的动画使用同一套更舒缓的节奏：页面入场、文字模糊浮现、数字递增、图标动画、标签页过渡等不会在 0.35 秒内匆匆结束，过快的动画放慢约 1.3～1.5 倍，各页面卡片和行的先后间隔一致。「动画速度」仍在此基础上整体调快或调慢。",
+                     when: "觉得动画太快、彼此不协调时保持开启；想要以前更利落的节奏时关闭。",
+                     risk: "只改变动画的时长和间隔；课程、作业和考试的确认弹窗保持原样；开启系统「减弱动态效果」或关闭「全部动画」时没有动画。"),
+        FeatureEntry(key: \.mixPlayback, id: "mixPlayback", title: "混音播放（实验）", symbol: "speaker.wave.2.circle.fill", color: "pink",
+                     group: .run, isMotion: false,
+                     what: "运行中把课程视频的声音像音乐应用的「允许与其他应用同时播放」一样处理：与其他应用的声音混合播放，本软件不在系统「正在播放」、控制中心媒体控件和灵动岛媒体中出现，也不响应那里的播放、暂停和切换，避免视频在后台被从那里暂停。网页每次开始播放、耳机或线路变化、来电等中断之后，本软件都会重新设置一次。",
+                     when: "后台刷视频时视频常被控制中心或灵动岛的媒体控件暂停、或出现在「正在播放」里时试着打开。",
+                     risk: "实验性，默认关闭。系统和网页可能仍会自行显示或暂停媒体，本软件无法完全阻止；开启后耳机按键和控制中心无法控制课程视频。关闭后与以前完全相同。"),
     ]
 
     /// 1.2 (31): the 动画 page's sub-switches (every motion switch except the master).

@@ -76,13 +76,15 @@ struct SolveActivityAttributes: ActivityAttributes {
         var pauseHint: Bool = false
         /// 1.2 (34): the app itself saw the page stall in the background (`LivePause.stalled`).
         var backgroundPaused: Bool = false
+        /// 1.2 (35): 「视频实时进度」 is on — the island's compact view counts the video down live.
+        var videoLive: Bool = false
 
         enum CodingKeys: String, CodingKey {
             case phase, title, otherAccounts, kind, course, chapterDone, chapterTotal, chapterTitle, step
             case aiActive, solvedQuestions, totalQuestions, doneBatches, totalBatches, runSolved
             case failedBatches, failedSolves, startedAt, endedAt, detail
             case stage, video, taskPoint, todayChapters, todayQuestions, question
-            case pauseHint, backgroundPaused
+            case pauseHint, backgroundPaused, videoLive
         }
 
         init(phase: Phase, title: String, otherAccounts: Int, kind: String, course: String?,
@@ -92,7 +94,7 @@ struct SolveActivityAttributes: ActivityAttributes {
              startedAt: Date, endedAt: Date?, detail: String?,
              stage: LiveStage? = nil, video: LiveVideo? = nil, taskPoint: Int? = nil,
              todayChapters: Int? = nil, todayQuestions: Int? = nil, question: LiveQuestion? = nil,
-             pauseHint: Bool = false, backgroundPaused: Bool = false) {
+             pauseHint: Bool = false, backgroundPaused: Bool = false, videoLive: Bool = false) {
             self.phase = phase
             self.title = title
             self.otherAccounts = otherAccounts
@@ -121,6 +123,7 @@ struct SolveActivityAttributes: ActivityAttributes {
             self.question = question
             self.pauseHint = pauseHint
             self.backgroundPaused = backgroundPaused
+            self.videoLive = videoLive
         }
 
         init(from decoder: Decoder) throws {
@@ -153,6 +156,7 @@ struct SolveActivityAttributes: ActivityAttributes {
             question = try? c.decodeIfPresent(LiveQuestion.self, forKey: .question)
             pauseHint = (try? c.decodeIfPresent(Bool.self, forKey: .pauseHint)) ?? false
             backgroundPaused = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundPaused)) ?? false
+            videoLive = (try? c.decodeIfPresent(Bool.self, forKey: .videoLive)) ?? false
         }
 
         /// 1.2 (34): the paused state shows (switch on, still running, stale or reported by the app).

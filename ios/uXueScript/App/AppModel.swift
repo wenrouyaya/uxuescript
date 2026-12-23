@@ -228,6 +228,8 @@ final class AppModel: ObservableObject {
         guard features != config.features else { return }
         mutate { $0.features = features }
         AnswerCache.shared.enabled = features.answerCache
+        // 1.2 (35): 「混音播放（实验）」 applies at once while running.
+        MixPlayback.shared.update(active: MixPlaybackPolicy.active(enabled: features.mixPlayback, running: isRunning))
     }
 
     var keepAliveEnabled: Bool { config.device.pageKeepAlive || config.device.backgroundAudio }
@@ -750,5 +752,7 @@ final class AppModel: ObservableObject {
     private func applyRunning(_ running: Bool) {
         UIApplication.shared.isIdleTimerDisabled = running && config.device.keepScreenOn
         KeepAlive.shared.setActive(running && config.device.backgroundAudio)
+        // 1.2 (35) 「混音播放（实验）」 (default off → no call has any effect, same as 1.2 (34)).
+        MixPlayback.shared.update(active: MixPlaybackPolicy.active(enabled: config.features.mixPlayback, running: running))
     }
 }

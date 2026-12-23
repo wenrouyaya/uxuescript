@@ -13,6 +13,8 @@ struct PartIconView: View {
     let plays: Int
     /// false (switch off / 全部动画 off / 减弱动态效果) → the still icon (its end frame).
     let animated: Bool
+    /// 1.2 (35): wall-clock stretch of the clip (「舒缓动画节奏」 × 「动画速度」); the drawing is the same.
+    var timeScale: Double = 1
 
     var body: some View {
         Color.clear
@@ -26,7 +28,7 @@ struct PartIconView: View {
                             KeyframeTrack(\PartClock.t) {
                                 // Restart = frame 0, then real time to the end (the rest pose).
                                 LinearKeyframe(0, duration: 0.001)
-                                LinearKeyframe(icon.duration, duration: icon.duration)
+                                LinearKeyframe(icon.duration, duration: icon.duration * max(0.3, timeScale))
                             }
                         }
                 } else {

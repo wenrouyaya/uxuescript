@@ -54,7 +54,8 @@ struct WelcomeView: View {
     /// One item's float-in (see `WelcomeFloat`).
     private func float(_ order: Int, clock: Bool = false) -> WelcomeFloat {
         WelcomeFloat(shown: entered, order: order, animated: app.config.welcome.pageAnimations, reduceMotion: reduceMotion,
-                     speed: speed, blur: clock ? WelcomeEntrance.clockBlur : WelcomeEntrance.itemBlur)
+                     speed: speed, blur: clock ? WelcomeEntrance.clockBlur : WelcomeEntrance.itemBlur,
+                     calm: app.config.features.calmMotion)
     }
 
     var body: some View {
@@ -247,7 +248,8 @@ struct WelcomeView: View {
         withTransaction(instant) { countFromZero = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             guard revealLive else { return }
-            withAnimation(.smooth(duration: 0.6)) { countFromZero = false }
+            withAnimation(.smooth(duration: MotionTiming.duration(0.6, calm: app.config.features.calmMotion,
+                                                                  speed: app.config.welcome.animationSpeed.scale))) { countFromZero = false }
         }
     }
 
@@ -495,6 +497,7 @@ private struct AccountChip: View {
 /// digits, a soft primary → 75 % primary gradient (light and dark). The minute change rolls the
 /// digits (`numericText`); that animation is scoped to this view only.
 private struct WelcomeClockFace: View {
+    @Environment(\.motionClock) private var clock
     let text: String
     let spoken: String
     let animateDigits: Bool
@@ -509,7 +512,7 @@ private struct WelcomeClockFace: View {
             .foregroundStyle(LinearGradient(colors: [Color.primary.opacity(0.92), Color.primary.opacity(0.72)],
                                             startPoint: .top, endPoint: .bottom))
             .contentTransition(.numericText())
-            .animation(animateDigits ? .smooth(duration: 0.4) : nil, value: text)
+            .animation(animateDigits ? .smooth(duration: clock.duration(0.4)) : nil, value: text)
             .accessibilityLabel(spoken)
     }
 }
@@ -577,6 +580,8 @@ struct WelcomeFloat: ViewModifier {
     var reduceMotion: Bool
     var speed: AnimationSpeed
     var blur: Double
+    /// 1.2 (35): 「舒缓动画节奏」.
+    var calm = true
 
     func body(content: Content) -> some View {
         let visible = shown || !animated
@@ -584,8 +589,8 @@ struct WelcomeFloat: ViewModifier {
         let animation: Animation? = !animated ? nil
             : reduceMotion
                 ? .easeOut(duration: WelcomeEntrance.fade).delay(WelcomeEntrance.delay(order: order, speed: speed))
-                : .smooth(duration: WelcomeEntrance.duration(speed: speed))
-                    .delay(WelcomeEntrance.delay(order: order, speed: speed))
+                : .smooth(duration: MotionTiming.duration(WelcomeEntrance.duration, calm: calm, speed: speed.scale))
+                    .delay(MotionTiming.stagger(WelcomeEntrance.delay(order: order, speed: .standard), calm: calm, speed: speed.scale))
         content
             .scaleEffect(visible || !motion ? 1 : WelcomeEntrance.scale, anchor: .center)
             .offset(y: visible || !motion ? 0 : WelcomeEntrance.rise)

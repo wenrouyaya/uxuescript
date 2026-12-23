@@ -6,6 +6,7 @@ import UIKit
 /// follows: 2–4 colours (native ColorPicker), 文字颜色 (自动 / 浅色字 / 深色字), 强调色, and a live
 /// preview. Native SwiftUI only; nothing here touches the 课程 web page.
 struct ThemePickerPanel: View {
+    @Environment(\.motionClock) private var clock
     @EnvironmentObject private var app: AppModel
 
     var body: some View {
@@ -40,7 +41,7 @@ struct ThemePickerPanel: View {
         var welcome = app.config.welcome
         guard welcome.background != preset else { return }
         welcome.background = preset
-        withAnimation(.smooth(duration: 0.35)) { app.setWelcome(welcome) }
+        withAnimation(.smooth(duration: clock.duration(0.35))) { app.setWelcome(welcome) }
     }
 }
 

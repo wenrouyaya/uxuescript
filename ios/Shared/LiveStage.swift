@@ -132,6 +132,74 @@ struct LiveVideo: Codable, Hashable {
     static let staleAfter: TimeInterval = 45
 
     func isFresh(now: Date) -> Bool { now.timeIntervalSince(at) < Self.staleAfter }
+
+    // MARK: 1.2 (35) 「视频实时进度」
+
+    /// Read-only probe the app evaluates in the course page (main frame, recursing into same-origin
+    /// frames like the keep-alive heartbeat's media summary): the playing video, else the first one with
+    /// a duration. Returns a JSON string or null. Changes nothing on the page.
+    static let probeScript = """
+    (function(){var best=null;function c(w,d){if(d>6)return;try{var n=w.document.querySelectorAll("video,audio");\
+    for(var i=0;i<n.length;i++){var e=n[i];var it={p:!!e.paused,t:+e.currentTime||0,d:isFinite(e.duration)?+e.duration:0,r:+e.playbackRate||1};\
+    if(!best||(best.p&&!it.p)||(best.d<=0&&it.d>0&&best.p===it.p))best=it;}}catch(x){}\
+    try{for(var j=0;j<w.frames.length;j++)c(w.frames[j],d+1);}catch(x){}}c(window,0);return best?JSON.stringify(best):null;})()
+    """
+
+    /// The probe's answer → a video (nil: no video, no duration, unreadable).
+    static func parseProbe(_ json: String?, at date: Date) -> LiveVideo? {
+        guard let json, let data = json.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        func number(_ key: String) -> Double? { (object[key] as? NSNumber)?.doubleValue }
+        guard let duration = number("d"), duration.isFinite, duration > 0,
+              let position = number("t"), position.isFinite, position >= 0 else { return nil }
+        let paused = (object["p"] as? Bool) ?? ((object["p"] as? NSNumber)?.boolValue ?? true)
+        var rate = number("r") ?? 1
+        if !rate.isFinite || rate <= 0 { rate = 1 }
+        return LiveVideo(position: min(position, duration), duration: duration, rate: rate, paused: paused, at: date)
+    }
+
+    /// Estimated position at `now`: advances at the rate between two readings while playing (clamped to
+    /// the duration), frozen while paused.
+    func estimatedPosition(at now: Date) -> Double {
+        guard !paused else { return position }
+        return min(duration, max(0, position + max(0, now.timeIntervalSince(at)) * rate))
+    }
+
+    /// 「视频 03:12 / 15:40」 at `now` (estimated between readings).
+    func progressText(at now: Date) -> String {
+        "视频 \(Self.clock(estimatedPosition(at: now))) / \(Self.clock(duration))"
+    }
+
+    /// Fraction at `now` (estimated).
+    func fraction(at now: Date) -> Double {
+        duration > 0 ? min(1, max(0, estimatedPosition(at: now) / duration)) : 0
+    }
+
+    /// When the video will end at this rate (wall clock), nil while paused.
+    var endsAt: Date? {
+        paused ? nil : at.addingTimeInterval(remaining)
+    }
+
+    /// Whether a new reading must be pushed to the Live Activity: play state / rate / length changed, the
+    /// estimate drifted ≥ 2 s from the reading, or — at a rate other than 1× (the position text cannot run
+    /// by itself) — every `refreshAtRate` seconds.
+    static let refreshAtRate: TimeInterval = 5
+
+    static func needsPush(shown: LiveVideo?, new: LiveVideo?) -> Bool {
+        guard let new else { return shown != nil }
+        guard let shown else { return true }
+        if shown.paused != new.paused || abs(shown.rate - new.rate) > 0.01 || abs(shown.duration - new.duration) >= 1 { return true }
+        if abs(shown.estimatedPosition(at: new.at) - new.position) >= 2 { return true }
+        if !new.paused, abs(new.rate - 1) > 0.01, new.at.timeIntervalSince(shown.at) >= refreshAtRate { return true }
+        return false
+    }
+
+    /// The newer of two readings (heartbeat and probe both feed the same account).
+    static func newer(_ a: LiveVideo?, _ b: LiveVideo?) -> LiveVideo? {
+        guard let a else { return b }
+        guard let b else { return a }
+        return b.at >= a.at ? b : a
+    }
 }
 
 /// 1.2 Beta (30): how long the final state stays (Live Activity): a completed run updates silently
@@ -297,7 +365,8 @@ enum LivePause {
     static let stallAfter: TimeInterval = 45
 
     static let compact = "已暂停"
-    static let line = "后台被系统暂停 · 回到 uXueScript 继续"
+    /// 1.2 (35): the user-facing line (was 「后台被系统暂停 · 回到 uXueScript 继续」).
+    static let line = "已暂停 · 回到 uXueScript 继续"
     static let symbol = "pause.circle.fill"
     static let colorName = "orange"
 
@@ -323,6 +392,33 @@ enum LivePause {
     /// request in flight is progress being waited for, not a stall).
     static func stalled(inBackground: Bool, lastProgress: Date, now: Date, requestInFlight: Bool) -> Bool {
         inBackground && !requestInFlight && now.timeIntervalSince(lastProgress) >= stallAfter
+    }
+
+    /// 1.2 (35): the app is in the background without a keep-alive (the system grants only a short,
+    /// finite background time) — it will be suspended soon and cannot report the pause later, so it shows
+    /// 「已暂停」 at once. With background audio the remaining time is unlimited.
+    static func willSuspend(backgroundTimeRemaining: TimeInterval) -> Bool {
+        backgroundTimeRemaining.isFinite && backgroundTimeRemaining < 10 * 60
+    }
+
+    /// How often the app re-checks for a stall while in the background (well under `stallAfter`).
+    static let backgroundCheck: TimeInterval = 10
+
+    /// 1.2 (35): whether a keep-alive beat is real progress. A beat only proves the page's timer runs —
+    /// in the background the page can stay alive while the task itself stands still (video paused by
+    /// the system, a stuck step). 1.2 (34) counted every beat as progress, so the pause never showed. Now
+    /// only a video position that moved (≥ 1 s) counts.
+    static func beatIsProgress(old: LiveVideo?, new: LiveVideo?) -> Bool {
+        guard let new else { return false }
+        guard let old else { return !new.paused }
+        return abs(new.position - old.position) >= 1
+    }
+
+    /// 1.2 (35): what counts as progress in two consecutive states: everything except the beat's own
+    /// timestamp and the pause flag (the video counts by whole seconds of position and its play state).
+    static func videoMark(_ video: LiveVideo?) -> String {
+        guard let video else { return "-" }
+        return "\(Int(video.position))|\(video.paused ? 1 : 0)|\(video.rate)"
     }
 
     /// Compact trailing text: 「已暂停」 while paused, else the normal text.

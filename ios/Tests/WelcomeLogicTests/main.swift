@@ -667,14 +667,14 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...34).reversed()), "every build 34 → 1, newest first")
+    expect(all.map(\.build) == Array((1...35).reversed()), "every build 35 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 34 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 4, "本次更新 2–4 lines")
+    expect(ReleaseHistory.current.build == 35 && ReleaseHistory.current.notes.count >= 2 && ReleaseHistory.current.notes.count <= 7, "本次更新 2–7 lines (1.2 (35): the user's seven lines)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
-        expect(release.notes.count >= 2 && release.notes.count <= 4, "build \(release.build) has 2–4 summary lines")
+        expect(release.notes.count >= 2 && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 from build 31.
@@ -745,8 +745,17 @@ do {
     let b33Release = all.first { $0.build == 33 }!
     expect(b33Release.commit == "a2976f6", "b33 records its own commit")
     // 1.2 (34): sub-page icon fix, icon audit, 后台中断提示.
-    let b34Release = ReleaseHistory.current
+    let b34Release = ReleaseHistory.all.first { $0.build == 34 }!
     expect(b34Release.build == 34 && b34Release.title == "1.2 (34)" && b34Release.version == "1.2", "b34 is 1.2 (34)")
+    // 1.2 (35): part icons everywhere, Live Activity follows the run, pause hint fixed, page animations back,
+    // calmer timing, 视频实时进度, 混音播放（实验）.
+    let b35Release = ReleaseHistory.current
+    expect(b35Release.build == 35 && b35Release.title == "1.2 (35)" && b35Release.version == "1.2" && b35Release.commit == "4cbc474", "b35 is 1.2 (35)")
+    expect(b35Release.notes == ["图标改为分部件动画", "实时活动跟随任务状态结束", "修复后台中断提示不显示", "恢复设置页文字模糊等动画",
+                                "放慢部分过快的动画", "实时活动显示视频实时进度", "新增混音播放（实验）开关"], "b35 notes are the requested lines")
+    let b35 = (b35Release.notes + b35Release.sections.flatMap(\.items)).joined()
+    expect(!b35.contains("Beta") && !b35.contains("1.3 (") && !b35.contains("你"), "b35 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "35") == "1.2 (35)", "display 1.2 (35)")
     let b34 = (b34Release.notes + b34Release.sections.flatMap(\.items)).joined()
     for phrase in ["修复部分设置二级页图标不动", "后台被暂停时实时活动提示回到前台继续", "后台中断提示", "已暂停", "45 秒",
                    "不发通知", "六成", "1.2 (34)"] {
@@ -1415,18 +1424,50 @@ do {
 }
 
 
+// MARK: 1.2 (35) — 舒缓动画节奏 (MotionTiming)
+do {
+    for base in [0.05, 0.1, 0.2, 0.25, 0.28, 0.3, 0.35, 0.4, 0.45, 0.55, 0.6, 0.8, 0.9, 1.2] {
+        let calm = MotionTiming.calm(base)
+        expect(calm >= MotionTiming.floor - 1e-9, "\(base) s → ≥ 0.35 s (\(calm))")
+        expect(calm >= base, "\(base) s never faster")
+        if base <= 0.6 && base >= 0.25 { expect(calm / base >= 1.3 - 1e-9 && calm / base <= 1.5 + 1e-9, "\(base) s slowed 1.3–1.5× (\(calm / base))") }
+        expect(MotionTiming.duration(base, calm: false, speed: 1) == base, "\(base): off = 1.2 (34) timing")
+        expect(abs(MotionTiming.duration(base, calm: true, speed: 0.6) - calm * 0.6) < 1e-9, "\(base): 快 multiplies on top")
+        expect(abs(MotionTiming.duration(base, calm: true, speed: 1.4) - calm * 1.4) < 1e-9, "\(base): 柔和 multiplies on top")
+    }
+    expect(MotionTiming.calm(PageRevealTiming.duration) >= 0.35, "page entrance element ≥ 0.35 s")
+    expect(MotionTiming.calm(WelcomeEntrance.duration) > WelcomeEntrance.duration, "welcome float slowed")
+    // One stagger stretch for cards, rows and icons on every page (consistent rhythm).
+    let card = MotionTiming.stagger(PageRevealTiming.cardStep, calm: true, speed: 1)
+    let row = MotionTiming.stagger(PageRevealTiming.rowStep, calm: true, speed: 1)
+    expect(abs(card / PageRevealTiming.cardStep - row / PageRevealTiming.rowStep) < 1e-9, "same stretch for cards and rows")
+    expect(abs(card / PageRevealTiming.cardStep - MotionTiming.staggerScale) < 1e-9, "stretch = staggerScale")
+    expect(MotionTiming.stagger(0.05, calm: false, speed: 1) == 0.05, "off: 1.2 (34) stagger")
+    expect(MotionTiming.iconPace(calm: false) == 1 && MotionTiming.iconPace(calm: true) > 1, "icon clips slowed only when on")
+    expect(FeaturesConfig().calmMotion && FeatureCatalog.entry(\.calmMotion)?.isMotion == true, "舒缓动画节奏: default on, a motion switch")
+    expect(FeatureCatalog.entry(\.liveVideoRealtime)?.title == "视频实时进度" && FeaturesConfig().liveVideoRealtime, "视频实时进度 default on")
+    expect(FeatureCatalog.entry(\.mixPlayback)?.title == "混音播放（实验）" && !FeaturesConfig().mixPlayback, "混音播放（实验） default off")
+    let old = try! JSONDecoder().decode(FeaturesConfig.self, from: Data(#"{"liveBackgroundPause":true}"#.utf8))
+    expect(old.calmMotion && old.liveVideoRealtime && !old.mixPlayback, "b34 config migrates with the 1.2 (35) defaults")
+    let guide = UsageGuide.allText
+    for phrase in ["视频实时进度", "混音播放（实验）", "舒缓动画节奏", "任务结束后", "已暂停 · 回到 uXueScript 继续"] {
+        expect(guide.contains(phrase), "使用说明 mentions \(phrase)")
+    }
+}
+
 // MARK: 1.2 Beta (30) — switches, 回到前台时显示欢迎, Live Activity stages / video, cover reset, 学习总览
 
 do {
     // Every switch: catalog entry, default, wording.
     let defaults = FeaturesConfig()
     let entries = FeatureCatalog.entries
-    expect(entries.count == 26, "26 switches (\(entries.count))")
+    expect(entries.count == 29, "29 switches (\(entries.count))")
     expect(Set(entries.map(\.id)).count == entries.count && Set(entries.map(\.title)).count == entries.count, "unique ids / titles")
     let offByDefault = entries.filter { !$0.defaultOn }.map(\.id).sorted()
-    expect(offByDefault == ["coverParallax", "studyOverview"], "only 封面视差 and 学习总览 default off: \(offByDefault)")
-    expect(FeatureCatalog.entries(in: .motion).count == 19 && FeatureCatalog.entries(in: .liveActivity).count == 5
-           && FeatureCatalog.entries(in: .ai).count == 1 && FeatureCatalog.entries(in: .course).count == 1, "groups")
+    expect(offByDefault == ["coverParallax", "mixPlayback", "studyOverview"], "only 封面视差, 混音播放（实验） and 学习总览 default off: \(offByDefault)")
+    expect(FeatureCatalog.entries(in: .motion).count == 20 && FeatureCatalog.entries(in: .liveActivity).count == 6
+           && FeatureCatalog.entries(in: .ai).count == 1 && FeatureCatalog.entries(in: .course).count == 1
+           && FeatureCatalog.entries(in: .run).count == 1, "groups")
     for entry in entries {
         let body = entry.guideBody
         expect(!body.contains("你") && !entry.title.contains("你"), "\(entry.title): 用户 / 本软件 wording")
@@ -1602,7 +1643,7 @@ do {
     // b30 configs (no new keys) decode with the new switches on.
     let b30Config = try! JSONDecoder().decode(FeaturesConfig.self, from: Data(#"{"livelyText":false,"coverParallax":true}"#.utf8))
     expect(b30Config.allMotion && b30Config.settingsIconMotion && b30Config.liveQuestion && !b30Config.livelyText && b30Config.coverParallax, "b30 config migrates")
-    expect(FeatureCatalog.motionSubEntries.count == 18 && !FeatureCatalog.motionSubEntries.contains { $0.id == "allMotion" }, "动画 sub-switches")
+    expect(FeatureCatalog.motionSubEntries.count == 19 && !FeatureCatalog.motionSubEntries.contains { $0.id == "allMotion" }, "动画 sub-switches")
     expect(FeatureCatalog.entry(\.symbolMotion)!.title == "封面图标动效" && FeatureCatalog.entry(\.settingsIconMotion)!.title == "图标动效", "two icon switches, distinct titles")
 
     // Settings layout: every stored setting on exactly one page, ids / titles unique per page.
@@ -1765,8 +1806,16 @@ do {
     }
 
     // 1.2 (33) — part-drawn icons (Telegram-like: separate parts, staggered, overshoot, soft settle).
-    let partSymbols = PartIconLibrary.rootSymbols + PartIconLibrary.coverSymbols + PartIconLibrary.motionSymbols
-    expect(Set(partSymbols).count == 20 && PartIconLibrary.icons.count == 20, "20 part icons")
+    // 1.2 (35): every icon is part-drawn (20 of 1.2 (33) + 65 more).
+    let partSymbols = PartIconLibrary.icons.map(\.symbol)
+    expect(Set(partSymbols).count == 85 && PartIconLibrary.icons.count == 85, "85 part icons (\(PartIconLibrary.icons.count))")
+    expect(PartIconLibrary.extraSymbols.count == 65, "65 new part icons in 1.2 (35)")
+    for symbol in IconChoreography.usedSymbols {
+        expect(PartIconLibrary.icon(symbol) != nil, "\(symbol): drawn as a part icon (no whole-glyph shake left)")
+    }
+    for row in IconRowCatalog.rows where !row.symbol.hasPrefix("(") {
+        expect(PartIconLibrary.icon(row.symbol) != nil, "\(row.page) 「\(row.title)」: part icon")
+    }
     expect(Set(PartIconLibrary.rootSymbols) == Set(SettingsPage.allCases.map(\.symbol)), "every 设置 root row is part-drawn")
     var motionRowSymbols = Set<String>(SettingsSymbols.fixedRows.values)
     for entry in FeatureCatalog.entries where entry.group == .motion { motionRowSymbols.insert(entry.symbol) }
@@ -1939,7 +1988,7 @@ do {
     expect(!LivePause.stalled(inBackground: false, lastProgress: now, now: now.addingTimeInterval(600), requestInFlight: false), "foreground → never")
     expect(!LivePause.stalled(inBackground: true, lastProgress: now, now: now.addingTimeInterval(600), requestInFlight: true), "model request in flight → waiting, not stalled")
     expect(LivePause.compactText(paused: true, normal: "12/40") == "已暂停" && LivePause.compactText(paused: false, normal: "12/40") == "12/40", "compact text")
-    expect(LivePause.line == "后台被系统暂停 · 回到 uXueScript 继续" && LivePause.symbol == "pause.circle.fill" && LivePause.colorName == "orange", "paused wording / icon / colour")
+    expect(LivePause.line == "已暂停 · 回到 uXueScript 继续" && LivePause.symbol == "pause.circle.fill" && LivePause.colorName == "orange", "paused wording / icon / colour")
     let pausedQuestion = LiveQuestion.make(step: "填写答案", pageFilled: 12, pageTotal: 40)
     expect(LivePause.progressText(question: pausedQuestion, chapterDone: 3, chapterTotal: 9, isCourse: false) == "12/40", "paused keeps n/m (questions)")
     expect(LivePause.progressText(question: nil, chapterDone: 3, chapterTotal: 9, isCourse: true) == "3/9", "paused keeps n/m (chapters)")

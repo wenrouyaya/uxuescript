@@ -130,6 +130,8 @@ struct RootView: View {
         .environment(\.systemDark, scheme == .dark)
         // 1.2 Beta (30): the build's switches for every native view (Motion.swift).
         .environment(\.features, app.config.features)
+        // 1.2 (35): 「舒缓动画节奏」 × 「动画速度」 for every native animation.
+        .environment(\.motionClock, MotionClock(calm: app.config.features.calmMotion, speed: app.config.welcome.animationSpeed.scale))
         .onAppear {
             // Build 20: the theme is resolved here, once per change, from the SYSTEM scheme (this
             // view is above every themed subtree and nothing sets a colour scheme anywhere).

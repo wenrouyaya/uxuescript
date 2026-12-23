@@ -20,6 +20,26 @@ extension EnvironmentValues {
     }
 }
 
+/// 1.2 (35): the timing every native animation plays at (「舒缓动画节奏」 × 「动画速度」), set at RootView.
+struct MotionClock: Equatable {
+    var calm = true
+    var speed: Double = 1
+
+    func duration(_ base: TimeInterval) -> TimeInterval { MotionTiming.duration(base, calm: calm, speed: speed) }
+    func stagger(_ base: TimeInterval) -> TimeInterval { MotionTiming.stagger(base, calm: calm, speed: speed) }
+}
+
+private struct MotionClockKey: EnvironmentKey {
+    static let defaultValue = MotionClock()
+}
+
+extension EnvironmentValues {
+    var motionClock: MotionClock {
+        get { self[MotionClockKey.self] }
+        set { self[MotionClockKey.self] = newValue }
+    }
+}
+
 /// Reads one switch with Reduce Motion applied (`FeaturesConfig.motion`).
 private struct MotionSwitch: DynamicProperty {
     @Environment(\.features) var features
@@ -79,6 +99,7 @@ private struct LivelyText: ViewModifier {
     var once: String?
     private let motion = MotionSwitch()
     @Environment(\.pageVisit) private var visit
+    @Environment(\.motionClock) private var clock
     @State private var progress: Double = 0
 
     func body(content: Content) -> some View {
@@ -102,7 +123,7 @@ private struct LivelyText: ViewModifier {
             return
         }
         reset()
-        withAnimation(.spring(duration: 0.6, bounce: 0.2).delay(delay)) { progress = 1 }
+        withAnimation(.spring(duration: clock.duration(0.6), bounce: 0.2).delay(delay)) { progress = 1 }
     }
 
     private func reset() {
@@ -155,6 +176,7 @@ struct CountUp<Content: View>: View, Animatable {
 struct CountUpDriver: ViewModifier {
     @Binding var fraction: Double
     private let motion = MotionSwitch()
+    @Environment(\.motionClock) private var clock
 
     func body(content: Content) -> some View {
         content.onAppear {
@@ -162,7 +184,7 @@ struct CountUpDriver: ViewModifier {
             var instant = Transaction()
             instant.disablesAnimations = true
             withTransaction(instant) { fraction = 0 }
-            withAnimation(.easeOut(duration: 0.9).delay(0.15)) { fraction = 1 }
+            withAnimation(.easeOut(duration: clock.duration(0.9)).delay(clock.stagger(0.15))) { fraction = 1 }
         }
     }
 }
@@ -177,13 +199,14 @@ struct BounceButtonStyle: ButtonStyle {
     private struct BounceLabel: View {
         let configuration: ButtonStyleConfiguration
         private let motion = MotionSwitch()
+        @Environment(\.motionClock) private var clock
 
         var body: some View {
             let on = motion.on(\.pressBounce)
             configuration.label
                 .scaleEffect(on && configuration.isPressed ? 0.94 : 1)
                 .opacity(!on && configuration.isPressed ? 0.7 : 1)
-                .animation(on ? .spring(response: 0.28, dampingFraction: 0.55) : nil, value: configuration.isPressed)
+                .animation(on ? .spring(response: clock.duration(0.28), dampingFraction: 0.55) : nil, value: configuration.isPressed)
         }
     }
 }
@@ -214,6 +237,7 @@ struct ProgressRing: View {
     var lineWidth: CGFloat = 5
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.features) private var features
+    @Environment(\.motionClock) private var clock
     /// 1.2 (31): 「全部动画」 off counts as reduced motion.
     private var reduceMotion: Bool { !features.animates(reduceMotion: systemReduceMotion) }
 
@@ -225,7 +249,7 @@ struct ProgressRing: View {
                 .stroke(.tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
-        .animation(reduceMotion ? nil : .spring(duration: 0.8, bounce: 0.2), value: value)
+        .animation(reduceMotion ? nil : .spring(duration: clock.duration(0.8), bounce: 0.2), value: value)
         .accessibilityHidden(true)
     }
 }
@@ -296,7 +320,7 @@ struct CompletionBurst: View {
         .accessibilityHidden(true)
         .onAppear {
             start = Date()
-            withAnimation(.easeOut(duration: 0.45)) { draw = 1 }
+            withAnimation(.easeOut(duration: MotionTiming.calm(0.45))) { draw = 1 }
         }
     }
 
@@ -370,6 +394,7 @@ extension AnyTransition {
 struct TopHintHost: View {
     @ObservedObject private var web = DeepSeekWeb.shared
     private let motion = MotionSwitch()
+    @Environment(\.motionClock) private var clock
 
     var body: some View {
         let visible = web.notice != nil && web.mode == .deepseekWeb
@@ -380,7 +405,7 @@ struct TopHintHost: View {
                     .transition(animated ? .blurPop : .identity)
             }
         }
-        .animation(animated ? .spring(duration: 0.4, bounce: 0.25) : nil, value: visible)
+        .animation(animated ? .spring(duration: clock.duration(0.4), bounce: 0.25) : nil, value: visible)
     }
 }
 
@@ -418,6 +443,7 @@ enum ElasticScrollMath {
 
 struct ElasticScroll: ViewModifier {
     private let motion = MotionSwitch()
+    @Environment(\.motionClock) private var clock
     @State private var lag: CGFloat = 0
     @State private var lastOffset: CGFloat?
     @State private var lastTime: Date?
@@ -456,7 +482,7 @@ struct ElasticScroll: ViewModifier {
         lastOffset = nil
         lastTime = nil
         guard lag != 0 else { return }
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.55)) { lag = 0 }
+        withAnimation(.spring(response: clock.duration(0.45), dampingFraction: 0.55)) { lag = 0 }
     }
 }
 
@@ -475,6 +501,7 @@ struct ElasticCard: ViewModifier {
 struct TabBlurIn: ViewModifier {
     var front: Bool
     private let motion = MotionSwitch()
+    @Environment(\.motionClock) private var clock
     @State private var radius: CGFloat = 0
 
     func body(content: Content) -> some View {
@@ -485,7 +512,7 @@ struct TabBlurIn: ViewModifier {
                 var instant = Transaction()
                 instant.disablesAnimations = true
                 withTransaction(instant) { radius = 8 }
-                withAnimation(.easeOut(duration: 0.3)) { radius = 0 }
+                withAnimation(.easeOut(duration: clock.duration(0.3))) { radius = 0 }
             }
     }
 }

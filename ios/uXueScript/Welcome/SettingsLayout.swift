@@ -89,7 +89,7 @@ enum SettingsLayout {
     /// older animation settings of 欢迎区与外观 (页面入场动画 / 动画速度 / 背景流动) in 页面.
     static let motionSections: [(title: String, ids: [String])] = [
         (masterSection, ["allMotion"]),
-        (pageMotionSection, ["pageAnimations", "animationSpeed", "backgroundFlow", "listCascade", "tabBlur", "zoomTransition", "elasticScroll"]),
+        (pageMotionSection, ["pageAnimations", "animationSpeed", "calmMotion", "backgroundFlow", "listCascade", "tabBlur", "zoomTransition", "elasticScroll"]),
         (textMotionSection, ["livelyText", "numberRoll", "countUp"]),
         (iconMotionSection, ["settingsIconMotion", "symbolMotion", "pressBounce", "glassMorph", "progressRing", "haptics"]),
         (coverMotionSection, ["coverFlow", "coverParallax", "shimmer", "celebration"]),
@@ -119,6 +119,7 @@ enum SettingsLayout {
         add("keepScreenOn", "运行时保持屏幕常亮", .run, runSection)
         add("backgroundAudio", "后台保活（静音音频 · 实验性）", .run, runSection)
         add("pageKeepAlive", "后台保活（实验性）", .run, runSection)
+        feature("mixPlayback", .run, runSection)
         add("skipCountdown", "跳过读秒", .run, generalSection)
         // AI
         add("autoDiscuss", "讨论任务点自动回帖", .ai, automationSection)

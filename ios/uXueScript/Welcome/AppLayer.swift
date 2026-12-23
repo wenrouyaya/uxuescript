@@ -140,6 +140,50 @@ enum PageRevealTiming {
     static var total: TimeInterval { maxDelay + duration }
 }
 
+/// 1.2 (35, user 12:44: 「有些动画太快、不协调」) 「舒缓动画节奏」: one calmer timing scale for every native
+/// animation (page entrances, row / text blur reveals, lively text, count-up, tab blur, icon clips,
+/// press / hint springs). Nothing user-visible finishes in under `floor`; the quickest ones are slowed
+/// 1.3–1.5×; every stagger (cards, rows, icons) is stretched by the same `staggerScale`, so the rhythm
+/// is the same on every page. 「动画速度」 (快 / 标准 / 柔和) multiplies on top; Reduce Motion / 「全部动画」
+/// off still means no animation. Off (`calm: false`) = the 1.2 (34) timing. ConfirmCard / PromptLayer
+/// keep their own timing (PromptTransition.swift does not use this).
+enum MotionTiming {
+    /// Shortest user-visible animation at 标准.
+    static let floor: TimeInterval = 0.35
+    /// One stretch for every stagger step.
+    static let staggerScale: Double = 1.4
+    /// Delay between two icons that come into view together (was 70 ms).
+    static let iconStep: TimeInterval = 0.07
+
+    /// Calmer duration of a base (1.2 (34)) duration: ≤ 0.3 s → ×1.45, ≤ 0.6 s → ×1.3, ≤ 1 s → ×1.15,
+    /// longer unchanged; never below `floor`.
+    static func calm(_ base: TimeInterval) -> TimeInterval {
+        guard base > 0 else { return base }
+        let factor: Double
+        switch base {
+        case ...0.3: factor = 1.45
+        case ...0.6: factor = 1.3
+        case ...1.0: factor = 1.15
+        default: factor = 1
+        }
+        return max(floor, base * factor)
+    }
+
+    /// A duration as played: calm scale (when on) × 「动画速度」.
+    static func duration(_ base: TimeInterval, calm on: Bool, speed: Double) -> TimeInterval {
+        (on ? calm(base) : base) * speed
+    }
+
+    /// A stagger delay as played.
+    static func stagger(_ base: TimeInterval, calm on: Bool, speed: Double) -> TimeInterval {
+        (on ? base * staggerScale : base) * speed
+    }
+
+    /// Icon clips: the extra pace on top of IconMotion.pace (icon clips are ≥ 0.75 s, so only the
+    /// stagger and a gentle 1.15× apply).
+    static func iconPace(calm on: Bool) -> Double { on ? 1.15 : 1 }
+}
+
 /// 「动画速度」 (设置 → 欢迎区与外观): scales the page entrances (stagger + duration) of the
 /// workspace pages and the welcome items. The 「欢迎回来」 intro and the layer cross-fade keep their
 /// own timing. Stored by raw value; unknown / missing values decode as 标准.

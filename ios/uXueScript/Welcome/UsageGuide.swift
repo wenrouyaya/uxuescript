@@ -111,6 +111,8 @@ enum UsageGuide {
         GuideSection(title: "实时活动", symbol: "platter.filled.top.iphone", topics: [
             GuideTopic(title: "共同说明",
                        body: "运行中灵动岛和锁屏会显示实时进度：课程名、账号、第几章、任务点、视频进度、课程进度和今日统计（只显示本软件实际记录到的数字）。可以在系统「设置 › uXueScript › 实时活动」中整体关闭。"),
+            GuideTopic(title: "任务结束后",
+                       body: "实时活动跟随任务的真实状态：任务完成、用户在课程页点主页 / 刷新 / 后退 / 前进停止任务、出错，或所有账号都不再运行时，几秒内变为「已完成」「已停止」或「已中断」并自动收起，不再一直显示「执行中」。本软件切到后台时会立即核对一次，回到前台或重新打开时会结束不属于任何任务的旧实时活动。全程静默，不发通知、不响铃。"),
         ] + FeatureCatalog.guideTopics(.liveActivity)),
         GuideSection(title: "运行与日志", symbol: "waveform.path.ecg", topics: [
             GuideTopic(title: "保持屏幕常亮",
@@ -125,7 +127,7 @@ enum UsageGuide {
                        body: "本软件不发送任何通知，也不会请求通知权限。运行结束时的小结显示在课程封面和日志里；任务完成时灵动岛和锁屏只是静默变为「已完成」，不弹出、不响铃。"),
             GuideTopic(title: "日志",
                        body: "「日志」页可以按全部、网页、保活筛选，右上角可以分享导出或清空（清空前会确认）。「设置 › 隐私与数据 › 日志级别」决定记录得多详细（INFO / DEBUG / ERROR）。日志文件也保存在「文件」App 的本软件目录 logs 文件夹里。"),
-        ]),
+               ] + FeatureCatalog.guideTopics(.run)),
         GuideSection(title: "常见问题与恢复出厂", symbol: "questionmark.circle", topics: [
             GuideTopic(title: "视频停在最后一秒",
                        body: "视频播到最后不到 1 秒停住、10 秒内没有任何进展时，本软件会把它跳到结尾一次，让网页按正常流程结束；只尝试一次，离结尾超过 1 秒的视频不会被跳过。互动题或批注出现时不会处理。"),

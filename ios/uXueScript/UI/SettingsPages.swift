@@ -115,6 +115,7 @@ struct AccountSettingsPage: View {
 // MARK: 运行 (课程 options, keep-alive, 跳过读秒)
 
 struct RunSettingsPage: View {
+    @Environment(\.motionClock) private var clock
     @EnvironmentObject private var app: AppModel
     /// Build 19: 倍速 = the native Slider over four stops; 等待时间 = a row that opens the native wheel.
     @State private var speedIndex = 0
@@ -140,7 +141,7 @@ struct RunSettingsPage: View {
                 ExpandValueRow(title: "等待时间", symbol: SettingsSymbols.symbol("switchingCd"), color: .orange,
                                value: CourseOptionStops.waitLabel(atIndex: waitIndex), open: wheelOpen) {
                     let was = wheelOpen
-                    withAnimation(.snappy(duration: 0.3)) { wheelOpen.toggle() }
+                    withAnimation(.snappy(duration: clock.duration(0.3))) { wheelOpen.toggle() }
                     // Closing the 等待时间 wheel saves at once.
                     if was { saveOptions() }
                 }
@@ -205,6 +206,8 @@ struct RunSettingsPage: View {
                                    device.pageKeepAlive = value
                                    app.setDevice(device)
                                }))
+                // 1.2 (35): 「混音播放（实验）」 (default off).
+                FeatureRows(page: .run, section: SettingsLayout.runSection)
                 // 1.2 Beta (30) HARD RULE: no 「运行完成通知」 — the app sends no notifications.
             }
 
@@ -383,6 +386,7 @@ struct LiveActivitySettingsPage: View {
 // MARK: 欢迎区与外观
 
 struct WelcomeSettingsPage: View {
+    @Environment(\.motionClock) private var clock
     @EnvironmentObject private var app: AppModel
     @State private var nicknameDraft = ""
     @State private var paletteOpen = false
@@ -425,10 +429,10 @@ struct WelcomeSettingsPage: View {
                 // Build 19: one row (name + small swatch); tap → the grouped theme previews open inline.
                 ExpandValueRow(title: "背景配色", symbol: SettingsSymbols.symbol("background"), color: .pink,
                                value: app.config.welcome.background.title, open: paletteOpen) {
-                    withAnimation(.snappy(duration: 0.3)) { paletteOpen.toggle() }
+                    withAnimation(.snappy(duration: clock.duration(0.3))) { paletteOpen.toggle() }
                 } accessory: {
                     ThemeDot()
-                        .animation(.smooth(duration: 0.35), value: app.config.welcome.background)
+                        .animation(.smooth(duration: clock.duration(0.35)), value: app.config.welcome.background)
                 }
                 if paletteOpen {
                     ThemePickerPanel()

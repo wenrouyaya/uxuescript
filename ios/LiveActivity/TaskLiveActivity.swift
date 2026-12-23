@@ -171,12 +171,14 @@ private struct VideoRow: View {
                 if !video.paused, video.rateText == nil {
                     // 1×: the position runs live.
                     HStack(spacing: 0) {
+                        Text(verbatim: "视频 ")
                         Text(timerInterval: video.playRange, countsDown: false)
                             .frame(maxWidth: 48, alignment: .leading)
                         Text(verbatim: " / \(LiveVideo.clock(video.duration))")
                     }
                 } else {
-                    Text(verbatim: video.clockLine)
+                    // 1.2 (35): 「视频 03:12 / 15:40」 (the app re-sends it every few seconds at a 倍速).
+                    Text(verbatim: video.progressText(at: video.at))
                 }
                 Spacer(minLength: 4)
                 Text(verbatim: [video.rateText, video.paused ? "已暂停" : video.remainingText, trailingExtra]
@@ -235,6 +237,21 @@ private struct CompactTrailing: View {
     }
 
     var body: some View {
+        // 1.2 (35) 「视频实时进度」: while a video plays, the time left counts down by itself (at the 倍速).
+        if !state.pausedShown, state.videoLive, state.phase == .running, state.question == nil, !state.aiActive,
+           let video = state.video, !video.paused, let end = video.endsAt, end > Date() {
+            Text(timerInterval: Date()...end, countsDown: true)
+                .font(.caption2.monospacedDigit().weight(.semibold))
+                .foregroundStyle(state.tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(maxWidth: 52)
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         Text(verbatim: LivePause.compactText(paused: state.pausedShown, normal: text))
             .font(.caption2.monospacedDigit().weight(.semibold))
             .foregroundStyle(state.tint)

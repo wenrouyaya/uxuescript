@@ -45,7 +45,8 @@ struct TappableAnimatedSymbol: View {
     let id: String
 
     var body: some View {
-        AnimatedSymbol(symbol: symbol, id: id)
+        // 1.2 (35): drawn as its own part icon too (was a whole-glyph clip = a shake).
+        AnimatedSymbol(symbol: symbol, id: id, replay: 0, size: RowMetrics.plainPartIconSize)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -76,11 +77,11 @@ final class PageVisit: ObservableObject {
     /// True the first time `id` asks during this visit.
     func claim(_ id: String) -> Bool { played.insert(id).inserted }
 
-    /// Icons that come into view together start 70 ms apart.
-    func staggerDelay() -> TimeInterval {
+    /// Icons that come into view together start `step` apart (1.2 (35): the unified stagger, MotionTiming).
+    func staggerDelay(step: TimeInterval = MotionTiming.iconStep) -> TimeInterval {
         let now = Date()
         let slot = max(now, nextSlot)
-        nextSlot = slot.addingTimeInterval(0.07)
+        nextSlot = slot.addingTimeInterval(step)
         return slot.timeIntervalSince(now)
     }
 }
@@ -184,6 +185,7 @@ struct AnimatedSymbol: View {
     @Environment(\.pageVisitToken) private var visitToken
     @Environment(\.scrollMoving) private var scrollMoving
     @Environment(\.iconViewport) private var viewport
+    @Environment(\.motionClock) private var clock
 
     @State private var plays = 0
     /// Visibility bookkeeping that changes on every scroll frame: kept out of the view's state so
@@ -192,10 +194,9 @@ struct AnimatedSymbol: View {
 
     private var motionOn: Bool { features.motion(motionKey, reduceMotion: reduceMotion) }
 
-    private var part: PartIcon? {
-        guard size != nil else { return nil }
-        return PartIconLibrary.played[symbol]
-    }
+    /// 1.2 (35): every symbol with a part drawing is drawn as parts — also rows without a badge (b33/34
+    /// drew those as a whole-glyph clip, which read as a shake).
+    private var part: PartIcon? { PartIconLibrary.played[symbol] }
 
     private var choreo: IconChoreo? {
         motionOn ? IconChoreography.choreo(symbol) : nil
@@ -257,8 +258,10 @@ struct AnimatedSymbol: View {
     @ViewBuilder
     private var drawing: some View {
         Group {
-            if let part, let size {
-                PartIconView(icon: part, size: size, plays: plays, animated: motionOn)
+            if let part {
+                // 1.2 (35): played at the calm timing × 「动画速度」 (MotionTiming).
+                PartIconView(icon: part, size: size ?? RowMetrics.plainPartIconSize, plays: plays, animated: motionOn,
+                             timeScale: MotionTiming.duration(1, calm: false, speed: clock.speed) * MotionTiming.iconPace(calm: clock.calm))
             } else if let choreo {
                 animated(choreo, IconClip.make(choreo))
             } else {
@@ -328,7 +331,7 @@ struct AnimatedSymbol: View {
         case .schedule:
             box.work += 1
             let token = box.work
-            let delay = visit?.staggerDelay() ?? 0.05
+            let delay = visit?.staggerDelay(step: clock.stagger(MotionTiming.iconStep)) ?? 0.05
             let key = id + "|" + symbol
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 guard token == box.work, box.gate.visible, !box.gate.scrolling else { return }
