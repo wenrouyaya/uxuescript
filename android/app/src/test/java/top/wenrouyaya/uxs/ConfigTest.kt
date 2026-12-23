@@ -11,18 +11,6 @@ import top.wenrouyaya.uxs.core.OptionsConfig
 
 class ConfigTest {
     @Test
-    fun speedSnapsToStops() {
-        assertEquals(0, CourseOptionStops.speedIndex(null))
-        assertEquals(1, CourseOptionStops.speedIndex(0.5))
-        assertEquals(2, CourseOptionStops.speedIndex(1.4))
-        assertEquals(3, CourseOptionStops.speedIndex(16.0))
-        assertEquals(2.0, CourseOptionStops.clampedSpeed(3.0)!!, 0.0)
-        assertNull(CourseOptionStops.clampedSpeed(Double.NaN))
-        assertEquals("1.5×", CourseOptionStops.speedLabel(2))
-        assertEquals("不调整", CourseOptionStops.speedLabel(0))
-    }
-
-    @Test
     fun waitClampsToZeroTen() {
         assertEquals(20, CourseOptionStops.waitMaxIndex)
         assertEquals(0, CourseOptionStops.waitIndex(null))
@@ -49,7 +37,7 @@ class ConfigTest {
         assertEquals(config.active, back.active)
         val hostile = """{"version":"2.6.0","options":{"lockSpeed":7,"switchingCd":60},"general":{"concurrency":0,"batchSize":999},"tabs":[{"id":"a","name":"x"},{"id":"a","name":"dup"}],"active":"zzz"}"""
         val loaded = ConfigCodec.decode(hostile)
-        assertEquals(2.0, loaded.options.lockSpeed!!, 0.0)
+        assertEquals(7.0, loaded.options.lockSpeed!!, 0.0)
         assertEquals(10.0, loaded.options.switchingCd!!, 0.0)
         assertEquals(10, loaded.general.concurrency)
         assertEquals(50, loaded.general.batchSize)

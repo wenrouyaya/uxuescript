@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -35,12 +37,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import top.wenrouyaya.uxs.app.AppModel
 import top.wenrouyaya.uxs.core.AppInfo
 import top.wenrouyaya.uxs.core.AppModelLimits
 import top.wenrouyaya.uxs.core.CourseOptionStops
+import top.wenrouyaya.uxs.core.PlaybackSpeed
 import kotlin.math.roundToInt
 
 enum class SettingsPage(val title: String) {
@@ -166,24 +173,80 @@ private fun AccountsPage(model: AppModel) {
     }
 }
 
+/**
+ * 视频倍速 (1.0 (3)): 「不调整」 or a free number typed with the decimal keyboard. The number is rounded to a
+ * multiple of 0.5 (PlaybackSpeed) and saved while typing; on 完成 / leaving the field it is written back
+ * normalized (2.3 → 2.5). No upper limit here; the page player is capped at 16x when it is applied.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpeedSetting(model: AppModel, lockSpeed: Double?) {
+    var draft by remember { mutableStateOf(PlaybackSpeed.format(lockSpeed ?: PlaybackSpeed.DEFAULT)) }
+    var hint by remember { mutableStateOf<String?>(null) }
+    var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    fun save(value: Double?) {
+        if (value != model.config.options.lockSpeed) model.update { it.copy(options = it.options.copy(lockSpeed = value)) }
+    }
+    fun commit() {
+        if (!PlaybackSpeed.isValid(draft)) hint = "「${draft.trim().take(12)}」不是有效倍速，已按最小 0.5x"
+        val value = PlaybackSpeed.normalize(draft)
+        draft = PlaybackSpeed.format(value)
+        save(value)
+    }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        SegmentedButton(
+            selected = lockSpeed == null,
+            onClick = { save(null) },
+            shape = SegmentedButtonDefaults.itemShape(0, 2),
+            icon = {},
+        ) { Text("不调整") }
+        SegmentedButton(
+            selected = lockSpeed != null,
+            onClick = { if (lockSpeed == null) commit() },
+            shape = SegmentedButtonDefaults.itemShape(1, 2),
+            icon = {},
+        ) { Text("指定倍速") }
+    }
+    if (lockSpeed != null) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { text ->
+                draft = text.take(24)
+                hint = null
+                if (PlaybackSpeed.isValid(draft)) save(PlaybackSpeed.normalize(draft))
+            },
+            singleLine = true,
+            suffix = { Text("x") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                commit()
+                focusManager.clearFocus()
+            }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .onFocusChanged { state ->
+                    if (focused && !state.isFocused) commit()
+                    focused = state.isFocused
+                },
+        )
+        val now = if (PlaybackSpeed.isValid(draft)) PlaybackSpeed.normalize(draft) else lockSpeed
+        Footnote(
+            hint ?: if (PlaybackSpeed.exceedsBrowser(now)) "当前 ${PlaybackSpeed.label(now)}，超过浏览器上限 16x，实际按 16x 播放"
+            else "当前 ${PlaybackSpeed.label(now)}",
+        )
+    }
+    Footnote("可输入任意数字，按 0.5 四舍五入（如 2.3 → 2.5、0.74 → 0.5），最小 0.5x，不限上限。")
+    Footnote("「不调整」按网页原来的速度。要求观看时长的任务点默认按原速播放（见 AI 设置 › 任务点与提交）。")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RunPage(model: AppModel) {
     val options = model.config.options
     SectionTitle("视频倍速")
-    val speedIndex = CourseOptionStops.speedIndex(options.lockSpeed)
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        val count = CourseOptionStops.speeds.size
-        for (index in 0 until count) {
-            SegmentedButton(
-                selected = index == speedIndex,
-                onClick = { model.update { it.copy(options = it.options.copy(lockSpeed = CourseOptionStops.speed(index))) } },
-                shape = SegmentedButtonDefaults.itemShape(index, count),
-                icon = {},
-            ) { Text(CourseOptionStops.speedLabel(index)) }
-        }
-    }
-    Footnote("「不调整」按网页原来的速度。要求观看时长的任务点默认按原速播放（见 AI 设置 › 任务点与提交）。")
+    SpeedSetting(model, options.lockSpeed)
 
     SectionTitle("等待时间")
     val savedIndex = CourseOptionStops.waitIndex(options.switchingCd)
@@ -309,4 +372,6 @@ private fun AboutPage(onPage: (SettingsPage) -> Unit) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppInfo.HOMEPAGE))) }
     }
     Footnote("本软件基于 unraous/uxuescript，GPL-3.0 协议；仅供自动化测试与学习交流，请遵守平台规定。")
+    SectionTitle("更新记录")
+    for ((version, text) in Changelog.entries) Footnote("$version　$text")
 }

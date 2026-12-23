@@ -39,6 +39,7 @@ import top.wenrouyaya.uxs.core.ConfirmPolicy
 import top.wenrouyaya.uxs.core.Js
 import top.wenrouyaya.uxs.core.LogLevel
 import top.wenrouyaya.uxs.core.PageType
+import top.wenrouyaya.uxs.core.PlaybackSpeed
 import top.wenrouyaya.uxs.core.Resources
 import top.wenrouyaya.uxs.core.UrlClassifier
 import top.wenrouyaya.uxs.core.boolValue
@@ -613,9 +614,14 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
         when (message.cmd) {
             "options" -> {
                 val o = config.options
+                // 1.0 (3): the setting has no upper limit, but Chromium throws above 16x, so the scripts get ≤ 16.
+                if (PlaybackSpeed.exceedsBrowser(o.lockSpeed) && warnedSpeed != o.lockSpeed) {
+                    warnedSpeed = o.lockSpeed
+                    logWarn(PlaybackSpeed.OVER_LIMIT_LOG)
+                }
                 done(Result.success(Js.obj(
                     "muteWebview" to JsonPrimitive(o.muteWebview),
-                    "lockSpeed" to (o.lockSpeed?.let { JsonPrimitive(it) } ?: JsonNull),
+                    "lockSpeed" to (PlaybackSpeed.effective(o.lockSpeed)?.let { JsonPrimitive(it) } ?: JsonNull),
                     "switchingCd" to (o.switchingCd?.let { JsonPrimitive(it) } ?: JsonNull),
                     "autoDiscuss" to JsonPrimitive(o.autoDiscuss),
                     "keepSpeedOnWatchDuration" to JsonPrimitive(o.keepSpeedOnWatchDuration),
@@ -860,6 +866,8 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
     companion object {
         const val PROFILE_PREFIX = "uxs-"
         private const val MAX_MESSAGE = 32 * 1024 * 1024
+        /** 倍速 value the 16x notice was last logged for (once per value per app run, main thread only). */
+        private var warnedSpeed: Double? = null
 
         /** evaluateJavascript hands back a JSON literal; a returned string comes JSON-quoted. */
         fun unwrapJsString(result: String?): String? {

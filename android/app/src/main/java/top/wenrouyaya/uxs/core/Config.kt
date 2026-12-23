@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.UUID
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Course options passed to the page scripts (`options` command), as OptionsConfig on iOS. */
@@ -70,24 +69,8 @@ data class AppConfig(
     val defaultsRevision: Int = ConfigCodec.DEFAULTS_REVISION,
 )
 
-/** Slider / wheel stops of 倍速 and 等待时间 (ios Welcome/AppLayer.swift CourseOptionStops). */
+/** Slider stops of 等待时间 and AI limits (ios Welcome/AppLayer.swift CourseOptionStops); 倍速 is PlaybackSpeed. */
 object CourseOptionStops {
-    val speeds: List<Double?> = listOf(null, 1.0, 1.5, 2.0)
-    val speedMaxIndex: Int get() = speeds.size - 1
-
-    fun speedIndex(value: Double?): Int {
-        if (value == null || !value.isFinite()) return 0
-        var best = 1
-        for (index in 1..speedMaxIndex) {
-            if (abs(speeds[index]!! - value) < abs(speeds[best]!! - value)) best = index
-        }
-        return best
-    }
-
-    fun speed(at: Int): Double? = speeds[at.coerceIn(0, speedMaxIndex)]
-    fun clampedSpeed(value: Double?): Double? = speed(speedIndex(value))
-    fun speedLabel(index: Int): String = speed(index)?.let { String.format(java.util.Locale.ROOT, "%.1f×", it) } ?: "不调整"
-
     const val WAIT_MAX = 10.0
     const val WAIT_STEP = 0.5
     const val WAIT_DEFAULT = 1.0
@@ -194,7 +177,7 @@ object ConfigCodec {
         }
         val options = OptionsConfig(
             muteWebview = o["muteWebview"].boolValue ?: defaults.muteWebview,
-            lockSpeed = CourseOptionStops.clampedSpeed(optDouble(o, "lockSpeed", null)),
+            lockSpeed = PlaybackSpeed.loaded(optDouble(o, "lockSpeed", null)),
             switchingCd = CourseOptionStops.clampedWait(optDouble(o, "switchingCd", defaults.switchingCd)),
             autoDiscuss = o["autoDiscuss"].boolValue ?: false,
             keepSpeedOnWatchDuration = o["keepSpeedOnWatchDuration"].boolValue ?: false,
