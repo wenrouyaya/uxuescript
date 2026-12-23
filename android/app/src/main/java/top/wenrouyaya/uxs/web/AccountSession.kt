@@ -1,0 +1,801 @@
+package top.wenrouyaya.uxs.web
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import top.wenrouyaya.uxs.app.AppModel
+import top.wenrouyaya.uxs.bridge.BridgeMessage
+import top.wenrouyaya.uxs.bridge.BridgeProtocol
+import top.wenrouyaya.uxs.core.AppInfo
+import top.wenrouyaya.uxs.core.AppLog
+import top.wenrouyaya.uxs.core.Js
+import top.wenrouyaya.uxs.core.LogLevel
+import top.wenrouyaya.uxs.core.PageType
+import top.wenrouyaya.uxs.core.Resources
+import top.wenrouyaya.uxs.core.UrlClassifier
+import top.wenrouyaya.uxs.core.boolValue
+import top.wenrouyaya.uxs.core.get
+import top.wenrouyaya.uxs.core.intValue
+import top.wenrouyaya.uxs.core.isNull
+import top.wenrouyaya.uxs.core.logDebug
+import top.wenrouyaya.uxs.core.logError
+import top.wenrouyaya.uxs.core.logInfo
+import top.wenrouyaya.uxs.core.logTrace
+import top.wenrouyaya.uxs.core.logWarn
+import top.wenrouyaya.uxs.core.stringValue
+import top.wenrouyaya.uxs.quiz.FolioDecoder
+import top.wenrouyaya.uxs.quiz.QuizError
+import top.wenrouyaya.uxs.quiz.Solver
+
+// Runtime state ported from ios/uXueScript/Web/AccountSession.swift.
+
+data class CourseMetadata(val title: String, val cover: String) {
+    fun json(): JsonElement = Js.obj("title" to JsonPrimitive(title), "cover" to JsonPrimitive(cover))
+}
+
+enum class CoursePhase { LOADING, EXECUTING, FINISHED }
+
+data class TabProgress(val total: Int = 0, val index: Int = 0)
+data class TaskProgress(val index: Int = 0, val category: String = "")
+
+data class CourseProgress(
+    val state: CoursePhase = CoursePhase.LOADING,
+    val metadata: CourseMetadata? = null,
+    val tab: TabProgress = TabProgress(),
+    val task: TaskProgress = TaskProgress(),
+)
+
+/** Video / audio position read from the course page (进度 page). */
+data class MediaState(val count: Int, val playing: Int, val current: Int, val duration: Int, val paused: Boolean, val rate: Double)
+
+object TaskCategory {
+    fun name(category: String): String = when (category) {
+        "Video" -> "视频"
+        "Audio" -> "音频"
+        "PDF" -> "文档"
+        "Quiz" -> "章节测验"
+        "Classroom" -> "课堂回看"
+        "Discuss" -> "讨论"
+        "Work" -> "作业"
+        else -> category
+    }
+}
+
+/** The desktop keeps its own history of finished page loads for back / forward. */
+class UrlStack {
+    private val urls = ArrayList<String>()
+    var index = 0; private set
+    val current: String? get() = urls.getOrNull(index)
+    val canBack: Boolean get() = index > 0
+    val canForward: Boolean get() = index + 1 < urls.size
+
+    fun push(url: String) {
+        if (url == "about:blank" || current == url) return
+        while (urls.size > index + 1) urls.removeAt(urls.size - 1)
+        index = urls.size
+        urls.add(url)
+    }
+
+    fun back(): String? = if (canBack) urls[--index] else null
+    fun forward(): String? = if (canForward) urls[++index] else null
+}
+
+/** TaskSession: kept across page loads of one account, cleared by toolbar navigation. */
+class TaskSession {
+    var courseActive = false
+    var returnTrip: Pair<String, String>? = null
+    var completedTask: String? = null
+    var resume = false
+    var exam: Pair<String, JsonElement>? = null
+
+    fun clear() {
+        courseActive = false
+        returnTrip = null
+        completedTask = null
+        resume = false
+        exam = null
+    }
+
+    fun resumeCourse(): Boolean {
+        val result = resume && courseActive
+        resume = false
+        courseActive = result
+        if (!result) completedTask = null
+        return result
+    }
+}
+
+/** A pending course confirmation shown over the course page. */
+class PromptRequest(
+    val message: String,
+    val title: String?,
+    val readSeconds: Int,
+    val confirmLabel: String,
+    val cancelLabel: String,
+    private var completion: ((Boolean) -> Unit)?,
+) {
+    val isOpen: Boolean get() = completion != null
+
+    fun finish(value: Boolean) {
+        val c = completion
+        completion = null
+        c?.invoke(value)
+    }
+}
+
+/** The page's own alert / confirm / prompt (WebChromeClient). */
+class PagePanel(val kind: Kind, val message: String, val defaultText: String?, private var done: ((Boolean, String?) -> Unit)?) {
+    enum class Kind { ALERT, CONFIRM, PROMPT }
+
+    fun finish(ok: Boolean, text: String?) {
+        val d = done
+        done = null
+        d?.invoke(ok, text)
+    }
+}
+
+/**
+ * One 学习通 account: its WebView (own androidx.webkit Profile = own cookies / storage when the
+ * device's WebView supports MULTI_PROFILE), script injection, bridge and course runtime.
+ * All methods run on the main thread.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+class AccountSession(val id: String, private val app: AppModel, private val context: Context) {
+    val label: String get() = "third-party-$id"
+    val profileName: String get() = PROFILE_PREFIX + id
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Whether this account has its own androidx.webkit Profile (cookie / storage isolation). */
+    var isolated: Boolean = false; private set
+    private var documentStartScripts: List<String>? = null
+
+    lateinit var webView: WebView; private set
+    /** Bumped when the WebView instance is replaced (render process gone). */
+    var webViewGeneration by mutableIntStateOf(0); private set
+
+    var progress by mutableStateOf(CourseProgress()); private set
+    var chapter by mutableStateOf(ChapterProgress()); private set
+    var media by mutableStateOf<MediaState?>(null); private set
+    var prompt by mutableStateOf<PromptRequest?>(null); private set
+    var panel by mutableStateOf<PagePanel?>(null); private set
+    var currentUrl by mutableStateOf<String?>(null); private set
+    var isLoading by mutableStateOf(false); private set
+    var canBack by mutableStateOf(false); private set
+    var canForward by mutableStateOf(false); private set
+    var solvingCount by mutableIntStateOf(0); private set
+    var pageRun by mutableStateOf<String?>(null); private set
+    var lastSolve by mutableStateOf<String?>(null); private set
+
+    private val tracker = ChapterTracker()
+    private var courseResuming = false
+    private var chapterCourseKey: String? = null
+    private var lastCatalogProbe = 0L
+    private val history = UrlStack()
+    val task = TaskSession()
+    private val metadata = HashMap<String, CourseMetadata>()
+    var destroyed = false; private set
+
+    init {
+        webView = createWebView()
+    }
+
+    val running: Boolean
+        get() = progress.state == CoursePhase.EXECUTING || task.returnTrip != null || (task.courseActive && task.resume) ||
+            task.exam != null || pageRun != null || solvingCount > 0
+
+    val pageType: PageType get() = UrlClassifier.classify(currentUrl)
+
+    // MARK: WebView
+
+    private fun createWebView(): WebView {
+        val view = WebView(context)
+        // A profile must be set before anything else touches the WebView.
+        isolated = false
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            try {
+                ProfileStore.getInstance().getOrCreateProfile(profileName)
+                WebViewCompat.setProfile(view, profileName)
+                isolated = true
+            } catch (e: Exception) {
+                logWarn("账号网页数据隔离不可用：${e.javaClass.simpleName}")
+            }
+        }
+        view.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            setSupportZoom(true)
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(false)
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            textZoom = 100
+            userAgentString = AppInfo.DESKTOP_USER_AGENT
+        }
+        cookieManager()?.setAcceptThirdPartyCookies(view, true)
+        view.addJavascriptInterface(BridgePort(this), BridgeProtocol.INTERFACE_NAME)
+        installScripts(view)
+        view.webViewClient = Client()
+        view.webChromeClient = Chrome()
+        return view
+    }
+
+    /** Cookie store of this account (its profile's, else the shared one). */
+    fun cookieManager(): CookieManager? = try {
+        if (isolated) ProfileStore.getInstance().getProfile(profileName)?.cookieManager else CookieManager.getInstance()
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Same order as iOS installScripts (keep-alive and the iOS media volume adapter are not needed on
+     * Android): bridge (main frame), console forwarding (main frame), desktop frame.js (all frames),
+     * then the separate scroll fix. One document-start script each, so one failing does not stop the
+     * next.
+     */
+    private fun installScripts(view: WebView) {
+        val pieces = mutableListOf(BridgeProtocol.tauriBridge(label))
+        Resources.script("webview-log")?.let { pieces.add(BridgeProtocol.mainFrameOnly(it)) }
+        Resources.script("frame")?.let { pieces.add(it) } ?: logError("缺少内置脚本 frame.js")
+        if (app.config.device.pageScrollFix) Resources.script("scroll-fix")?.let { pieces.add(it) }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            for (source in pieces) WebViewCompat.addDocumentStartJavaScript(view, source, setOf("*"))
+            documentStartScripts = null
+        } else {
+            logWarn("系统 WebView 版本过低，不支持文档开始脚本，改为页面开始加载时注入（子框架脚本可能缺失）")
+            documentStartScripts = pieces
+        }
+    }
+
+    fun load(url: String) {
+        if (!destroyed) webView.loadUrl(url)
+    }
+
+    fun destroy() {
+        destroyed = true
+        cancelPrompt()
+        panel?.finish(false, null)
+        panel = null
+        webView.stopLoading()
+        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+        webView.destroy()
+    }
+
+    // MARK: Toolbar navigation: clears the task session.
+
+    fun goHome(url: String) {
+        endRun()
+        load(url)
+    }
+
+    fun reload() {
+        endRun()
+        val current = history.current
+        if (webView.url == null && current != null) load(current) else webView.reload()
+    }
+
+    fun goBack() {
+        endRun()
+        history.back()?.let { load(it) }
+        syncHistory()
+    }
+
+    fun goForward() {
+        endRun()
+        history.forward()?.let { load(it) }
+        syncHistory()
+    }
+
+    private fun endRun() {
+        task.clear()
+        pageRun = null
+        progress = CourseProgress()
+        media = null
+        app.refreshRunningState()
+    }
+
+    private fun syncHistory() {
+        canBack = history.canBack
+        canForward = history.canForward
+    }
+
+    // MARK: Prompts
+
+    private fun requestConfirm(message: String, options: JsonElement?, completion: (Boolean) -> Unit) {
+        noteResultConfirm(message)
+        if (prompt?.isOpen == true) {
+            logDebug("已忽略账号 [${app.accountLabel(id)}] 的重复课程确认请求")
+            completion(false)
+            return
+        }
+        lateinit var request: PromptRequest
+        request = PromptRequest(
+            message = message,
+            title = options["title"].stringValue,
+            readSeconds = maxOf(0, options["readSeconds"].intValue ?: 0),
+            confirmLabel = options["confirmLabel"].stringValue ?: "Yes",
+            cancelLabel = options["cancelLabel"].stringValue ?: "No",
+        ) { value ->
+            completion(value)
+            if (prompt === request) prompt = null
+        }
+        prompt = request
+    }
+
+    fun answerPrompt(value: Boolean) {
+        prompt?.finish(value)
+        prompt = null
+    }
+
+    fun cancelPrompt() {
+        val p = prompt ?: return
+        prompt = null
+        p.finish(false)
+    }
+
+    fun answerPanel(ok: Boolean, text: String?) {
+        val p = panel ?: return
+        panel = null
+        p.finish(ok, text)
+    }
+
+    /** The result confirm of work.js / exam.js ends that answering run. */
+    private fun noteResultConfirm(message: String) {
+        val type = UrlClassifier.classify(webView.url)
+        if (type != PageType.WORK && type != PageType.EXAM) return
+        if (message.startsWith("答案已填写") || message.startsWith("作业处理失败") || message.startsWith("考试处理失败")) {
+            pageRun = null
+            app.refreshRunningState()
+        }
+    }
+
+    // MARK: Chapter
+
+    private fun setChapter(changed: Boolean) {
+        chapter = tracker.chapter
+        if (changed) logInfo("[${app.accountLabel(id)}] 章节 → ${tracker.logText}（来源：${tracker.source?.label ?: "?"}）")
+    }
+
+    /** Re-reads the course catalog of the running course page (after tab / task events and every tick). */
+    fun probeCatalog(force: Boolean = false) {
+        if (progress.state != CoursePhase.EXECUTING || UrlClassifier.classify(webView.url) != PageType.COURSE) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastCatalogProbe < 2000) return
+        lastCatalogProbe = now
+        webView.evaluateJavascript(ChapterTracker.CATALOG_PROBE) { result ->
+            if (progress.state != CoursePhase.EXECUTING) return@evaluateJavascript
+            val catalog = ChapterCatalog.parse(unwrapJsString(result)) ?: return@evaluateJavascript
+            setChapter(tracker.applyCatalog(catalog))
+        }
+    }
+
+    /** Video / audio position (进度 page); only while the course runs. */
+    fun probeMedia() {
+        if (progress.state != CoursePhase.EXECUTING) {
+            if (media != null) media = null
+            return
+        }
+        webView.evaluateJavascript(BridgeProtocol.MEDIA_PROBE) { result ->
+            val obj = unwrapJsString(result)?.let { runCatching { Js.parse(it) }.getOrNull() }
+            val first = obj["first"]
+            media = if (obj == null || first.isNull) null else MediaState(
+                count = obj["count"].intValue ?: 0,
+                playing = obj["playing"].intValue ?: 0,
+                current = first["t"].intValue ?: 0,
+                duration = first["d"].intValue ?: 0,
+                paused = first["paused"].boolValue ?: true,
+                rate = (first["rate"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 1.0,
+            )
+        }
+    }
+
+    // MARK: Status (CourseRuntime::apply_status)
+
+    private fun applyStatus(status: JsonElement?) {
+        val kind = status["kind"].stringValue ?: throw QuizError("无效的课程状态")
+        val payload = status["payload"]
+        when (kind) {
+            "waiting" -> {
+                progress = CourseProgress()
+                resetChapterIfOtherCourse()
+            }
+            "start" -> {
+                logInfo("账号 [${app.accountLabel(id)}] 课程任务开始")
+                task.courseActive = true
+                val courseId = UrlClassifier.queryItem(history.current, "courseId")
+                progress = CourseProgress(state = CoursePhase.EXECUTING, metadata = courseId?.let { metadata[it] })
+                if (!courseResuming) resetChapterIfOtherCourse()
+                courseResuming = false
+                chapterCourseKey = currentCourseKey()
+                chapter = tracker.chapter
+            }
+            "chapter" -> {
+                val changed = tracker.applyEvent(
+                    payload["title"].stringValue ?: "",
+                    payload["index"].intValue ?: 0,
+                    payload["completed"].intValue ?: 0,
+                    payload["total"].intValue ?: 0,
+                )
+                setChapter(changed)
+            }
+            "tab" -> {
+                progress = progress.copy(tab = TabProgress(payload["total"].intValue ?: 0, payload["index"].intValue ?: 0))
+                logTrace("账号 [${app.accountLabel(id)}] 章节页索引 ${progress.tab.index}，共 ${progress.tab.total} 页")
+                probeCatalog()
+            }
+            "task" -> {
+                progress = progress.copy(task = TaskProgress(payload["index"].intValue ?: 0, payload["category"].stringValue ?: ""))
+                logTrace("账号 [${app.accountLabel(id)}] 任务点索引 ${progress.task.index}")
+                probeCatalog()
+            }
+            "cancel" -> {
+                logInfo("账号 [${app.accountLabel(id)}] 课程任务取消")
+                task.clear()
+                progress = CourseProgress()
+                tracker.reset()
+                chapter = tracker.chapter
+                chapterCourseKey = null
+                media = null
+            }
+            "finish" -> {
+                logInfo("账号 [${app.accountLabel(id)}] 课程任务完成")
+                task.clear()
+                progress = progress.copy(state = CoursePhase.FINISHED)
+                chapter = tracker.finalChapter()
+                media = null
+            }
+            else -> throw QuizError("未知的课程状态 $kind")
+        }
+        app.refreshRunningState()
+    }
+
+    private fun currentCourseKey(): String? = UrlClassifier.queryItem(history.current ?: webView.url, "courseId")
+
+    private fun resetChapterIfOtherCourse() {
+        val key = currentCourseKey()
+        if (key != null && key == chapterCourseKey) return
+        tracker.reset()
+        chapter = tracker.chapter
+        chapterCourseKey = null
+    }
+
+    // MARK: Script injection after load (core/script.rs load_on)
+
+    private fun pageFinished(url: String?) {
+        if (url == null) return
+        history.push(url)
+        syncHistory()
+        progress = CourseProgress()
+        media = null
+        currentUrl = url
+        app.refreshRunningState()
+        val type = UrlClassifier.classify(url)
+        val entry = when (type) {
+            PageType.COURSE -> "core"
+            PageType.WORK -> "work"
+            PageType.EXAM -> "exam"
+            PageType.LOGIN -> "click-auto-login"
+            else -> null
+        }
+        val who = app.accountLabel(id)
+        if (entry == null) {
+            logDebug("账号 [$who] 的 ${type.raw} 页面加载完成，${if (type == PageType.OTHER) "未匹配页面规则" else "无专用脚本"}")
+            return
+        }
+        val source = Resources.script(entry)
+        if (source == null) {
+            logError("账号 [$who] 的 ${type.raw} 页面加载完成，脚本注入失败：缺少 $entry.js")
+            return
+        }
+        webView.evaluateJavascript(BridgeProtocol.entryOnce(entry, source), null)
+        logDebug("账号 [$who] 的 ${type.raw} 页面加载完成，已提交脚本 $entry.js")
+    }
+
+    // MARK: Bridge commands (the `webview = "chaoxing"` command set)
+
+    /** Called by [BridgePort] on the JavaBridge thread; everything else happens on the main thread. */
+    internal fun post(raw: String) {
+        main.post { if (!destroyed) receive(raw) }
+    }
+
+    private fun receive(raw: String) {
+        val message = BridgeProtocol.parse(raw) ?: return
+        // The interface object exists in every frame; only answer while the main document is 学习通.
+        if (UrlClassifier.classify(webView.url) == PageType.UNKNOWN) {
+            reply(message.id, error = "此 Webview 不能调用命令 ${message.cmd}")
+            return
+        }
+        val generation = webViewGeneration
+        handle(message) { result ->
+            if (generation != webViewGeneration || destroyed) return@handle
+            result.fold({ reply(message.id, value = it) }, { reply(message.id, error = Solver.describe(it)) })
+        }
+    }
+
+    private fun reply(id: String, value: JsonElement? = null, error: String? = null) {
+        val envelope = if (error != null) BridgeProtocol.errorEnvelope(error) else BridgeProtocol.okEnvelope(value ?: JsonNull)
+        val script = BridgeProtocol.replyScript(id, envelope) ?: return
+        webView.evaluateJavascript(script, null)
+    }
+
+    private fun handle(message: BridgeMessage, done: (Result<JsonElement>) -> Unit) {
+        val args = message.args
+        val config = app.config
+        when (message.cmd) {
+            "options" -> {
+                val o = config.options
+                done(Result.success(Js.obj(
+                    "muteWebview" to JsonPrimitive(o.muteWebview),
+                    "lockSpeed" to (o.lockSpeed?.let { JsonPrimitive(it) } ?: JsonNull),
+                    "switchingCd" to (o.switchingCd?.let { JsonPrimitive(it) } ?: JsonNull),
+                    "autoDiscuss" to JsonPrimitive(o.autoDiscuss),
+                    "keepSpeedOnWatchDuration" to JsonPrimitive(o.keepSpeedOnWatchDuration),
+                    "autoSubmitWork" to JsonPrimitive(o.autoSubmitWork),
+                    "reviewBeforeSubmit" to JsonPrimitive(o.reviewBeforeSubmit),
+                    "answerUnmarkedQuiz" to JsonPrimitive(o.answerUnmarkedQuiz),
+                )))
+            }
+            "platform" -> done(Result.success(JsonPrimitive("android")))
+            "plugin:log|log" -> {
+                AppLog.log(LogLevel.of(args["level"].intValue ?: 3), args["message"].stringValue ?: "", "webview")
+                done(Result.success(JsonNull))
+            }
+            "confirm" -> {
+                val options = args["options"].takeIf { !it.isNull }
+                requestConfirm(args["message"].stringValue ?: "", options) { done(Result.success(JsonPrimitive(it))) }
+            }
+            "send_status" -> done(runCatching { applyStatus(args["status"]); JsonNull })
+            "insert_course_meta_map" -> {
+                val courseId = args["courseId"].stringValue
+                val title = args["metadata"]["title"].stringValue
+                val cover = args["metadata"]["cover"].stringValue
+                if (courseId == null || title == null || cover == null) {
+                    done(Result.failure(QuizError("invalid args for command insert_course_meta_map")))
+                } else {
+                    metadata[courseId] = CourseMetadata(title, cover)
+                    done(Result.success(JsonNull))
+                }
+            }
+            "query_course_meta" -> done(Result.success(metadata[args["courseId"].stringValue ?: ""]?.json() ?: JsonNull))
+            "course_automation" -> {
+                val resume = task.resumeCourse()
+                courseResuming = resume
+                if (resume) logDebug("[${app.accountLabel(id)}] 已恢复上次课程任务")
+                done(Result.success(JsonPrimitive(resume)))
+            }
+            "navigate_to_task" -> {
+                val url = args["url"].stringValue
+                val back = webView.url
+                when {
+                    url == null || !url.contains("://") -> done(Result.failure(QuizError("relative URL without a base")))
+                    UrlClassifier.classify(url) == PageType.UNKNOWN -> done(Result.failure(QuizError("不支持的任务地址: $url")))
+                    back == null -> done(Result.failure(QuizError("无法读取当前页面地址")))
+                    else -> {
+                        task.returnTrip = back to url
+                        task.completedTask = null
+                        task.resume = false
+                        task.exam = null
+                        load(url)
+                        done(Result.success(JsonNull))
+                    }
+                }
+            }
+            "return_from_task" -> {
+                val trip = task.returnTrip
+                if (trip == null) {
+                    done(Result.failure(QuizError("当前没有需要返回的任务")))
+                } else {
+                    task.returnTrip = null
+                    task.resume = true
+                    task.completedTask = trip.second
+                    load(trip.first)
+                    done(Result.success(JsonNull))
+                }
+            }
+            "take_completed_task" -> {
+                val url = args["url"].stringValue
+                if (url == null) {
+                    done(Result.failure(QuizError("relative URL without a base")))
+                } else if (task.completedTask == url) {
+                    task.completedTask = null
+                    done(Result.success(JsonPrimitive(true)))
+                } else {
+                    done(Result.success(JsonPrimitive(false)))
+                }
+            }
+            "save_exam_state" -> {
+                val key = args["key"].stringValue
+                val value = args["value"]
+                if (key == null || value.isNull) {
+                    done(Result.failure(QuizError("invalid args for command save_exam_state")))
+                } else {
+                    task.exam = key to value!!
+                    app.refreshRunningState()
+                    done(Result.success(JsonNull))
+                }
+            }
+            "read_exam_state" -> {
+                val key = args["key"].stringValue ?: ""
+                val exam = task.exam
+                done(Result.success(if (exam != null && exam.first == key) exam.second else JsonNull))
+            }
+            "clear_exam_state" -> {
+                val key = args["key"].stringValue ?: ""
+                if (task.exam?.first == key) task.exam = null
+                app.refreshRunningState()
+                done(Result.success(JsonNull))
+            }
+            "solve_questions" -> solveQuestions(args, done)
+            else -> done(Result.failure(QuizError("command ${message.cmd} not found")))
+        }
+    }
+
+    private fun solveQuestions(args: JsonElement, done: (Result<JsonElement>) -> Unit) {
+        val allowPartial = args["allowPartial"].boolValue ?: false
+        val folio = try {
+            FolioDecoder.decodeFolio(args["payload"])
+        } catch (e: Exception) {
+            done(Result.failure(e))
+            return
+        }
+        val type = UrlClassifier.classify(webView.url)
+        if (type == PageType.COURSE && running) setChapter(tracker.applyQuizContext(folio.context.chapter))
+        when (type) {
+            PageType.WORK -> pageRun = "作业"
+            PageType.EXAM -> pageRun = "考试"
+            else -> {}
+        }
+        val snapshot = app.providerSnapshot()
+        val general = app.config.general
+        val started = System.currentTimeMillis()
+        solvingCount += 1
+        lastSolve = "AI 答题中（${folio.questionCount} 题）"
+        app.refreshRunningState()
+        app.scope.launch {
+            val result = runCatching { withContext(Dispatchers.Default) { Solver.solve(snapshot, folio, general, allowPartial) } }
+            val ms = System.currentTimeMillis() - started
+            solvingCount = maxOf(0, solvingCount - 1)
+            result.fold({ answers ->
+                logInfo("求解返回 ${answers.size} 条答案，耗时 $ms ms")
+                lastSolve = "上次 AI 答题：返回 ${answers.size} 条答案"
+                done(Result.success(Js.arr(answers.map { it.json() })))
+            }, { error ->
+                logError("求解失败，耗时 $ms ms: ${Solver.describe(error)}")
+                lastSolve = "上次 AI 答题失败"
+                done(Result.failure(error))
+            })
+            app.refreshRunningState()
+        }
+    }
+
+    // MARK: Clients
+
+    private inner class Client : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (!request.isForMainFrame) return false
+            val url = request.url.toString()
+            val scheme = request.url.scheme?.lowercase() ?: ""
+            if (scheme in setOf("about", "blob", "data", "javascript")) return false
+            val type = UrlClassifier.classify(url)
+            val allowed = type != PageType.UNKNOWN
+            logDebug("账号 [${app.accountLabel(id)}] ${if (allowed) "放行" else "拦截"}了 ${type.raw} 页面的导航请求：${UrlClassifier.host(url)}")
+            return !allowed
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            if (view !== webView) return
+            isLoading = true
+            // A new document replaces the page: its confirmation and answering run end.
+            pageRun = null
+            cancelPrompt()
+            documentStartScripts?.forEach { view.evaluateJavascript(it, null) }
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            if (view !== webView) return
+            isLoading = false
+            pageFinished(url)
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (view !== webView || !request.isForMainFrame) return
+            isLoading = false
+            logWarn("账号 [${app.accountLabel(id)}] 页面加载失败：${error.description}")
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (view !== webView) return true
+            logError("账号 [${app.accountLabel(id)}] 的网页进程被系统终止（可能内存不足），正在重新加载")
+            recreateWebView()
+            return true
+        }
+    }
+
+    private fun recreateWebView() {
+        cancelPrompt()
+        panel?.finish(false, null)
+        panel = null
+        val old = webView
+        (old.parent as? android.view.ViewGroup)?.removeView(old)
+        old.destroy()
+        endRun()
+        webView = createWebView()
+        webViewGeneration += 1
+        history.current?.let { load(it) } ?: load(app.homeUrl)
+    }
+
+    private inner class Chrome : WebChromeClient() {
+        override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+            showPanel(PagePanel.Kind.ALERT, message ?: "", null) { _, _ -> result.confirm() }
+            return true
+        }
+
+        override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+            showPanel(PagePanel.Kind.CONFIRM, message ?: "", null) { ok, _ -> if (ok) result.confirm() else result.cancel() }
+            return true
+        }
+
+        override fun onJsPrompt(view: WebView, url: String?, message: String?, defaultValue: String?, result: JsPromptResult): Boolean {
+            showPanel(PagePanel.Kind.PROMPT, message ?: "", defaultValue) { ok, text -> if (ok) result.confirm(text ?: "") else result.cancel() }
+            return true
+        }
+
+        override fun onPermissionRequest(request: PermissionRequest) {
+            request.deny()
+        }
+    }
+
+    private fun showPanel(kind: PagePanel.Kind, message: String, defaultText: String?, done: (Boolean, String?) -> Unit) {
+        panel?.finish(false, null)
+        panel = PagePanel(kind, message, defaultText, done)
+    }
+
+    /** `addJavascriptInterface` object: the Android end of the iOS `uxs` message handler. */
+    private class BridgePort(private val session: AccountSession) {
+        @JavascriptInterface
+        fun postMessage(message: String?) {
+            if (message != null && message.length <= MAX_MESSAGE) session.post(message)
+        }
+    }
+
+    companion object {
+        const val PROFILE_PREFIX = "uxs-"
+        private const val MAX_MESSAGE = 32 * 1024 * 1024
+
+        /** evaluateJavascript hands back a JSON literal; a returned string comes JSON-quoted. */
+        fun unwrapJsString(result: String?): String? {
+            if (result == null || result == "null") return null
+            return try { Js.parse(result).stringValue } catch (_: Exception) { null }
+        }
+    }
+}

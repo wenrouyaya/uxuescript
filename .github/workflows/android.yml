@@ -1,0 +1,97 @@
+name: Android
+
+on:
+  push:
+    branches: [android]
+    paths:
+      - "android/**"
+      - "injected/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build APK and run unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Bundle web scripts, prompts and data (unchanged shared sources)
+        run: android/tools/prepare.sh
+
+      - name: Guard — foreground only, no notifications
+        run: |
+          set -e
+          M=android/app/src/main/AndroidManifest.xml
+          if grep -nE "POST_NOTIFICATIONS|FOREGROUND_SERVICE|WAKE_LOCK|<service|<receiver" "$M"; then echo "not allowed in manifest"; exit 1; fi
+          if grep -rnE "NotificationManager|NotificationCompat|startForeground|ForegroundService|Notification\.Builder" android/app/src/main/java; then echo "notifications are not allowed"; exit 1; fi
+          if grep -rnE "AnimatedVisibility|Crossfade|animate[A-Z][A-Za-z]*AsState|AnimatedContent|animateItem" android/app/src/main/java; then echo "animations are not allowed"; exit 1; fi
+
+      - name: Unit tests
+        working-directory: android
+        run: gradle --no-daemon testDebugUnitTest
+
+      - name: Build release APK (signed with the debug key)
+        working-directory: android
+        run: gradle --no-daemon assembleRelease 2>&1 | tee ../build-android.log
+
+      - name: Kotlin warnings
+        run: |
+          COUNT=$(grep -cE "^w: " build-android.log || true)
+          echo "Kotlin warnings: $COUNT"
+          grep -E "^w: " build-android.log || true
+
+      - name: Inspect APK
+        run: |
+          set -e
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
+          "$AAPT" dump badging "$APK" | grep -E "^package|sdkVersion|targetSdkVersion|uses-permission"
+          if "$AAPT" dump permissions "$APK" | grep -E "POST_NOTIFICATIONS|FOREGROUND_SERVICE"; then echo "forbidden permission in APK"; exit 1; fi
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | head -5
+          unzip -l "$APK" | grep "assets/bundled/Scripts" 
+          mkdir -p out
+          cp "$APK" out/uXueScript-Android-1.0-b1.apk
+          sha256sum out/uXueScript-Android-1.0-b1.apk | tee out/SHA256.txt
+          ls -l out
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uXueScript-android-test-reports
+          path: android/app/build/test-results/
+          if-no-files-found: ignore
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: uXueScript-android-apk
+          path: out/

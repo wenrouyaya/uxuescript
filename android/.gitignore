@@ -1,0 +1,7 @@
+.gradle/
+build/
+app/build/
+local.properties
+app/src/main/assets/bundled/
+tools/node_modules/
+*.apk

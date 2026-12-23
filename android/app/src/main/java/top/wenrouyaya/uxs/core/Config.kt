@@ -1,0 +1,246 @@
+package top.wenrouyaya.uxs.core
+
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Course options passed to the page scripts (`options` command), as OptionsConfig on iOS. */
+data class OptionsConfig(
+    val muteWebview: Boolean = true,
+    val lockSpeed: Double? = null,
+    val switchingCd: Double? = 1.0,
+    val autoDiscuss: Boolean = false,
+    val keepSpeedOnWatchDuration: Boolean = false,
+    val autoSubmitWork: Boolean = false,
+    val reviewBeforeSubmit: Boolean = false,
+    val answerUnmarkedQuiz: Boolean = false,
+)
+
+data class GeneralConfig(
+    val oldHome: Boolean = false,
+    val skipCountdown: Boolean = false,
+    val concurrency: Int = 10,
+    val batchSize: Int = 5,
+)
+
+data class DeviceConfig(
+    val keepScreenOn: Boolean = true,
+    val pageScrollFix: Boolean = true,
+)
+
+data class AccountTab(val id: String, val name: String)
+
+/** DeepSeek only (user, 2026-12-23). Preset from providers.default.json "deepseek". */
+data class DeepSeekConfig(
+    val baseUrl: String = DEFAULT_BASE_URL,
+    val models: List<String> = DEFAULT_MODELS,
+    val model: String = DEFAULT_MODELS.first(),
+    val extraBody: JsonElement? = null,
+) {
+    companion object {
+        const val PROVIDER_ID = "deepseek"
+        const val NAME = "DeepSeek"
+        const val DEFAULT_BASE_URL = "https://api.deepseek.com/chat/completions"
+        val DEFAULT_MODELS = listOf("deepseek-flash", "deepseek-v4-pro")
+    }
+}
+
+data class AppConfig(
+    val version: String = AppInfo.CORE_VERSION,
+    val tabs: List<AccountTab> = listOf(AccountTab(UUID.randomUUID().toString(), "账号 1")),
+    val active: String = tabs.first().id,
+    val logLevel: String = "INFO",
+    val options: OptionsConfig = OptionsConfig(),
+    val general: GeneralConfig = GeneralConfig(),
+    val device: DeviceConfig = DeviceConfig(),
+    val deepseek: DeepSeekConfig = DeepSeekConfig(),
+    val answerCache: Boolean = true,
+    val disclaimerAccepted: Boolean = false,
+)
+
+/** Slider / wheel stops of 倍速 and 等待时间 (ios Welcome/AppLayer.swift CourseOptionStops). */
+object CourseOptionStops {
+    val speeds: List<Double?> = listOf(null, 1.0, 1.5, 2.0)
+    val speedMaxIndex: Int get() = speeds.size - 1
+
+    fun speedIndex(value: Double?): Int {
+        if (value == null || !value.isFinite()) return 0
+        var best = 1
+        for (index in 1..speedMaxIndex) {
+            if (abs(speeds[index]!! - value) < abs(speeds[best]!! - value)) best = index
+        }
+        return best
+    }
+
+    fun speed(at: Int): Double? = speeds[at.coerceIn(0, speedMaxIndex)]
+    fun clampedSpeed(value: Double?): Double? = speed(speedIndex(value))
+    fun speedLabel(index: Int): String = speed(index)?.let { String.format(java.util.Locale.ROOT, "%.1f×", it) } ?: "不调整"
+
+    const val WAIT_MAX = 10.0
+    const val WAIT_STEP = 0.5
+    const val WAIT_DEFAULT = 1.0
+
+    fun waitPosition(value: Double?): Double {
+        if (value == null || !value.isFinite() || value <= 0) return 0.0
+        val clamped = minOf(WAIT_MAX, value)
+        val stepped = Math.round(clamped / WAIT_STEP) * WAIT_STEP
+        return if (stepped > 0) stepped else WAIT_STEP
+    }
+
+    fun clampedWait(value: Double?): Double? {
+        if (value == null || !value.isFinite()) return null
+        if (value <= 0) return null
+        return if (value > WAIT_MAX) WAIT_MAX else value
+    }
+
+    val waitMaxIndex: Int get() = (WAIT_MAX / WAIT_STEP).roundToInt()
+    fun waitIndex(value: Double?): Int = (waitPosition(value) / WAIT_STEP).roundToInt()
+    fun wait(atIndex: Int): Double? {
+        val index = atIndex.coerceIn(0, waitMaxIndex)
+        return if (index == 0) null else index * WAIT_STEP
+    }
+    fun waitLabel(atIndex: Int): String {
+        val value = wait(atIndex) ?: return "不等待"
+        return if (value == Math.floor(value)) "${value.toInt()} 秒" else "$value 秒"
+    }
+
+    /** Concurrency 1…50, batch 1…50 (non-zero like NonZeroU32; 0 / garbage → default). */
+    fun clampedConcurrency(value: Int?): Int = if (value == null || value <= 0) 10 else value.coerceAtMost(50)
+    fun clampedBatch(value: Int?): Int = if (value == null || value <= 0) 5 else value.coerceAtMost(50)
+}
+
+/** JSON (de)serialization of [AppConfig]; missing / malformed fields fall back to defaults. */
+object ConfigCodec {
+    fun encode(c: AppConfig): String {
+        val o = c.options
+        val g = c.general
+        val d = c.device
+        val ds = c.deepseek
+        fun num(v: Double?): JsonElement = v?.let { JsonPrimitive(it) } ?: JsonNull
+        val json = Js.obj(
+            "version" to JsonPrimitive(c.version),
+            "tabs" to Js.arr(c.tabs.map { Js.obj("id" to JsonPrimitive(it.id), "name" to JsonPrimitive(it.name)) }),
+            "active" to JsonPrimitive(c.active),
+            "logLevel" to JsonPrimitive(c.logLevel),
+            "options" to Js.obj(
+                "muteWebview" to JsonPrimitive(o.muteWebview),
+                "lockSpeed" to num(o.lockSpeed),
+                "switchingCd" to num(o.switchingCd),
+                "autoDiscuss" to JsonPrimitive(o.autoDiscuss),
+                "keepSpeedOnWatchDuration" to JsonPrimitive(o.keepSpeedOnWatchDuration),
+                "autoSubmitWork" to JsonPrimitive(o.autoSubmitWork),
+                "reviewBeforeSubmit" to JsonPrimitive(o.reviewBeforeSubmit),
+                "answerUnmarkedQuiz" to JsonPrimitive(o.answerUnmarkedQuiz),
+            ),
+            "general" to Js.obj(
+                "oldHome" to JsonPrimitive(g.oldHome),
+                "skipCountdown" to JsonPrimitive(g.skipCountdown),
+                "concurrency" to JsonPrimitive(g.concurrency),
+                "batchSize" to JsonPrimitive(g.batchSize),
+            ),
+            "device" to Js.obj(
+                "keepScreenOn" to JsonPrimitive(d.keepScreenOn),
+                "pageScrollFix" to JsonPrimitive(d.pageScrollFix),
+            ),
+            "deepseek" to Js.obj(
+                "baseUrl" to JsonPrimitive(ds.baseUrl),
+                "models" to Js.arr(ds.models.map { JsonPrimitive(it) }),
+                "model" to JsonPrimitive(ds.model),
+                "extraBody" to (ds.extraBody ?: JsonNull),
+            ),
+            "answerCache" to JsonPrimitive(c.answerCache),
+            "disclaimerAccepted" to JsonPrimitive(c.disclaimerAccepted),
+        )
+        return json.toString()
+    }
+
+    /** [preset] is the "deepseek" entry of providers.default.json (models refresh on version change). */
+    fun decode(text: String?, preset: DeepSeekConfig = DeepSeekConfig()): AppConfig {
+        val fresh = AppConfig(deepseek = preset)
+        if (text.isNullOrBlank()) return fresh
+        val root = try { Js.parse(text) as? JsonObject } catch (_: Exception) { null } ?: return fresh
+        val defaults = OptionsConfig()
+        val o = root["options"]
+        fun optDouble(e: JsonElement?, key: String, fallback: Double?): Double? {
+            val obj = e as? JsonObject ?: return fallback
+            if (!obj.containsKey(key)) return fallback
+            return obj[key].doubleValue
+        }
+        val options = OptionsConfig(
+            muteWebview = o["muteWebview"].boolValue ?: defaults.muteWebview,
+            lockSpeed = CourseOptionStops.clampedSpeed(optDouble(o, "lockSpeed", null)),
+            switchingCd = CourseOptionStops.clampedWait(optDouble(o, "switchingCd", defaults.switchingCd)),
+            autoDiscuss = o["autoDiscuss"].boolValue ?: false,
+            keepSpeedOnWatchDuration = o["keepSpeedOnWatchDuration"].boolValue ?: false,
+            autoSubmitWork = o["autoSubmitWork"].boolValue ?: false,
+            reviewBeforeSubmit = o["reviewBeforeSubmit"].boolValue ?: false,
+            answerUnmarkedQuiz = o["answerUnmarkedQuiz"].boolValue ?: false,
+        )
+        val g = root["general"]
+        val general = GeneralConfig(
+            oldHome = g["oldHome"].boolValue ?: false,
+            skipCountdown = g["skipCountdown"].boolValue ?: false,
+            concurrency = CourseOptionStops.clampedConcurrency(g["concurrency"].intValue),
+            batchSize = CourseOptionStops.clampedBatch(g["batchSize"].intValue),
+        )
+        val d = root["device"]
+        val device = DeviceConfig(
+            keepScreenOn = d["keepScreenOn"].boolValue ?: true,
+            pageScrollFix = d["pageScrollFix"].boolValue ?: true,
+        )
+        val seen = HashSet<String>()
+        val tabs = (root["tabs"].arrayValue ?: emptyList()).mapNotNull { item ->
+            val id = item["id"].stringValue ?: return@mapNotNull null
+            val name = item["name"].stringValue ?: "账号"
+            if (seen.add(id)) AccountTab(id, name) else null
+        }.take(AppModelLimits.ACCOUNT_LIMIT)
+        val ds = root["deepseek"]
+        val version = root["version"].stringValue ?: ""
+        val savedModels = ds["models"].arrayValue?.mapNotNull { it.stringValue }?.filter { it.isNotBlank() }
+        // On a script-version change the built-in model list is refreshed (Config::parse).
+        val models = if (version != AppInfo.CORE_VERSION || savedModels.isNullOrEmpty()) preset.models else savedModels
+        val model = ds["model"].stringValue?.takeIf { it.isNotBlank() } ?: preset.model
+        val deepseek = DeepSeekConfig(
+            baseUrl = ds["baseUrl"].stringValue?.takeIf { it.isNotBlank() } ?: preset.baseUrl,
+            models = models,
+            model = model,
+            extraBody = if ((ds as? JsonObject)?.containsKey("extraBody") == true) ds["extraBody"].takeIf { !it.isNull } else preset.extraBody,
+        )
+        val finalTabs = tabs.ifEmpty { fresh.tabs }
+        val active = root["active"].stringValue?.takeIf { id -> finalTabs.any { it.id == id } } ?: finalTabs.first().id
+        return AppConfig(
+            version = AppInfo.CORE_VERSION,
+            tabs = finalTabs,
+            active = active,
+            logLevel = root["logLevel"].stringValue ?: "INFO",
+            options = options,
+            general = general,
+            device = device,
+            deepseek = deepseek,
+            answerCache = root["answerCache"].boolValue ?: true,
+            disclaimerAccepted = root["disclaimerAccepted"].boolValue ?: false,
+        )
+    }
+
+    /** The "deepseek" entry of providers.default.json, or the compiled-in defaults. */
+    fun preset(providersJson: String?): DeepSeekConfig {
+        val entry = try { providersJson?.let { Js.parse(it) }?.get("deepseek") } catch (_: Exception) { null }
+            ?: return DeepSeekConfig()
+        val models = entry["models"].arrayValue?.mapNotNull { it.stringValue }?.ifEmpty { null } ?: DeepSeekConfig.DEFAULT_MODELS
+        val chosen = entry["chosenModel"].intValue?.takeIf { it in models.indices } ?: 0
+        return DeepSeekConfig(
+            baseUrl = entry["baseUrl"].stringValue ?: DeepSeekConfig.DEFAULT_BASE_URL,
+            models = models,
+            model = models[chosen],
+            extraBody = entry["extraBody"].takeIf { !it.isNull },
+        )
+    }
+}
+
+object AppModelLimits {
+    const val ACCOUNT_LIMIT = 10
+}
