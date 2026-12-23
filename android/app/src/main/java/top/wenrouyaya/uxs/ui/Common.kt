@@ -25,24 +25,99 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
 
-/** Swallows every touch on its area (a page or scrim over the web stage). */
+/**
+ * Keeps touches on its area from reaching what is drawn below (a page or scrim over the web stage).
+ *
+ * Android 1.0 (4) fix (「根本滑不动」): 1.0 (1)–(3) CONSUMED every pointer change here. Compose's
+ * drag / scroll / slider detectors check in the Final pass whether a move was consumed and cancel the
+ * gesture if so, so every scroll, slider and drag on the pages above the web stage was cancelled after
+ * the first move (only taps without movement worked). Being hit-tested is enough: Compose stops hit
+ * testing at the topmost sibling that has pointer input, so the WebView below never gets the touch;
+ * nothing is consumed and the children's own gestures work normally.
+ */
 fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) {
-            awaitPointerEvent().changes.forEach { it.consume() }
+            awaitPointerEvent(PointerEventPass.Final)
         }
+    }
+}
+
+/** One dialog shown by [OverlayHost]. */
+class OverlayEntry(val content: @Composable () -> Unit)
+
+/**
+ * Android 1.0 (4): where in-place dialogs are drawn. 1.0 (1)–(3) drew a dialog where it was declared,
+ * so a dialog opened from a scrolling settings page was laid out inside the scroll content (at the end
+ * of the list, possibly off screen) instead of over the page. Dialogs now register here and the
+ * workspace draws them on top of everything.
+ */
+class OverlayHostState {
+    val entries = mutableStateListOf<OverlayEntry>()
+}
+
+val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState?> { null }
+
+@Composable
+fun OverlayHost(state: OverlayHostState) {
+    for (entry in state.entries.toList()) {
+        key(entry) { entry.content() }
     }
 }
 
 /**
  * A dialog drawn in place (no Dialog window, so no window enter / exit animation): a scrim and a
- * card with a title, a scrollable body and buttons.
+ * card with a title, a scrollable body and buttons. Inside the workspace it is drawn by [OverlayHost].
  */
 @Composable
 fun OverlayDialog(
+    title: String?,
+    onDismiss: (() -> Unit)?,
+    buttons: @Composable () -> Unit,
+    body: @Composable () -> Unit,
+) {
+    val host = LocalOverlayHost.current
+    if (host == null) {
+        DialogFrame(title, onDismiss, buttons, body)
+        return
+    }
+    val current = rememberUpdatedState<@Composable () -> Unit> { DialogFrame(title, onDismiss, buttons, body) }
+    DisposableEffect(host) {
+        val entry = OverlayEntry { current.value() }
+        host.entries.add(entry)
+        onDispose { host.entries.remove(entry) }
+    }
+}
+
+@Composable
+private fun DialogFrame(
     title: String?,
     onDismiss: (() -> Unit)?,
     buttons: @Composable () -> Unit,
@@ -91,13 +166,100 @@ fun Footnote(text: String) {
     )
 }
 
+/** A switch row; the whole row toggles (bigger target than the switch alone). */
 @Composable
-fun SwitchRow(title: String, checked: Boolean, subtitle: String? = null, onChange: (Boolean) -> Unit) {
+fun SwitchRow(title: String, checked: Boolean, subtitle: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = subtitle?.let { { Text(it) } },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
+        modifier = Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
     )
+}
+
+/**
+ * Android 1.0 (4): a number setting without any dragging — 「−」, a typed field, 「+」 and optional
+ * presets (replaces the sliders / wheels the user found laggy). [parse] turns typed text into the
+ * clamped value (null = not a number); the field is rewritten from [display] when it loses focus or
+ * when the value changes from a button, never while the user is typing.
+ */
+@Composable
+fun <T> StepperSetting(
+    value: T,
+    display: (T) -> String,
+    parse: (String) -> T?,
+    onChange: (T) -> Unit,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit,
+    minusEnabled: Boolean,
+    plusEnabled: Boolean,
+    suffix: String? = null,
+    decimal: Boolean = false,
+    presets: List<Pair<String, T>> = emptyList(),
+) {
+    var draft by remember { mutableStateOf(display(value)) }
+    var focused by remember { mutableStateOf(false) }
+    var invalid by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(value) {
+        if (!focused) draft = display(value)
+    }
+    fun commit() {
+        val parsed = parse(draft)
+        invalid = parsed == null
+        if (parsed != null && parsed != value) onChange(parsed)
+        draft = display(parsed ?: value)
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedButton(onClick = {
+            focusManager.clearFocus()
+            onMinus()
+        }, enabled = minusEnabled, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(56.dp)) {
+            Text("−", style = MaterialTheme.typography.titleLarge)
+        }
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { text ->
+                draft = text.take(10)
+                invalid = false
+            },
+            singleLine = true,
+            isError = invalid,
+            suffix = suffix?.let { { Text(it) } },
+            keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                commit()
+                focusManager.clearFocus()
+            }),
+            modifier = Modifier.weight(1f).onFocusChanged { state ->
+                if (focused && !state.isFocused) commit()
+                focused = state.isFocused
+            },
+        )
+        OutlinedButton(onClick = {
+            focusManager.clearFocus()
+            onPlus()
+        }, enabled = plusEnabled, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(56.dp)) {
+            Text("+", style = MaterialTheme.typography.titleLarge)
+        }
+    }
+    if (presets.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((label, preset) in presets) {
+                FilterChip(selected = preset == value, onClick = {
+                    focusManager.clearFocus()
+                    onChange(preset)
+                }, label = { Text(label) })
+            }
+        }
+    }
 }
 
 @Composable

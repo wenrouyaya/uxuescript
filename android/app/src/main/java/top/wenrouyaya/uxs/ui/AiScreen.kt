@@ -32,14 +32,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.wenrouyaya.uxs.app.AppModel
-import top.wenrouyaya.uxs.core.CourseOptionStops
+import top.wenrouyaya.uxs.core.IntStepper
 import top.wenrouyaya.uxs.core.DeepSeekConfig
 import top.wenrouyaya.uxs.quiz.AnswerCache
 import top.wenrouyaya.uxs.quiz.Solver
 
 /** AI 设置: DeepSeek API only (user, 2026-12-23). */
 @Composable
-fun AiScreen(model: AppModel) {
+fun AiScreen(model: AppModel, onOpenPage: () -> Unit) {
     val config = model.config
     val ds = config.deepseek
     val scope = rememberCoroutineScope()
@@ -48,8 +48,6 @@ fun AiScreen(model: AppModel) {
     var baseDraft by remember(ds.baseUrl) { mutableStateOf(ds.baseUrl) }
     var customModel by remember(ds.model) { mutableStateOf(if (ds.model in ds.models) "" else ds.model) }
     var testState by remember { mutableStateOf<String?>(null) }
-    var concurrencyDraft by remember(config.general.concurrency) { mutableStateOf(config.general.concurrency.toString()) }
-    var batchDraft by remember(config.general.batchSize) { mutableStateOf(config.general.batchSize.toString()) }
     var confirmClearCache by remember { mutableStateOf(false) }
     var confirmDeleteKey by remember { mutableStateOf(false) }
     val hasKey = remember(model.keyRevision) { model.apiKey() != null }
@@ -58,7 +56,9 @@ fun AiScreen(model: AppModel) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         PageTitle("AI 设置")
-        Footnote("本软件的 AI 答题只使用 DeepSeek API。题目内容由用户设备直接发送到 DeepSeek，费用由用户的 DeepSeek 账户承担。")
+        Footnote("本软件的 AI 答题使用 DeepSeek：默认通过 DeepSeek API，也可以试用 DeepSeek 网页版（实验）。题目内容由用户设备直接发送到 DeepSeek，API 费用由用户的 DeepSeek 账户承担。")
+
+        SolverModeSection(model, onOpenPage)
 
         SectionTitle("服务商")
         ValueRow("服务商", DeepSeekConfig.NAME)
@@ -142,33 +142,33 @@ fun AiScreen(model: AppModel) {
         }
         testState?.let { Footnote(it) }
 
-        SectionTitle("请求")
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = concurrencyDraft,
-                onValueChange = { concurrencyDraft = it.filter(Char::isDigit).take(3) },
-                label = { Text("请求并发数") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-                value = batchDraft,
-                onValueChange = { batchDraft = it.filter(Char::isDigit).take(3) },
-                label = { Text("每批题数") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
-        }
-        TextButton(onClick = {
-            val c = CourseOptionStops.clampedConcurrency(concurrencyDraft.toIntOrNull())
-            val b = CourseOptionStops.clampedBatch(batchDraft.toIntOrNull())
-            concurrencyDraft = c.toString()
-            batchDraft = b.toString()
-            model.update { it.copy(general = it.general.copy(concurrency = c, batchSize = b)) }
-        }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("保存") }
-        Footnote("请求并发数默认 10，遇到限流会自动改为逐个重试；每批题数默认 5。范围 1–50，从下一次答题开始生效。")
+        SectionTitle("请求并发数")
+        val concurrency = config.general.concurrency
+        StepperSetting(
+            value = concurrency,
+            display = { it.toString() },
+            parse = { text -> IntStepper.parse(text)?.let { IntStepper.clamp(it, AiLimits.MAX, 10) } },
+            onChange = { v -> model.update { it.copy(general = it.general.copy(concurrency = v)) } },
+            onMinus = { model.update { it.copy(general = it.general.copy(concurrency = IntStepper.step(it.general.concurrency, false, AiLimits.MAX))) } },
+            onPlus = { model.update { it.copy(general = it.general.copy(concurrency = IntStepper.step(it.general.concurrency, true, AiLimits.MAX))) } },
+            minusEnabled = concurrency > 1,
+            plusEnabled = concurrency < AiLimits.MAX,
+            presets = listOf("1" to 1, "5" to 5, "10" to 10, "20" to 20),
+        )
+        SectionTitle("每批题数")
+        val batch = config.general.batchSize
+        StepperSetting(
+            value = batch,
+            display = { it.toString() },
+            parse = { text -> IntStepper.parse(text)?.let { IntStepper.clamp(it, AiLimits.MAX, 5) } },
+            onChange = { v -> model.update { it.copy(general = it.general.copy(batchSize = v)) } },
+            onMinus = { model.update { it.copy(general = it.general.copy(batchSize = IntStepper.step(it.general.batchSize, false, AiLimits.MAX))) } },
+            onPlus = { model.update { it.copy(general = it.general.copy(batchSize = IntStepper.step(it.general.batchSize, true, AiLimits.MAX))) } },
+            minusEnabled = batch > 1,
+            plusEnabled = batch < AiLimits.MAX,
+            presets = listOf("3" to 3, "5" to 5, "10" to 10),
+        )
+        Footnote("请求并发数默认 10，遇到限流会自动改为逐个重试；每批题数默认 5，题目长或带图片时可以调小。范围 1–50，改完自动保存，从下一次答题开始生效。")
 
         SectionTitle("本地答案缓存")
         SwitchRow("本地答案缓存", config.answerCache, "已缓存 ${AnswerCache.shared.count} 题") { on -> model.update { it.copy(answerCache = on) } }
@@ -209,4 +209,9 @@ fun AiScreen(model: AppModel) {
             }) { Text("删除") }
         }) { Text("删除后不能自动答题，直到用户重新保存 API Key。") }
     }
+}
+
+/** Limits of 请求并发数 / 每批题数 (CourseOptionStops.clampedConcurrency / clampedBatch). */
+object AiLimits {
+    const val MAX = 50
 }

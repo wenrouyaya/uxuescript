@@ -1,6 +1,6 @@
 // Bundles the desktop injected/ scripts unchanged into standalone IIFE files for the Android app.
 // Same as ios/tools/build-injected.mjs (virtual entry that imports `main` and calls it, `@injected`
-// alias), without the iOS-only DeepSeek web entries; target is a current Chromium WebView.
+// alias), plus the two DeepSeek web entries since 1.0 (4); target is a current Chromium WebView.
 import { readFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,17 @@ const root = resolve(here, "../..");
 const injected = resolve(root, "injected");
 const out = resolve(process.argv[2]);
 const entries = JSON.parse(readFileSync(join(injected, "entries.json"), "utf8"));
+// Android 1.0 (4): the experimental DeepSeek web solver (injected/deepseek-web, unchanged, same two
+// entries as ios/tools/build-injected.mjs). Loaded only into the separate DeepSeek WebView, never
+// into a 学习通 page; injected/entries.json stays upstream.
+const deepseekEntries = {
+  "deepseek-web-adapter": "deepseek-web/adapter.js",
+  "deepseek-web-bootstrap": "deepseek-web/bootstrap.js",
+};
+for (const [name, source] of Object.entries(deepseekEntries)) {
+  if (name in entries) throw new Error(`entry ${name} already in entries.json`);
+  entries[name] = source;
+}
 
 const alias = {
   name: "injected-alias",

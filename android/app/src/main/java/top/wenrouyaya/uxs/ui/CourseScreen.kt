@@ -38,12 +38,15 @@ import top.wenrouyaya.uxs.web.AccountSession
 import top.wenrouyaya.uxs.web.PagePanel
 import top.wenrouyaya.uxs.web.PromptRequest
 import top.wenrouyaya.uxs.core.ConfirmPolicy
+import top.wenrouyaya.uxs.core.PlaybackSpeed
+import androidx.compose.foundation.text.selection.SelectionContainer
 
 /** 课程: toolbar + the web stage (every account's WebView stays attached; the active one on top). */
 @Composable
 fun CourseScreen(model: AppModel) {
     val active = model.activeSession
     var picking by remember { mutableStateOf(false) }
+    var speedOpen by remember { mutableStateOf(false) }
     var pendingNav by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     fun guarded(action: () -> Unit) {
@@ -68,6 +71,9 @@ fun CourseScreen(model: AppModel) {
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
                     )
+                    TextButton(onClick = { speedOpen = true }) {
+                        Text(model.config.options.lockSpeed?.let { PlaybackSpeed.label(it) } ?: "倍速")
+                    }
                     IconButton(onClick = { guarded { active?.goBack() } }, enabled = active?.canBack == true) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "后退")
                     }
@@ -103,10 +109,22 @@ fun CourseScreen(model: AppModel) {
                         picking = false
                     })
                     val session = model.session(tab.id)
-                    Text(tab.name + if (session?.running == true) "（运行中）" else "")
+                    Column {
+                        Text(tab.name + if (session?.running == true) "（运行中）" else "")
+                        if (tab.note.isNotEmpty()) Text(tab.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             Footnote("在「设置 › 账号」中添加、重命名或删除账号。")
+        }
+    }
+
+    if (speedOpen) {
+        OverlayDialog("视频倍速", onDismiss = { speedOpen = false }, buttons = {
+            TextButton(onClick = { speedOpen = false }) { Text("完成") }
+        }) {
+            SpeedSetting(model, model.config.options.lockSpeed)
+            Footnote("下次打开课程页面时生效；更多设置在「设置 › 运行」。")
         }
     }
 
@@ -132,9 +150,16 @@ private fun WebStage(model: AppModel, modifier: Modifier) {
             val sessions = model.sessions.toList()
             // Reading the generations re-runs this block when a WebView instance was replaced.
             frame.tag = sessions.sumOf { it.webViewGeneration }
-            val wanted = sessions.map { it.webView }
+            // 1.0 (4): the DeepSeek page's WebView is parked behind the course pages while it is not shown
+            // (it must stay in the window, otherwise Chromium throttles it while it answers).
+            val parked = model.deepSeekParked
+            val wanted = sessions.map { it.webView } + listOfNotNull(parked)
             for (index in frame.childCount - 1 downTo 0) {
                 if (frame.getChildAt(index) !in wanted) frame.removeViewAt(index)
+            }
+            if (parked != null && parked.parent !== frame) {
+                (parked.parent as? ViewGroup)?.removeView(parked)
+                frame.addView(parked, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }
             for (view in wanted) {
                 if (view.parent !== frame) {
@@ -162,13 +187,47 @@ fun PromptOverlay(model: AppModel, session: AccountSession, prompt: PromptReques
         title = prompt.title ?: "${model.accountLabel(session.id)} · 确认",
         onDismiss = null,
         buttons = {
-            TextButton(onClick = { session.answerPrompt(false) }) { Text(prompt.cancelLabel) }
+            val review = prompt.title == ConfirmPolicy.REVIEW_TITLE
+            val cancel = when {
+                prompt.cancelLabel != "No" -> prompt.cancelLabel
+                review -> "暂不提交"
+                else -> "取消"
+            }
+            val confirm = when {
+                prompt.confirmLabel != "Yes" -> prompt.confirmLabel
+                review -> "确认提交"
+                else -> "确定"
+            }
+            TextButton(onClick = { session.answerPrompt(false) }) { Text(cancel) }
             TextButton(onClick = { session.answerPrompt(true) }, enabled = remaining <= 0) {
-                Text(if (remaining > 0) "${prompt.confirmLabel}（$remaining）" else prompt.confirmLabel)
+                Text(if (remaining > 0) "$confirm（$remaining）" else confirm)
             }
         },
     ) {
-        Text(prompt.message)
+        if (prompt.title == ConfirmPolicy.REVIEW_TITLE) ReviewBody(prompt.message) else Text(prompt.message)
+    }
+}
+
+/**
+ * 提交前复核 (1.0 (4), iOS SubmitReviewView): the first lines say what happens, the rest lists one
+ * filled answer per line (selectable). Buttons read 确认提交 / 暂不提交.
+ */
+@Composable
+private fun ReviewBody(message: String) {
+    val lines = message.split("\n")
+    val intro = lines.takeWhile { it.isNotEmpty() }
+    val answers = lines.dropWhile { it.isNotEmpty() }.filter { it.isNotEmpty() }
+    Column {
+        for (line in intro) Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (answers.isNotEmpty()) {
+            Text("本软件填写的答案", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+            SelectionContainer {
+                Column {
+                    for (line in answers) Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp))
+                }
+            }
+            Text("取消后不会提交，网页上的答案会保留，用户可以逐题核对后自己提交。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        }
     }
 }
 

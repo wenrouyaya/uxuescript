@@ -16,10 +16,18 @@ object Resources {
 }
 
 object AppInfo {
-    const val VERSION_NAME = "1.0 (3)"
+    const val VERSION_NAME = "1.0 (4)"
     /** Version of the shared scripts / config / provider presets (and the AI User-Agent). */
     const val CORE_VERSION = "2.6.0"
     const val HOMEPAGE = "https://github.com/unraous/uxuescript"
+
+    /** Short hash of the commit CI built this APK from (resValue uxs_build_commit; empty locally). */
+    fun buildCommit(context: android.content.Context): String = try {
+        val id = context.resources.getIdentifier("uxs_build_commit", "string", context.packageName)
+        if (id == 0) "" else context.getString(id).trim()
+    } catch (_: Exception) {
+        ""
+    }
     const val FORK_HOMEPAGE = "https://github.com/wenrouyaya/uxuescript"
     /** Desktop layout, like the desktop app and the iOS port (which sends a desktop Safari UA). */
     const val DESKTOP_USER_AGENT =

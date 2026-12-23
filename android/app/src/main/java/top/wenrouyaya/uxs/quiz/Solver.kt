@@ -195,7 +195,19 @@ object Solver {
     }
 
     /** quiz.rs `solve`: decrypt with the font table, local answer cache, then the model. */
-    suspend fun solve(snapshot: ProviderSnapshot, folio: Folio, general: GeneralConfig, allowPartial: Boolean, cache: AnswerCache = AnswerCache.shared): List<AnswerItem> {
+    /**
+     * [web]: non-null when this solve goes to the DeepSeek web page (Android 1.0 (4), 答题方式 =
+     * DeepSeek 网页版 on a 章节测验 / 作业 page); [onWebFailure] shows the fallback hint.
+     */
+    suspend fun solve(
+        snapshot: ProviderSnapshot,
+        folio: Folio,
+        general: GeneralConfig,
+        allowPartial: Boolean,
+        cache: AnswerCache = AnswerCache.shared,
+        web: WebGenerator? = null,
+        onWebFailure: (top.wenrouyaya.uxs.core.DeepSeekFailure, Boolean) -> Unit = { _, _ -> },
+    ): List<AnswerItem> {
         val decrypted = FontMapper.decrypt(folio)
         if (decrypted.entries.isEmpty()) throw QuizError("题目解析失败")
         var work = decrypted
@@ -211,7 +223,11 @@ object Solver {
                 work = split.remaining
             }
         }
-        val answers = solveFolio(snapshot, work, general, allowPartial)
+        val answers = if (web != null) {
+            DeepSeekSolver.solveFolio(snapshot, work, general, allowPartial, web, onWebFailure)
+        } else {
+            solveFolio(snapshot, work, general, allowPartial)
+        }
         if (cache.enabled) {
             val saved = cache.store(answers, keys)
             if (saved > 0) logDebug("[答案缓存] 已在本机保存 $saved 题的答案")

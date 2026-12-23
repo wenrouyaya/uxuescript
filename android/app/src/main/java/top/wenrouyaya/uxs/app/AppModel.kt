@@ -16,7 +16,16 @@ import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import top.wenrouyaya.uxs.core.AccountDailyStats
 import top.wenrouyaya.uxs.core.AccountTab
+import top.wenrouyaya.uxs.core.DailyStatsCodec
+import top.wenrouyaya.uxs.core.LogLevel
+import top.wenrouyaya.uxs.core.OverviewSnapshot
+import top.wenrouyaya.uxs.core.StudyOverviewCodec
+import top.wenrouyaya.uxs.core.logError
+import top.wenrouyaya.uxs.web.DeepSeekWeb
+import top.wenrouyaya.uxs.web.StudyOverviewReader
 import top.wenrouyaya.uxs.core.AppConfig
 import top.wenrouyaya.uxs.core.AppInfo
 import top.wenrouyaya.uxs.core.AppLog
@@ -65,6 +74,26 @@ class AppModel private constructor(private val appContext: Context) {
     var anyRunning by mutableStateOf(false); private set
     var keyRevision by mutableIntStateOf(0); private set
     var started = false; private set
+    /** config.json exists but could not be parsed: run with defaults, never save over it (1.0 (4)). */
+    var configDamaged = false; private set
+    /** 「DeepSeek 网页版」 (Android 1.0 (4)); the object is cheap, its WebView is created on first use. */
+    val deepSeek: DeepSeekWeb by lazy { DeepSeekWeb(this, appContext) }
+    /** The DeepSeek WebView while it is parked in the course web stage (not on the DeepSeek page). */
+    val deepSeekParked: top.wenrouyaya.uxs.web.UxsWebView? get() = deepSeek.parkedView
+
+    private val dailyFile = File(appContext.filesDir, "daily-stats.json")
+    private val overviewFile = File(appContext.filesDir, "study-overview.json")
+    /** 「今日学习」 per account id (Android 1.0 (4)). */
+    var dailyStats by mutableStateOf<Map<String, AccountDailyStats>>(emptyMap()); private set
+    /** 「学习总览」 per account id (Android 1.0 (4)). */
+    var overview by mutableStateOf<Map<String, OverviewSnapshot>>(emptyMap()); private set
+    /** Account whose 学习总览 is being read (one at a time). */
+    var overviewReading by mutableStateOf<String?>(null); private set
+    var overviewMessage by mutableStateOf<String?>(null); private set
+
+    fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
+    }
 
     init {
         Resources.reader = { rel ->
@@ -78,13 +107,19 @@ class AppModel private constructor(private val appContext: Context) {
             }
         }
         preset = ConfigCodec.preset(Resources.text("Data/providers.default.json"))
-        config = ConfigCodec.decode(if (configFile.exists()) configFile.readText() else null, preset)
+        val exists = configFile.exists()
+        val saved = if (exists) runCatching { configFile.readText() }.getOrNull() else null
+        configDamaged = (exists && saved == null) || ConfigCodec.isDamaged(saved)
+        config = ConfigCodec.decode(saved, preset)
+        dailyStats = DailyStatsCodec.decode(runCatching { dailyFile.readText() }.getOrNull())
+        overview = StudyOverviewCodec.decode(runCatching { overviewFile.readText() }.getOrNull())
         AppLog.setMinimumLevel(config.logLevel)
         AnswerCache.shared = AnswerCache(File(appContext.filesDir, "answer-cache.json")).also { it.enabled = config.answerCache }
         logInfo("uXueScript Android ${AppInfo.VERSION_NAME}（脚本 ${AppInfo.CORE_VERSION}）启动，恢复 ${config.tabs.size} 个账号")
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             logWarn("系统 WebView 不支持多配置文件（MULTI_PROFILE），多个账号将共用登录状态；请更新 Android System WebView")
         }
+        if (configDamaged) logError("config.json 无法解析，本次运行使用默认设置且暂停保存，账号和设置文件不会被覆盖；可在「设置 › 隐私与数据」恢复出厂设置后重新保存")
         save()
     }
 
@@ -102,6 +137,7 @@ class AppModel private constructor(private val appContext: Context) {
     // MARK: Persistence
 
     private fun save() {
+        if (configDamaged) return
         try {
             val tmp = File(configFile.path + ".tmp")
             tmp.writeText(ConfigCodec.encode(config))
@@ -161,8 +197,16 @@ class AppModel private constructor(private val appContext: Context) {
     fun rename(id: String, name: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
-        update { c -> c.copy(tabs = c.tabs.map { if (it.id == id) it.copy(name = trimmed) else it }) }
+        update { c -> c.copy(tabs = c.tabs.map { if (it.id == id) it.copy(name = trimmed.take(AccountTab.NAME_LIMIT)) else it }) }
     }
+
+    /** 备注 (Android 1.0 (4)); blank clears it. */
+    fun setNote(id: String, note: String) {
+        val trimmed = note.trim().take(AccountTab.NOTE_LIMIT)
+        update { c -> c.copy(tabs = c.tabs.map { if (it.id == id) it.copy(note = trimmed) else it }) }
+    }
+
+    fun accountNote(id: String): String = config.tabs.firstOrNull { it.id == id }?.note ?: ""
 
     fun removeAccount(id: String) {
         val index = config.tabs.indexOfFirst { it.id == id }
@@ -175,6 +219,14 @@ class AppModel private constructor(private val appContext: Context) {
         sessions.removeAll { it.id == id }
         update { c -> c.copy(tabs = c.tabs.filter { it.id != id }, active = next) }
         profile?.let { deleteProfileLater(it) }
+        if (id in dailyStats) {
+            dailyStats = dailyStats - id
+            scheduleDailySave()
+        }
+        if (id in overview) {
+            overview = overview - id
+            saveOverview()
+        }
         logInfo("已删除账号，剩余 ${config.tabs.size} 个账号")
     }
 
@@ -236,6 +288,13 @@ class AppModel private constructor(private val appContext: Context) {
         old.forEach { it.destroy() }
         keys.removeAll()
         AnswerCache.shared.clear()
+        deepSeek.resetForFactory()
+        dailyStats = emptyMap()
+        runCatching { dailyFile.delete() }
+        overview = emptyMap()
+        runCatching { overviewFile.delete() }
+        studyMarks.clear()
+        configDamaged = false
         if (!profilesSupported) {
             CookieManager.getInstance().removeAllCookies(null)
             WebStorage.getInstance().deleteAllData()
@@ -291,6 +350,8 @@ class AppModel private constructor(private val appContext: Context) {
     private val keepAliveRecheck = Runnable { refreshRunningState() }
 
     fun refreshRunningState() {
+        for (session in sessions) session.noteRunning(session.running)
+        sampleStudy(force = false)
         val running = sessions.any { it.running }
         if (running != anyRunning) {
             anyRunning = running
@@ -346,5 +407,115 @@ class AppModel private constructor(private val appContext: Context) {
             session.probeMedia()
         }
         refreshRunningState()
+        sampleStudy(force = true)
+        heartbeat()
+    }
+
+    // MARK: 保活心跳 (Android 1.0 (4)): one keepalive log line every 10 s while an account runs
+
+    private var lastBeat = 0L
+
+    private fun heartbeat() {
+        val running = sessions.filter { it.running }
+        val now = System.currentTimeMillis()
+        if (running.isEmpty() || now - lastBeat < 10_000) return
+        lastBeat = now
+        val state = if (activityVisible) "前台" else "后台"
+        AppLog.log(LogLevel.INFO, "保活心跳（$state${if (keepAliveOn) "，后台保活开" else ""}）：" + running.joinToString("；") { it.statusLine() }, "keepalive")
+    }
+
+    // MARK: 今日学习 (Android 1.0 (4), port of ios DailyStatsStore)
+
+    private val studyMarks = HashMap<String, Long>()
+    private val dailySave = Runnable { saveDaily() }
+
+    /** Adds the time since the previous sample to each account that was 运行中 then. */
+    private fun sampleStudy(force: Boolean) {
+        val now = System.currentTimeMillis()
+        val running = sessions.filter { it.running }.map { it.id }.toSet()
+        if (!force && running == studyMarks.keys) return
+        for ((id, mark) in studyMarks) {
+            if (session(id) != null) updateDaily(id, now) { it.addStudy(mark, now) }
+        }
+        studyMarks.clear()
+        for (id in running) studyMarks[id] = now
+    }
+
+    fun today(id: String, nowMs: Long = System.currentTimeMillis()): AccountDailyStats =
+        (dailyStats[id] ?: AccountDailyStats(AccountDailyStats.dayKey(nowMs))).current(nowMs)
+
+    private fun updateDaily(id: String, nowMs: Long, change: (AccountDailyStats) -> AccountDailyStats) {
+        val old = dailyStats[id] ?: AccountDailyStats(AccountDailyStats.dayKey(nowMs))
+        val next = change(old.current(nowMs))
+        if (next == dailyStats[id]) return
+        dailyStats = dailyStats + (id to next)
+        scheduleDailySave()
+    }
+
+    fun addChapters(id: String, count: Int) {
+        if (count > 0) updateDaily(id, System.currentTimeMillis()) { it.addChapters(count, System.currentTimeMillis()) }
+    }
+
+    fun addQuestions(id: String, count: Int) {
+        if (count > 0) updateDaily(id, System.currentTimeMillis()) { it.addQuestions(count, System.currentTimeMillis()) }
+    }
+
+    fun setLast(id: String, course: String?, chapterTitle: String, completed: Int, total: Int) {
+        val now = System.currentTimeMillis()
+        updateDaily(id, now) { it.withLast(course, chapterTitle, completed, total, now) }
+    }
+
+    private var dailySavePending = false
+
+    /** At most one write every 5 s (not reset by later changes, so a long run still saves). */
+    private fun scheduleDailySave() {
+        if (dailySavePending) return
+        dailySavePending = true
+        main.postDelayed(dailySave, 5000)
+    }
+
+    private fun saveDaily() {
+        dailySavePending = false
+        try {
+            dailyFile.writeText(DailyStatsCodec.encode(dailyStats))
+        } catch (e: Exception) {
+            logWarn("今日统计保存失败：${e.javaClass.simpleName}")
+        }
+    }
+
+    // MARK: 学习总览 (Android 1.0 (4), port of ios StudyOverviewReader)
+
+    fun refreshOverview(id: String) {
+        val session = session(id) ?: return
+        if (overviewReading != null) return
+        overviewReading = id
+        overviewMessage = null
+        val reader = StudyOverviewReader(webContext, session.profileName.takeIf { session.isolated })
+        scope.launch {
+            val result = try {
+                reader.read()
+            } catch (e: Exception) {
+                logWarn("[学习总览] 读取出错：${e.javaClass.simpleName}")
+                null
+            } finally {
+                reader.release()
+            }
+            val snapshot = result?.snapshot
+            if (snapshot != null && session(id) != null) {
+                overview = overview + (id to snapshot)
+                saveOverview()
+            } else {
+                overviewMessage = result?.error ?: StudyOverviewReader.FAILED
+            }
+            overviewReading = null
+        }
+    }
+
+    private fun saveOverview() {
+        try {
+            overviewFile.writeText(StudyOverviewCodec.encode(overview))
+        } catch (e: Exception) {
+            logWarn("学习总览保存失败：${e.javaClass.simpleName}")
+        }
     }
 }

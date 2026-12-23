@@ -20,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +35,9 @@ import top.wenrouyaya.uxs.core.AppLog
 import top.wenrouyaya.uxs.core.LogEntry
 import top.wenrouyaya.uxs.core.LogLevel
 
-private enum class LogFilter(val title: String) { ALL("全部"), WEB("网页"), APP("应用"), PROBLEMS("警告与错误") }
+private enum class LogFilter(val title: String) { ALL("全部"), WEB("网页"), KEEPALIVE("保活"), APP("应用"), PROBLEMS("警告与错误") }
+
+private fun LogEntry.isKeepAlive(): Boolean = target == "keepalive" || message.startsWith("[keepalive]")
 
 /** 日志: the in-memory ring (already redacted), filter, copy, share, clear. */
 @Composable
@@ -41,18 +45,39 @@ fun LogScreen(model: AppModel) {
     val context = LocalContext.current
     var filter by remember { mutableStateOf(LogFilter.ALL) }
     var follow by remember { mutableStateOf(true) }
-    val all = model.logs
-    val shown = all.filter { entry ->
-        when (filter) {
-            LogFilter.ALL -> true
-            LogFilter.WEB -> entry.target == "webview"
-            LogFilter.APP -> entry.target != "webview"
-            LogFilter.PROBLEMS -> entry.level.raw >= LogLevel.WARN.raw
+    var confirmClear by remember { mutableStateOf(false) }
+    // 1.0 (4): filtered once per change of the list or the filter, not on every recomposition.
+    val shown by remember(filter) {
+        derivedStateOf {
+            model.logs.filter { entry ->
+                when (filter) {
+                    LogFilter.ALL -> true
+                    LogFilter.WEB -> entry.target == "webview"
+                    LogFilter.KEEPALIVE -> entry.isKeepAlive()
+                    LogFilter.APP -> entry.target != "webview" && !entry.isKeepAlive()
+                    LogFilter.PROBLEMS -> entry.level.raw >= LogLevel.WARN.raw
+                }
+            }
         }
     }
     val listState = rememberLazyListState()
+    val atBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount == 0 || last >= info.totalItemsCount - 2
+        }
+    }
+    // 1.0 (4): a drag away from the bottom stops following (new lines no longer pull the list back
+    // while the user scrolls); scrolling back to the bottom follows again.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress to atBottom }.collect { (scrolling, bottom) ->
+            if (scrolling && !bottom) follow = false
+            if (!scrolling && bottom) follow = true
+        }
+    }
     LaunchedEffect(shown.size, follow) {
-        if (follow && shown.isNotEmpty()) listState.scrollToItem(shown.size - 1)
+        if (follow && shown.isNotEmpty() && !listState.isScrollInProgress) listState.scrollToItem(shown.size - 1)
     }
     Column(Modifier.fillMaxSize()) {
         PageTitle("日志")
@@ -65,10 +90,7 @@ fun LogScreen(model: AppModel) {
             TextButton(onClick = { follow = !follow }) { Text(if (follow) "停止跟随" else "跟随最新") }
             TextButton(onClick = { copy(context, text(shown)) }) { Text("复制") }
             TextButton(onClick = { share(context, text(shown)) }) { Text("分享") }
-            TextButton(onClick = {
-                AppLog.clear()
-                model.logs.clear()
-            }) { Text("清空") }
+            TextButton(onClick = { confirmClear = true }) { Text("清空") }
         }
         Text("共 ${shown.size} 条", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 16.dp))
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
@@ -79,7 +101,11 @@ fun LogScreen(model: AppModel) {
                     else -> MaterialTheme.colorScheme.onSurface
                 }
                 Text(
-                    "${AppLog.format(entry.time).substring(11)} ${entry.level.label} ${if (entry.target == "webview") "网页" else "应用"}  ${entry.message}",
+                    "${AppLog.format(entry.time).substring(11)} ${entry.level.label} ${when {
+                        entry.target == "webview" -> "网页"
+                        entry.isKeepAlive() -> "保活"
+                        else -> "应用"
+                    }}  ${entry.message}",
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     color = color,
@@ -88,6 +114,19 @@ fun LogScreen(model: AppModel) {
             }
         }
     }
+    if (confirmClear) ClearDialog(model) { confirmClear = false }
+}
+
+@Composable
+private fun ClearDialog(model: AppModel, onDone: () -> Unit) {
+    OverlayDialog("清空日志？", onDismiss = onDone, buttons = {
+        TextButton(onClick = onDone) { Text("取消") }
+        TextButton(onClick = {
+            AppLog.clear()
+            model.logs.clear()
+            onDone()
+        }) { Text("清空") }
+    }) { Text("页面上的日志都会被删除；需要的话先用「分享」导出。本机日志文件不受影响。") }
 }
 
 private fun text(entries: List<LogEntry>): String = entries.joinToString("\n") { it.line() }

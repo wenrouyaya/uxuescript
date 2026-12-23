@@ -28,5 +28,7 @@ object DisclaimerContent {
             "3. 解释" to "本声明中的标题仅为阅读方便而设，不影响条款的含义与解释。",
         ),
     )
+    /** 1.0 (4): one footnote line under the v5 text (body unchanged), like iOS 1.2 Beta (27). */
+    const val DEEPSEEK_WEB_NOTE = "「DeepSeek 网页版（实验）」打开的是第三方网站 chat.deepseek.com，由用户自行登录和使用，相关风险由用户自行承担。"
     const val AUTO_SUBMIT_NOTE = "章节测验填写完成后会自动提交，提交前不再询问；作业和考试仍需用户手动提交。模型答案可能有误，请用户在开始前核对设置。"
 }

@@ -54,6 +54,12 @@ jobs:
           grep -q 'android:foregroundServiceType="mediaPlayback"' "$M"
           grep -q "FOREGROUND_SERVICE_MEDIA_PLAYBACK" "$M"
           if grep -rnE "AnimatedVisibility|Crossfade|animate[A-Z][A-Za-z]*AsState|AnimatedContent|animateItem" android/app/src/main/java; then echo "animations are not allowed"; exit 1; fi
+          # 1.0 (4): the DeepSeek web adapter is bundled read-only from injected/deepseek-web (checksums unchanged).
+          (cd injected/deepseek-web && sha256sum -c SHA256SUMS --quiet)
+          test -s android/app/src/main/assets/bundled/Scripts/deepseek-web-adapter.js
+          test -s android/app/src/main/assets/bundled/Scripts/deepseek-web-bootstrap.js
+          # Exams never use the web version (routing rule).
+          grep -q "page == PageType.COURSE || page == PageType.WORK" android/app/src/main/java/top/wenrouyaya/uxs/core/DeepSeekLogic.kt
 
       - name: Unit tests
         working-directory: android
@@ -61,13 +67,17 @@ jobs:
 
       - name: Build release APK (signed with the debug key)
         working-directory: android
-        run: gradle --no-daemon assembleRelease 2>&1 | tee ../build-android.log
+        run: |
+          set -o pipefail
+          export UXS_BUILD_COMMIT=$(git rev-parse --short=7 HEAD)
+          gradle --no-daemon assembleRelease 2>&1 | tee ../build-android.log
 
       - name: Kotlin warnings
         run: |
           COUNT=$(grep -cE "^w: " build-android.log || true)
           echo "Kotlin warnings: $COUNT"
           grep -E "^w: " build-android.log || true
+          test "$COUNT" = "0"
 
       - name: Inspect APK
         run: |
@@ -83,10 +93,11 @@ jobs:
           if grep -E "RECEIVE_BOOT_COMPLETED|SYSTEM_ALERT_WINDOW" permissions.txt; then echo "unexpected permission in APK"; exit 1; fi
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | head -5
-          unzip -l "$APK" | grep "assets/bundled/Scripts" 
+          unzip -l "$APK" | grep "assets/bundled/Scripts"
+          unzip -l "$APK" | grep -q "deepseek-web-adapter.js"
           mkdir -p out
-          cp "$APK" out/uXueScript-Android-1.0-b3.apk
-          sha256sum out/uXueScript-Android-1.0-b3.apk | tee out/SHA256.txt
+          cp "$APK" out/uXueScript-Android-1.0-b4.apk
+          sha256sum out/uXueScript-Android-1.0-b4.apk | tee out/SHA256.txt
           cp permissions.txt out/permissions.txt
           ls -l out
 

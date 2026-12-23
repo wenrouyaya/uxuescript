@@ -37,7 +37,13 @@ data class DeviceConfig(
     val backgroundKeepAlive: Boolean = true,
 )
 
-data class AccountTab(val id: String, val name: String)
+/** [note]: 备注 (Android 1.0 (4), optional, the user's own words, this device only). */
+data class AccountTab(val id: String, val name: String, val note: String = "") {
+    companion object {
+        const val NAME_LIMIT = 20
+        const val NOTE_LIMIT = 40
+    }
+}
 
 /** DeepSeek only (user, 2026-12-23). Preset from providers.default.json "deepseek". */
 data class DeepSeekConfig(
@@ -64,6 +70,10 @@ data class AppConfig(
     val device: DeviceConfig = DeviceConfig(),
     val deepseek: DeepSeekConfig = DeepSeekConfig(),
     val answerCache: Boolean = true,
+    /** Android 1.0 (4): 答题方式 (default API). */
+    val solverMode: SolverMode = SolverMode.API,
+    /** Android 1.0 (4): 「学习总览」 (default off, like iOS). */
+    val studyOverview: Boolean = false,
     val disclaimerAccepted: Boolean = false,
     /** Revision of the Android defaults this config was written with (1.0 (1) wrote none → 1). */
     val defaultsRevision: Int = ConfigCodec.DEFAULTS_REVISION,
@@ -120,7 +130,7 @@ object ConfigCodec {
         fun num(v: Double?): JsonElement = v?.let { JsonPrimitive(it) } ?: JsonNull
         val json = Js.obj(
             "version" to JsonPrimitive(c.version),
-            "tabs" to Js.arr(c.tabs.map { Js.obj("id" to JsonPrimitive(it.id), "name" to JsonPrimitive(it.name)) }),
+            "tabs" to Js.arr(c.tabs.map { Js.obj("id" to JsonPrimitive(it.id), "name" to JsonPrimitive(it.name), "note" to JsonPrimitive(it.note)) }),
             "active" to JsonPrimitive(c.active),
             "logLevel" to JsonPrimitive(c.logLevel),
             "options" to Js.obj(
@@ -152,10 +162,21 @@ object ConfigCodec {
                 "extraBody" to (ds.extraBody ?: JsonNull),
             ),
             "answerCache" to JsonPrimitive(c.answerCache),
+            "solverMode" to JsonPrimitive(c.solverMode.raw),
+            "studyOverview" to JsonPrimitive(c.studyOverview),
             "disclaimerAccepted" to JsonPrimitive(c.disclaimerAccepted),
             "defaultsRevision" to JsonPrimitive(c.defaultsRevision),
         )
         return json.toString()
+    }
+
+    /**
+     * Android 1.0 (4): a config file that exists but is not a JSON object (damaged). The app then
+     * runs with defaults and does NOT save over it (iOS ConfigStore: 暂停保存), so accounts are not lost.
+     */
+    fun isDamaged(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        return try { Js.parse(text) !is JsonObject } catch (_: Exception) { true }
     }
 
     /** [preset] is the "deepseek" entry of providers.default.json (models refresh on version change). */
@@ -203,7 +224,8 @@ object ConfigCodec {
         val tabs = (root["tabs"].arrayValue ?: emptyList()).mapNotNull { item ->
             val id = item["id"].stringValue ?: return@mapNotNull null
             val name = item["name"].stringValue ?: "账号"
-            if (seen.add(id)) AccountTab(id, name) else null
+            val note = (item["note"].stringValue ?: "").take(AccountTab.NOTE_LIMIT)
+            if (seen.add(id)) AccountTab(id, name, note) else null
         }.take(AppModelLimits.ACCOUNT_LIMIT)
         val ds = root["deepseek"]
         val version = root["version"].stringValue ?: ""
@@ -229,6 +251,8 @@ object ConfigCodec {
             device = device,
             deepseek = deepseek,
             answerCache = root["answerCache"].boolValue ?: true,
+            solverMode = SolverMode.decode(root["solverMode"].stringValue),
+            studyOverview = root["studyOverview"].boolValue ?: false,
             disclaimerAccepted = root["disclaimerAccepted"].boolValue ?: false,
             defaultsRevision = DEFAULTS_REVISION,
         )

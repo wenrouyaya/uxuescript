@@ -23,7 +23,7 @@ if [ ! -d node_modules/esbuild ]; then
   npm install --no-audit --no-fund
 fi
 node build-injected.mjs "$bundled/Scripts"
-for f in core work exam click-auto-login frame webview-log; do
+for f in core work exam click-auto-login frame webview-log deepseek-web-adapter deepseek-web-bootstrap; do
   test -s "$bundled/Scripts/$f.js" || { echo "missing $f.js"; exit 1; }
 done
 echo "Prepared Android resources (scripts $(node -p "require('$root/config/build.json').version"))"

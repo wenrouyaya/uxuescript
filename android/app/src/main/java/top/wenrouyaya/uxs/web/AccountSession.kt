@@ -36,6 +36,11 @@ import top.wenrouyaya.uxs.bridge.BridgeProtocol
 import top.wenrouyaya.uxs.core.AppInfo
 import top.wenrouyaya.uxs.core.AppLog
 import top.wenrouyaya.uxs.core.ConfirmPolicy
+import top.wenrouyaya.uxs.core.AccountDailyStats
+import top.wenrouyaya.uxs.core.DeepSeekRouting
+import top.wenrouyaya.uxs.core.FillProgress
+import top.wenrouyaya.uxs.core.KeepAlivePolicy
+import top.wenrouyaya.uxs.core.RunTally
 import top.wenrouyaya.uxs.core.Js
 import top.wenrouyaya.uxs.core.LogLevel
 import top.wenrouyaya.uxs.core.PageType
@@ -194,6 +199,10 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
     var solvingCount by mutableIntStateOf(0); private set
     var pageRun by mutableStateOf<String?>(null); private set
     var lastSolve by mutableStateOf<String?>(null); private set
+    /** 作业 fill count of the current page (work.js `[uxs:fillProgress]`, Android 1.0 (4)). */
+    var fill by mutableStateOf<FillProgress?>(null); private set
+    /** 运行小结 of the last finished run (Android 1.0 (4)). */
+    var lastRun by mutableStateOf<String?>(null); private set
 
     private val tracker = ChapterTracker()
     private var courseResuming = false
@@ -291,6 +300,7 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
 
     fun destroy() {
         destroyed = true
+        main.removeCallbacks(endRunSummary)
         cancelPrompt()
         panel?.finish(false, null)
         panel = null
@@ -438,11 +448,54 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
         return "$name · $state"
     }
 
+    // MARK: Run summary (运行小结, Android 1.0 (4))
+
+    private var runStartedAt: Long? = null
+    private var tally = RunTally()
+    private var wasRunning = false
+    private val endRunSummary = Runnable { finishRunSummary() }
+
+    /** Called by AppModel on every running-state refresh. A stop shorter than 15 s is the same run. */
+    fun noteRunning(now: Boolean) {
+        if (now == wasRunning) return
+        wasRunning = now
+        if (now) {
+            main.removeCallbacks(endRunSummary)
+            if (runStartedAt == null) {
+                runStartedAt = System.currentTimeMillis()
+                tally = RunTally()
+            }
+        } else if (runStartedAt != null) {
+            main.removeCallbacks(endRunSummary)
+            main.postDelayed(endRunSummary, KeepAlivePolicy.GRACE_MS)
+        }
+    }
+
+    private fun finishRunSummary() {
+        val started = runStartedAt ?: return
+        if (running) return
+        runStartedAt = null
+        val ending = if (progress.state == CoursePhase.FINISHED) "已完成" else "已结束"
+        val text = tally.summary(ending, System.currentTimeMillis() - started)
+        lastRun = text
+        logInfo("[${app.accountLabel(id)}] 运行小结：$text")
+    }
+
     // MARK: Chapter
 
     private fun setChapter(changed: Boolean) {
-        chapter = tracker.chapter
-        if (changed) logInfo("[${app.accountLabel(id)}] 章节 → ${tracker.logText}（来源：${tracker.source?.label ?: "?"}）")
+        val old = chapter
+        val next = tracker.chapter
+        chapter = next
+        val delta = AccountDailyStats.chapterDelta(old.completed, old.total, next.completed, next.total)
+        if (delta > 0) {
+            app.addChapters(id, delta)
+            if (runStartedAt != null) tally = tally.copy(chapters = tally.chapters + delta)
+        }
+        if (changed) {
+            app.setLast(id, progress.metadata?.title, next.title, next.completed, next.total)
+            logInfo("[${app.accountLabel(id)}] 章节 → ${tracker.logText}（来源：${tracker.source?.label ?: "?"}）")
+        }
     }
 
     /** Re-reads the course catalog of the running course page (after tab / task events and every tick). */
@@ -530,7 +583,14 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
                 logInfo("账号 [${app.accountLabel(id)}] 课程任务完成")
                 task.clear()
                 progress = progress.copy(state = CoursePhase.FINISHED)
-                chapter = tracker.finalChapter()
+                val last = tracker.finalChapter()
+                val delta = last.completed - chapter.completed
+                if (delta > 0 && last.total == chapter.total) {
+                    app.addChapters(id, delta)
+                    if (runStartedAt != null) tally = tally.copy(chapters = tally.chapters + delta)
+                }
+                app.setLast(id, progress.metadata?.title, last.title, last.completed, last.total)
+                chapter = last
                 media = null
             }
             else -> throw QuizError("未知的课程状态 $kind")
@@ -632,7 +692,11 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
             }
             "platform" -> done(Result.success(JsonPrimitive("android")))
             "plugin:log|log" -> {
-                AppLog.log(LogLevel.of(args["level"].intValue ?: 3), args["message"].stringValue ?: "", "webview")
+                val level = LogLevel.of(args["level"].intValue ?: 3)
+                val text = args["message"].stringValue ?: ""
+                AppLog.log(level, text, "webview")
+                FillProgress.parse(text, label)?.let { fill = FillProgress.merge(fill, it) }
+                if (level == LogLevel.ERROR && runStartedAt != null) tally = tally.noting(text)
                 done(Result.success(JsonNull))
             }
             "confirm" -> {
@@ -742,17 +806,29 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
         }
         val snapshot = app.providerSnapshot()
         val general = app.config.general
+        val mode = app.config.solverMode
+        DeepSeekRouting.apiReason(mode, type)?.let { logInfo("答题方式为 DeepSeek 网页版，但$it") }
+        val web = if (DeepSeekRouting.usesWeb(mode, type)) app.deepSeek else null
+        val deepSeek = app.deepSeek.takeIf { web != null }
         val started = System.currentTimeMillis()
         solvingCount += 1
         lastSolve = "AI 答题中（${folio.questionCount} 题）"
         app.refreshRunningState()
         app.scope.launch {
-            val result = runCatching { withContext(Dispatchers.Default) { Solver.solve(snapshot, folio, general, allowPartial) } }
+            val result = runCatching {
+                withContext(Dispatchers.Default) {
+                    Solver.solve(snapshot, folio, general, allowPartial, web = web, onWebFailure = { failure, apiUsed ->
+                        deepSeek?.post(failure, apiUsed)
+                    })
+                }
+            }
             val ms = System.currentTimeMillis() - started
             solvingCount = maxOf(0, solvingCount - 1)
             result.fold({ answers ->
                 logInfo("求解返回 ${answers.size} 条答案，耗时 $ms ms")
-                lastSolve = "上次 AI 答题：返回 ${answers.size} 条答案"
+                lastSolve = "上次 AI 答题：返回 ${answers.size} 条答案${if (web != null) "（DeepSeek 网页版）" else ""}"
+                app.addQuestions(id, answers.size)
+                if (runStartedAt != null) tally = tally.copy(questions = tally.questions + answers.size)
                 done(Result.success(Js.arr(answers.map { it.json() })))
             }, { error ->
                 logError("求解失败，耗时 $ms ms: ${Solver.describe(error)}")
@@ -782,6 +858,7 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
             isLoading = true
             // A new document replaces the page: its confirmation and answering run end.
             pageRun = null
+            fill = null
             cancelPrompt()
             documentStartScripts?.forEach { view.evaluateJavascript(it, null) }
         }

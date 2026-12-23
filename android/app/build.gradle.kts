@@ -12,8 +12,10 @@ android {
         applicationId = "top.wenrouyaya.uxs"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0 (3)"
+        versionCode = 4
+        versionName = "1.0 (4)"
+        // Android 1.0 (4): the commit CI built from (设置 › 关于 › 构建提交); empty in a local build.
+        resValue("string", "uxs_build_commit", (System.getenv("UXS_BUILD_COMMIT") ?: "").trim())
     }
 
     buildTypes {
