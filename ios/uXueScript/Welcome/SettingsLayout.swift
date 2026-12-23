@@ -142,6 +142,7 @@ enum SettingsLayout {
         for entry in FeatureCatalog.entries(in: .liveActivity) { feature(entry.id, .liveActivity, liveSection) }
         // 欢迎区与外观
         add("nickname", "称呼", .welcome, welcomeSection)
+        add("telegramTabBar", "Telegram 式底栏", .welcome, welcomeSection)
         add("tabBarMinimize", "滑动收纳底栏", .welcome, welcomeSection)
         add("welcomeReturn", "回到前台时显示欢迎", .welcome, welcomeSection)
         add("background", "背景配色", .welcome, welcomeSection)
@@ -178,7 +179,7 @@ enum SettingsLayout {
         "lockSpeed", "switchingCd", "muteWebview", "oldHome", "pageScrollFix", "keepScreenOn", "backgroundAudio",
         "pageKeepAlive", "skipCountdown", "autoDiscuss", "keepSpeedOnWatchDuration", "autoSubmitWork",
         "reviewBeforeSubmit", "answerUnmarkedQuiz", "nickname", "pageAnimations", "animationSpeed", "backgroundFlow",
-        "tabBarMinimize", "welcomeReturn", "background", "logLevel",
+        "telegramTabBar", "tabBarMinimize", "welcomeReturn", "background", "logLevel",
     ] + FeatureCatalog.entries.map(\.id).filter { $0 != "answerCache" }
 }
 

@@ -155,6 +155,9 @@ struct WelcomeConfig: Codable, Equatable {
     /// 1.2 Beta (29): 「滑动收纳底栏」 — the workspace tab bar minimises on scroll down (iOS 26
     /// `tabBarMinimizeBehavior(.onScrollDown)` on the outer TabView only; default on).
     var tabBarMinimize: Bool = true
+    /// 1.3 Beta (37): 「Telegram 式底栏」 — the workspace uses our own Liquid Glass tab bar (UI/GlassTabBar.swift)
+    /// instead of the native TabView bar (default on; off = the native bar exactly as in 1.2 (36)).
+    var telegramTabBar: Bool = true
     /// 1.2 Beta (30): 「回到前台时显示欢迎」 — how long in the background before the 欢迎回来 page shows
     /// again (default 3 分钟 = the earlier fixed rule; 不显示 = never).
     var welcomeReturn: WelcomeReturn = .standard
@@ -170,6 +173,7 @@ struct WelcomeConfig: Codable, Equatable {
         customTheme = (try? c.decodeIfPresent(CustomTheme.self, forKey: .customTheme)) ?? CustomTheme()
         backgroundFlow = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundFlow)) ?? true
         tabBarMinimize = (try? c.decodeIfPresent(Bool.self, forKey: .tabBarMinimize)) ?? true
+        telegramTabBar = (try? c.decodeIfPresent(Bool.self, forKey: .telegramTabBar)) ?? true
         welcomeReturn = (try? c.decodeIfPresent(WelcomeReturn.self, forKey: .welcomeReturn)) ?? .standard
     }
 }

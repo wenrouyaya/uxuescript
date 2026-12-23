@@ -4,7 +4,7 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); build 31 on: 1.2 (n) (the upstream script
+/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -36,7 +36,7 @@ struct BuildRelease: Equatable {
     /// Detailed items, in the order 新增 / 改进 / 修复 / 已知问题 (empty kinds left out).
     let sections: [ReleaseSection]
 
-    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 from build 31.
+    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta from build 37.
     var version: String { ReleaseHistory.version(ofBuild: build) }
 
     var title: String { "\(version) (\(build))" }
@@ -56,8 +56,10 @@ struct BuildRelease: Equatable {
 enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
-    /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (build 31 on).
+    /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
+    /// 1.3 Beta (build 37 on; Info.plist CFBundleShortVersionString "1.3").
     static func version(ofBuild build: Int) -> String {
+        if build >= 37 { return "1.3 Beta" }
         if build >= 31 { return "1.2" }
         if build >= 27 { return "1.2 Beta" }
         return build == 26 ? "1.1" : "1.0"
@@ -83,7 +85,23 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
-        BuildRelease(build: 36, date: "2026-12-23", commit: "d2af694", notes: [
+        BuildRelease(build: 37, date: "2026-12-23", commit: "b123332", notes: [
+            "新增 Telegram 式液态玻璃底栏（点按图标灵动动画，可在设置关闭）",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "Telegram 式底栏（设置 › 欢迎区与外观，默认开启）：底栏换成本软件自己绘制的液态玻璃底栏，使用系统公开的液态玻璃材质（可交互的玻璃，按下时有高光和轻微放大）。选中底块像果冻一样拉长滑到新标签再收拢；按下标签时手指下方浮出放大的玻璃镜片，按住左右拖动可以在标签之间滑动选择，镜片跟着手指走，松手时选中手指下的标签并回弹，拖离底栏较远再松手则不切换。",
+                "点按标签图标有分部件的灵动动画（每次轻点都播放，包括再次轻点当前标签）：课程的书往下一沉再弹起、两页先后翻开、书签落下荡两下；进度的三根柱子依次长高再像均衡器一样跳动；AI 设置的大星转一整圈放大回弹、两颗小星从中飞出；设置的齿轮往回一拧再顺时针转一整圈、冲过头回弹并荡出一道光环；日志的纸张画出、折角翻下、三行字依次写出。图标是本软件自己画的线条图标，不使用系统符号动画，也不接收点按。",
+                "标签的顺序、再次轻点「课程」回到课程封面、滑动收纳底栏（在进度、AI 设置、设置和日志页向下滚动时缩成圆形按钮，课程网页上不缩小）、安全区、键盘弹出时隐藏、深色模式都已适配；开启系统「减弱动态效果」或关闭「全部动画」时图标不动、底块淡入淡出，动画节奏跟随「舒缓动画节奏」和「动画速度」。关闭开关后恢复系统原生底栏，与 1.2 (36) 完全相同。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "版本号为 1.3 Beta (37)。",
+                "「使用说明 › 课程页操作」新增「Telegram 式底栏」，并更新「滑动收纳底栏」的说明。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "这个改动还没在真机上测过；底栏的尺寸和动画节奏按系统底栏估算，与系统原生底栏可能略有差别，以后 iOS 更新底栏样式时也不会自动跟随。课程网页上底栏不会随滚动缩小。",
+            ]),
+        ]),
+        BuildRelease(build: 36, date: "2026-12-23", commit: "b123332", notes: [
             "重绘免责声明图标（更圆润的举手手势）",
         ], sections: [
             ReleaseSection(kind: .improved, items: [

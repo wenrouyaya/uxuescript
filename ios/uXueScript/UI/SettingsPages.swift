@@ -405,6 +405,13 @@ struct WelcomeSettingsPage: View {
                     SettingsIcon("称呼", symbol: SettingsSymbols.symbol("nickname"), color: .blue)
                 }
                 .iconRow()
+                // 1.3 Beta (37): 「Telegram 式底栏」 (default on) — our own Liquid Glass tab bar; off = native bar.
+                BoolSettingRow(title: "Telegram 式底栏", id: "telegramTabBar", color: .indigo,
+                               value: Binding(get: { app.config.welcome.telegramTabBar }, set: { value in
+                                   var welcome = app.config.welcome
+                                   welcome.telegramTabBar = value
+                                   app.setWelcome(welcome)
+                               }))
                 // 1.2 Beta (29): 「滑动收纳底栏」 (default on) — the tab bar shrinks while a page scrolls down.
                 BoolSettingRow(title: "滑动收纳底栏", id: "tabBarMinimize", color: .blue,
                                value: Binding(get: { app.config.welcome.tabBarMinimize }, set: { value in

@@ -754,6 +754,8 @@ struct GlassPageStack<Content: View>: View {
         .onScrollPhaseChange { _, phase in
             if moving != phase.isScrolling { moving = phase.isScrolling }
         }
+        // 1.3 Beta (37): 「滑动收纳底栏」 of the custom tab bar (this scroll view's own geometry only).
+        .reportsTabBarScroll()
         // 1.2 Beta (30): 「弹性滚动」 (Messages-style card lag; native pages only).
         .modifier(ElasticScroll())
         .labeledContentStyle(RowLabeledContentStyle())

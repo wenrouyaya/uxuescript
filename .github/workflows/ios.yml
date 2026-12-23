@@ -82,7 +82,8 @@ jobs:
           # 等待时间 wheel (GlassControls.swift) carry no gesture modifiers at all.
           if grep -nE "evaluateJavaScript|webView|WebStage|scrollView|Gesture" ios/uXueScript/UI/CourseCoverView.swift | grep -vE "^[0-9]+: *//"; then exit 1; fi
           grep -q "CourseTabContainer()" ios/uXueScript/App/UXSApp.swift
-          if grep -rln "DragGesture" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "ios/uXueScript/UI/GlassPage.swift"; then exit 1; fi
+          # 1.3 Beta (37): plus the one press / scrub DragGesture of the custom tab bar (UI/GlassTabBar.swift).
+          if grep -rln "DragGesture" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "ios/uXueScript/UI/(GlassPage|GlassTabBar).swift"; then exit 1; fi
           # Build 20: 等待时间 is the native Picker(.wheel) again (custom ruled wheel removed).
           if grep -nE "Gesture|GlassSegmentedControl|RuledWheel" ios/uXueScript/UI/GlassControls.swift ios/uXueScript/UI/SettingsView.swift | grep -vE "^[^:]+:[0-9]+: *//"; then exit 1; fi
           # Build 20 (b19 freeze on 进去看看): nothing in the app overrides the colour scheme — no forced
@@ -331,6 +332,26 @@ jobs:
           grep -q "var calmMotion = true" ios/uXueScript/Welcome/Features.swift
           if grep -nE "MotionTiming|motionClock" ios/uXueScript/UI/PromptTransition.swift; then echo "prompt animations unchanged"; exit 1; fi
           git diff --quiet 4cbc474 HEAD -- ios/uXueScript/UI/PromptTransition.swift || { echo "ConfirmCard / PromptLayer animations unchanged"; exit 1; }
+          # 1.3 Beta (37) 「Telegram 式底栏」: our own Liquid Glass bar (default on; off = the native TabView bar of 1.2 (36)).
+          # Public glass APIs only; part icons (no symbol effects); nothing touches the 课程 web page; CourseTabView,
+          # Web/, WebStage, PromptTransition untouched since 1.2 (36); the TabView keeps its one minimise line.
+          grep -q "var telegramTabBar: Bool = true" ios/uXueScript/Core/Config.swift
+          grep -q "telegramTabBar = (try? c.decodeIfPresent(Bool.self, forKey: .telegramTabBar)) ?? true" ios/uXueScript/Core/Config.swift
+          TB=ios/uXueScript/UI/GlassTabBar.swift
+          grep -q "\.glassEffect(.regular.interactive(), in: .capsule)" $TB
+          grep -q "\.glassEffect(.clear.interactive(), in: .capsule)" $TB
+          test "$(grep -c "GlassEffectContainer(" $TB)" -ge 2
+          test "$(grep -c "glassEffectID(" $TB)" -ge 3
+          grep -q "PartIconView(icon: icon" $TB
+          if grep -nE "symbolEffect|Image\(systemName|webView|WebStage|AccountSession|evaluateJavaScript|UIGestureRecognizer|addGestureRecognizer" $TB ios/uXueScript/Welcome/TabBarModel.swift | grep -vE "^[^:]+:[0-9]+: *//"; then
+            echo "the custom tab bar: part icons only, never the web page"; exit 1; fi
+          test "$(grep -c "\.workspaceTabChrome(custom: customBar)" ios/uXueScript/App/UXSApp.swift)" = "5"
+          grep -q "selection.wrappedValue = Self.barOrder\[index\]" ios/uXueScript/App/UXSApp.swift
+          if grep -rn "reportsTabBarScroll\|onScrollGeometryChange" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/UI/CourseCoverView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
+            echo "no scroll observation on the 课程 page"; exit 1; fi
+          git diff --quiet b123332 HEAD -- ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/Web ios/uXueScript/UI/PromptTransition.swift ios/uXueScript/App/AppModel.swift \
+            || { echo "CourseTabView / Web / PromptTransition / AppModel unchanged in 1.3 Beta (37)"; exit 1; }
+          test -z "$(git diff --name-only b123332 HEAD -- injected)" || { echo "injected/ is frozen"; exit 1; }
           echo "guards ok"
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)
@@ -354,7 +375,7 @@ jobs:
             ios/uXueScript/Welcome/RunSummary.swift ios/uXueScript/Welcome/UsageGuide.swift \
             ios/uXueScript/Welcome/Features.swift ios/uXueScript/Welcome/StudyOverview.swift \
             ios/uXueScript/Welcome/SettingsLayout.swift ios/uXueScript/Welcome/IconChoreography.swift \
-            ios/uXueScript/Welcome/PartIcons.swift \
+            ios/uXueScript/Welcome/PartIcons.swift ios/uXueScript/Welcome/TabBarModel.swift \
             ios/Shared/LiveStage.swift \
             ios/Tests/WelcomeLogicTests/IconRows.generated.swift \
             ios/Tests/WelcomeLogicTests/main.swift \
@@ -481,8 +502,9 @@ jobs:
           # iOS 26 only (Liquid Glass APIs are used without availability checks).
           test "$(plutil -extract MinimumOSVersion raw "$APP/Info.plist")" = "26.0"
           test "$(plutil -extract MinimumOSVersion raw "$APPEX/Info.plist")" = "26.0"
-          # 1.2 (31): numeric version only (no 「Beta」, never 1.3).
-          case "$VERSION" in *Beta*|*1.3*) echo "bad version $VERSION"; exit 1;; esac
+          # 1.2 (31): numeric CFBundleShortVersionString. 1.3 Beta (37, user): 1.3 is allowed now; 「Beta」 lives only in
+          # the display strings (ReleaseHistory → 「1.3 Beta (37)」), never in the plist version.
+          case "$VERSION" in *[!0-9.]*|"") echo "bad version $VERSION"; exit 1;; esac
           file "$APPEX/LiveActivity"
           # App icon appearances (build 12): light + dark + tinted compiled into Assets.car.
           xcrun --sdk iphoneos assetutil --info "$APP/Assets.car" > build/assets-info.json

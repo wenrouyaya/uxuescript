@@ -293,7 +293,7 @@ enum PartIconLibrary {
         return all
     }()
 
-    static let icons: [PartIcon] = rootIcons + coverIcons + motionIcons + extraA + extraB + extraC + extraD
+    static let icons: [PartIcon] = rootIcons + coverIcons + motionIcons + extraA + extraB + extraC + extraD + b37Icons
 
     // ── 设置 root
     private static let rootIcons: [PartIcon] = [
@@ -813,6 +813,20 @@ enum PartIconLibrary {
         ], summary: "圆圈和播放键逐笔画出，播放键一压一弹，短暂变成暂停再变回播放"),
     ]
 
+    // ── 1.3 Beta (37): 设置 › 欢迎区与外观 › 「Telegram 式底栏」.
+    static let b37Symbols: [String] = b37Icons.map(\.symbol)
+
+    private static let b37Icons: [PartIcon] = [
+        PartIcon(symbol: "dock.rectangle", parts: [
+            part("外框", [.rrect(x: 3, y: 3.5, w: 18, h: 17, r: 3)], line, [.trim: drawIn(0.4)]),
+            part("底栏", [.rrect(x: 5.6, y: 14.2, w: 12.8, h: 3.8, r: 1.9)], thin, pivot: (12, 16.1),
+                 [.y: T(5, w(0.1), sp(0, 0.36)), .opacity: show(after: 0.1), .sx: T(1, w(0.5), o(1.12, 0.08), sp(1, 0.28))]),
+            part("选中块", [.rrect(x: 6.8, y: 15, w: 3.4, h: 2.2, r: 1.1)], .fill, pivot: (8.5, 16.1),
+                 [.scale: popIn(0.24, delay: 0.28), .x: T(0, w(0.42), o(7.2, 0.14), w(0.06), sp(0, 0.3)),
+                  .sx: T(1, w(0.42), o(1.8, 0.07), sp(1, 0.16), w(0.04), o(1.8, 0.07), sp(1, 0.16))]),
+        ], summary: "外框画出，玻璃底栏从下方弹上来，选中块弹出后像果冻一样拉长滑到右边、再滑回来"),
+    ]
+
     private static let extraD: [PartIcon] = [
         PartIcon(symbol: "play.rectangle.fill", parts: [
             part("画框", [.rrect(x: 2.5, y: 4.5, w: 19, h: 15, r: 3.6)], line, pivot: (12, 12), [.trim: drawIn(0.38), .scale: squash(0.6, 0.9)]),
@@ -1053,4 +1067,109 @@ struct IconVisibilityGate: Equatable {
         }
         return .stay
     }
+}
+
+// MARK: 1.3 Beta (37) — 「Telegram 式底栏」 tab icons
+
+/// Gear outline with `teeth` flat-topped teeth (outer radius `outer`, root radius `inner`), clockwise from
+/// the top tooth.
+private func gear(_ cx: Double, _ cy: Double, outer: Double, inner: Double, teeth: Int) -> [PartPathCmd] {
+    var cmds: [PartPathCmd] = []
+    let step = 360.0 / Double(teeth)
+    let topHalf = step * 0.2, rootHalf = step * 0.33
+    func point(_ r: Double, _ a: Double) -> (Double, Double) {
+        (cx + r * cos(a * Double.pi / 180), cy + r * sin(a * Double.pi / 180))
+    }
+    for i in 0..<teeth {
+        let a = -90 + Double(i) * step
+        let p0 = point(inner, a - rootHalf), p1 = point(outer, a - topHalf), p2 = point(outer, a + topHalf), p3 = point(inner, a + rootHalf)
+        cmds.append(i == 0 ? .move(p0.0, p0.1) : .line(p0.0, p0.1))
+        cmds += [.line(p1.0, p1.1), .line(p2.0, p2.1), .line(p3.0, p3.1),
+                 .arc(cx: cx, cy: cy, r: inner, from: a + rootHalf, to: a + step - rootHalf)]
+    }
+    cmds.append(.close)
+    return cmds
+}
+
+/// The five tab icons of the custom bar: our own 24-grid drawings, played on every tap of their tab
+/// (re-taps included) — bigger and springier than the settings icons (the tab bar is the app's most
+/// touched control), 2–6 parts each, staggered, end frame = the static icon. Kept out of
+/// `PartIconLibrary.icons` (those are the settings / cover rows the icon audit counts separately).
+enum TabBarIcons {
+    /// Played size / speed of the tab icons (own knobs: snappier than IconMotion's 1.5× pace).
+    static let amplitude = 1.25
+    static let pace = 1.2
+
+    static func icon(_ key: String) -> PartIcon? { table[key] }
+
+    static let played: [String: PartIcon] = table.mapValues { $0.scaled(amplitude: amplitude, pace: pace) }
+
+    static let table: [String: PartIcon] = {
+        var all: [String: PartIcon] = [:]
+        for icon in icons { all[icon.symbol] = icon }
+        return all
+    }()
+
+    private static let pageL: [PartPathCmd] = [.move(11.4, 6.4), .curve(8.6, 4.8, 5.6, 4.8, 3.2, 5.8), .line(3.2, 18.6),
+                                               .curve(5.6, 17.6, 8.6, 17.6, 11.4, 19.2)]
+    private static let pageR: [PartPathCmd] = [.move(12.6, 6.4), .curve(15.4, 4.8, 18.4, 4.8, 20.8, 5.8), .line(20.8, 18.6),
+                                               .curve(18.4, 17.6, 15.4, 17.6, 12.6, 19.2)]
+
+    static let icons: [PartIcon] = [
+        // 课程
+        PartIcon(symbol: "tab.book", parts: [
+            part("左页", pageL, line, pivot: (12, 12),
+                 [.sx: T(0.08, sp(1, 0.42)), .y: T(0, o(1.4, 0.08), o(-2.4, 0.14), sp(0, 0.36))]),
+            part("右页", pageR, line, pivot: (12, 12),
+                 [.sx: T(0.08, w(0.12), sp(1, 0.42)), .y: T(0, w(0.04), o(1.4, 0.08), o(-2.4, 0.14), sp(0, 0.36))]),
+            part("书脊", seg(12, 6.6, 12, 19.6), thin, alpha: 0.7, [.trim: drawIn(0.2, delay: 0.26)]),
+            part("书签", poly([(15.4, 5.4), (18.2, 5.4), (18.2, 11.6), (16.8, 10.2), (15.4, 11.6)]), .fill, pivot: (16.8, 5.4),
+                 [.y: T(-6, w(0.34), sp(0, 0.42)), .opacity: show(after: 0.34), .rotation: T(0, w(0.5), o(14, 0.1), e(-8, 0.14), sp(0, 0.3))]),
+        ], summary: "书往下一沉再弹起，左右两页先后翻开，书脊画出，书签从上方落下并左右荡两下"),
+        // 进度
+        PartIcon(symbol: "tab.chart", parts: [
+            part("底线", seg(3, 20.6, 21, 20.6), thin, [.trim: drawIn(0.22)]),
+            part("左柱", seg(6.5, 19.2, 6.5, 13.4), PartStyle.stroke(3.2),
+                 [.trim: T(0, w(0.06), o(1, 0.24)), .y: T(0, w(0.34), o(-2, 0.09), sp(0, 0.32))]),
+            part("中柱", seg(12, 19.2, 12, 9.6), PartStyle.stroke(3.2),
+                 [.trim: T(0, w(0.14), o(1, 0.26)), .y: T(0, w(0.44), o(-2, 0.09), sp(0, 0.32))]),
+            part("右柱", seg(17.5, 19.2, 17.5, 6), PartStyle.stroke(3.2),
+                 [.trim: T(0, w(0.22), o(1, 0.28)), .y: T(0, w(0.54), o(-2, 0.09), sp(0, 0.32))]),
+            part("星点", star(20.8, 3.4, 1.9), .fill, pivot: (20.8, 3.4),
+                 [.scale: popIn(0.3, delay: 0.5), .rotation: T(-120, w(0.5), sp(0, 0.4))]),
+        ], summary: "底线画出，三根柱子从左到右依次长高，再像均衡器一样一根接一根跳一下，最高的柱顶转出一颗小星"),
+        // AI 设置
+        PartIcon(symbol: "tab.sparkles", parts: [
+            part("大星", star(9.5, 13.5, 6.6), .fill, pivot: (9.5, 13.5),
+                 [.scale: T(1, o(0.66, 0.1), sp(1.14, 0.2), sp(1, 0.3)),
+                  .rotation: T(0, o(-24, 0.1), e(372, 0.36), sp(360, 0.26), l(0, 0.001))]),
+            part("光圈", [.circle(cx: 9.5, cy: 13.5, r: 3)], PartStyle.stroke(0.7), pivot: (9.5, 13.5), rest: 0,
+                 [.opacity: flash(0.12, hold: 0.06), .scale: T(1, w(0.12), o(3, 0.3), l(1, 0.01))]),
+            part("小星", star(18, 6.2, 3.4), .fill, pivot: (18, 6.2),
+                 [.x: T(-8.5, w(0.12), sp(0, 0.42)), .y: T(7.3, w(0.12), sp(0, 0.42)), .scale: T(0, w(0.12), sp(1, 0.36)),
+                  .rotation: T(120, w(0.12), sp(0, 0.46))]),
+            part("微星", star(18.4, 16.8, 2.2), .fill, pivot: (18.4, 16.8),
+                 [.x: T(-8.9, w(0.22), sp(0, 0.42)), .y: T(-3.3, w(0.22), sp(0, 0.42)), .scale: T(0, w(0.22), sp(1, 0.34))]),
+        ], summary: "大星先一缩、再整整转一圈并放大回弹，中心迸出一圈光，两颗小星从大星里飞出、转着落到各自的位置"),
+        // 设置
+        PartIcon(symbol: "tab.gear", parts: [
+            part("齿轮", gear(12, 12, outer: 9.8, inner: 7.6, teeth: 8), line, pivot: (12, 12),
+                 [.rotation: T(0, o(-28, 0.12), e(384, 0.5), sp(360, 0.3), l(0, 0.001)), .scale: T(1, o(0.84, 0.12), sp(1, 0.46))]),
+            part("轴孔", [.circle(cx: 12, cy: 12, r: 3.1)], line, pivot: (12, 12),
+                 [.scale: T(0, w(0.2), sp(1, 0.36)), .trim: drawIn(0.3, delay: 0.2)]),
+            part("光环", [.circle(cx: 12, cy: 12, r: 10.8)], PartStyle.stroke(1.0), pivot: (12, 12), rest: 0,
+                 [.opacity: flash(0.5, hold: 0.04), .scale: T(0.8, w(0.5), o(1.18, 0.24), l(1, 0.01))]),
+        ], summary: "齿轮往回一拧蓄力，再顺时针整整转一圈、冲过头回弹，轴孔画出弹开，落定时外圈荡出一道光环"),
+        // 日志
+        PartIcon(symbol: "tab.doc", parts: [
+            part("纸张", poly([(13.8, 2.8), (6.6, 2.8), (6.6, 21.2), (18.6, 21.2), (18.6, 7.6)]), line, pivot: (12.6, 21.2),
+                 [.trim: drawIn(0.36), .scale: T(1, w(0.36), o(0.9, 0.07), sp(1, 0.3))]),
+            part("折角", [.move(13.8, 2.8), .line(13.8, 7.6), .line(18.6, 7.6), .close], line, pivot: (13.8, 7.6),
+                 [.scale: T(0, w(0.26), sp(1, 0.34)), .rotation: T(-90, w(0.26), sp(0, 0.4))]),
+            part("第一行", seg(9.6, 11.6, 15.6, 11.6), thin, pivot: (9.6, 11.6), [.trim: T(0, w(0.34), o(1, 0.16))]),
+            part("第二行", seg(9.6, 15, 15.6, 15), thin, pivot: (9.6, 15), [.trim: T(0, w(0.42), o(1, 0.16))]),
+            part("第三行", seg(9.6, 18.4, 13.2, 18.4), thin, pivot: (9.6, 18.4),
+                 [.trim: T(0, w(0.5), o(1, 0.14)), .x: T(0, w(0.64), o(1.6, 0.08), sp(0, 0.26))]),
+        ], summary: "纸张沿边画出、轻轻一压，右上角折角翻下来，三行字一行接一行写出，最后一行像光标一样顿一下"),
+    ]
 }

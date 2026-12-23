@@ -206,23 +206,37 @@ struct WorkspaceView: View {
         })
     }
 
+    /// 1.3 Beta (37): 「Telegram 式底栏」 (设置 › 欢迎区与外观, default on).
+    private var customBar: Bool { app.config.welcome.telegramTabBar }
+
+    /// Order of the custom bar (TabBarLayout.items): 课程 进度 AI 设置 设置 日志.
+    private static let barOrder: [AppTab] = [.course, .progress, .ai, .settings, .logs]
+
     var body: some View {
         TabView(selection: selection) {
             // Build 18: the unchanged CourseTabView with the native cover as a sibling above it
             // (CourseCoverView.swift). Nothing is applied to the web layer.
+            // 1.3 Beta (37): `workspaceTabChrome` (UI/GlassTabBar.swift) on each tab's root — with the custom bar
+            // on it hides the native bar and keeps the bar's height free (an empty inset when off). On 课程 it
+            // sits on the container only; the web stage ignores the bottom container safe area as before.
             CourseTabContainer()
+                .workspaceTabChrome(custom: customBar)
                 .tabItem { Label("课程", systemImage: "book") }
                 .tag(AppTab.course)
             ProgressTabView()
+                .workspaceTabChrome(custom: customBar)
                 .tabItem { Label("进度", systemImage: "chart.bar") }
                 .tag(AppTab.progress)
             AISettingsView()
+                .workspaceTabChrome(custom: customBar)
                 .tabItem { Label("AI 设置", systemImage: "sparkles") }
                 .tag(AppTab.ai)
             SettingsView()
+                .workspaceTabChrome(custom: customBar)
                 .tabItem { Label("设置", systemImage: "gearshape") }
                 .tag(AppTab.settings)
             LogView()
+                .workspaceTabChrome(custom: customBar)
                 .tabItem { Label("日志", systemImage: "doc.text") }
                 .tag(AppTab.logs)
         }
@@ -230,6 +244,16 @@ struct WorkspaceView: View {
         // this outer TabView only — no gesture recognizer, overlay or scroll observation of our own;
         // whether the 课程 web page's own scroll view triggers it is up to the system.
         .tabBarMinimizeBehavior(app.config.welcome.tabBarMinimize ? .onScrollDown : .automatic)
+        // 1.3 Beta (37): the custom Liquid Glass bar — a sibling overlay of the TabView (like the native bar),
+        // below the course prompts. Taps go through the same `selection` setter as a native tab tap.
+        .background { TabBarSafeAreaReader() }
+        .overlay(alignment: .bottom) {
+            if customBar {
+                GlassTabBarHost(selected: Self.barOrder.firstIndex(of: app.selectedTab) ?? 0,
+                                select: { index in selection.wrappedValue = Self.barOrder[index] },
+                                minimizeOnScroll: app.config.welcome.tabBarMinimize)
+            }
+        }
         .overlay {
             if let session = app.activeSession {
                 PromptLayer(session: session)
