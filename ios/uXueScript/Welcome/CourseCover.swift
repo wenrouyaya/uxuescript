@@ -48,10 +48,10 @@ enum CourseCoverRules {
 
     private static func baseMessage(_ action: CourseWebAction) -> String {
         switch action {
-        case .reload: return "现在刷新网页会中断当前任务，确定要刷新吗？"
-        case .home: return "现在回到主页会中断当前任务，确定要回到主页吗？"
-        case .back: return "现在返回上一页会中断当前任务，确定要返回吗？"
-        case .forward: return "现在前进到下一页会中断当前任务，确定要前进吗？"
+        case .reload: return "现在刷新网页会把当前任务打断，真要刷新吗？"
+        case .home: return "现在回主页会把当前任务打断，真要回去吗？"
+        case .back: return "现在返回上一页会把当前任务打断，真要返回吗？"
+        case .forward: return "现在前进到下一页会把当前任务打断，真要前进吗？"
         case .enter, .speed: return ""
         }
     }

@@ -53,7 +53,7 @@ struct AboutView: View {
                 }
                 .cellButton()
             }
-            GlassSection("关于", footer: "基于 unraous/uxuescript，GPL-3.0 协议；仅供自动化测试与学习交流，请遵守平台规定。", order: 3) {
+            GlassSection("关于", footer: "基于 unraous/uxuescript，采用 GPL-3.0 协议；只供自动化测试与学习交流，请遵守平台规定。", order: 3) {
                 // Build 23: 免责声明与隐私 (native page).
                 NavigationLink {
                     DisclaimerView()
@@ -183,23 +183,23 @@ enum AboutContent {
 
     static let features: [Feature] = [
         Feature(symbol: "book.pages", title: "课程封面与网页学习",
-                detail: "「课程」页先显示封面：上次学到哪、今天的统计和快捷按钮；点「进入课程」就回到网页，网页一直在后台照常加载。"),
+                detail: "「课程」页先出封面：上次学到哪、今天的统计和快捷按钮都在这儿。点「进入课程」回到网页，网页会在后台照常加载。"),
         Feature(symbol: "sparkles", title: "AI 答题",
-                detail: "作业、考试和章节测验可以交给用户在「AI 设置」里选的模型来作答，作答前会先确认。"),
+                detail: "作业、考试和章节测验可以交给「AI 设置」里选好的模型来答，开始前会先问一声。"),
         Feature(symbol: "checkmark.seal", title: "答案自查与提交前复核",
-                detail: "填写前逐题检查模型的答案（选项是否属于这道题、空数是否对得上），不合格的再问一次，仍不合格就留给用户；可选在自动提交前先弹出复核页。"),
+                detail: "交卷前逐题检查模型给的答案（选项是不是这道题的、空数对不对得上），不过关就再问一次，还不过关就留给用户处理；也可以在自动提交前弹一页复核。"),
         Feature(symbol: "bubble.left.and.bubble.right", title: "讨论任务点自动回帖",
-                detail: "可选：已有回复就复制最近一条，没有回复就请模型写一条简短回答；回过的话题不重复回。默认关闭。"),
+                detail: "可选功能：帖子下已经有人回复，就照抄最新那条；没人回复，就让模型写一句简短回答。回过的话题不会再回，默认关闭。"),
         Feature(symbol: "chart.bar", title: "进度与今日统计",
-                detail: "「进度」页显示每个账号的课程、章节和任务点，还有今天的学习时长、完成章节和自动答题数。"),
+                detail: "「进度」页列出每个账号的课程、章节和任务点，也记下今天学了多久、完成了哪些章节、自动答了多少题。"),
         Feature(symbol: "sun.horizon", title: "欢迎页",
-                detail: "打开应用先看到时钟、欢迎语和今天的小结，点「进去看看」进入。"),
+                detail: "打开应用先看到时钟、欢迎语和今天的小结，点「进去看看」就进工作区。"),
         Feature(symbol: "iphone.radiowaves.left.and.right", title: "灵动岛实时活动",
-                detail: "运行时在灵动岛和锁屏显示当前章节和进度。"),
+                detail: "运行时，灵动岛和锁屏会显示当前章节和进度。"),
         Feature(symbol: "bolt", title: "后台保活（实验性）",
-                detail: "尽量让网页在后台和锁屏时继续运行，iOS 不保证一定有效。"),
+                detail: "尽量让网页在后台和锁屏时继续跑，不过 iOS 不保证一定有效。"),
         Feature(symbol: "paintpalette", title: "配色",
-                detail: "\(ThemeCatalog.fixedThemeCount) 套配色：\(ThemeCatalog.gradientThemeCount) 套柔和渐变（浅色柔和、深色）加纯白、纯黑；浅色模式显示柔和浅色、深色模式自动换成深色版本，另外还有「随时间」「每日轮换」和「自定义」。背景会缓缓流动（可在设置里关闭），按钮和进度条跟着变色。"),
+                detail: "自带 \(ThemeCatalog.fixedThemeCount) 套配色：\(ThemeCatalog.gradientThemeCount) 套柔和渐变（浅色柔和、深色）加上纯白和纯黑；浅色模式用柔和浅色，深色模式自动换深色版。另外还有「随时间」「每日轮换」和「自定义」。背景会慢慢流动（设置里能关），按钮和进度条也跟着换色。"),
     ]
 }
 

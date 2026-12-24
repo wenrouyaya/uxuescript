@@ -135,13 +135,13 @@ enum StudyOverviewParse {
 enum StudyOverviewText {
     static let title = "学习总览"
     /// 1.2 (31): the 进度 card.
-    static let entryFooter = "实验性；轻点查看未完成的课程、作业和考试。"
+    static let entryFooter = "还在实验阶段；点开能看没做完的课程、作业和考试。"
     static let entryValue = "未完成项目"
     static let unfinished = "未完成项目"
-    static let footer = "实验性，默认关闭；只在点「刷新」时读取，数据只存在本机。"
-    static let empty = "还没有读取过。点右上角「刷新」读取一次（会用一个单独的隐藏网页，不影响课程页）。"
-    static let nothingOpen = "这一类没有未完成的项目。"
-    static let failed = "这次没有读取成功，已放弃；之前的结果保持不变。学习通改版或登录过期时可能读不到。"
+    static let footer = "实验性功能，默认关闭；只有点「刷新」才会读取，数据只留在本机。"
+    static let empty = "还没读过。点右上角「刷新」读一次（会开一个单独的隐藏网页，不会动课程页）。"
+    static let nothingOpen = "这一类没有没做完的项目。"
+    static let failed = "这次没读成功，先放弃了；上次的结果还留着。学习通改版或登录过期时可能读不到。"
 
     static func updated(_ date: Date, now: Date = Date()) -> String {
         let minutes = Int(now.timeIntervalSince(date) / 60)

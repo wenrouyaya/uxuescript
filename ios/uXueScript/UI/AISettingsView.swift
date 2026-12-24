@@ -59,9 +59,9 @@ struct AISettingsView: View {
 
         var message: String {
             switch self {
-            case .provider: return "它的接口地址、模型列表和 API Key 都会一起删除，无法恢复。"
-            case .model: return "该模型会从这个服务商的列表中移除。"
-            case .apiKey: return "当前服务商将没有 API Key，AI 答题会无法使用，直到重新填写。"
+            case .provider: return "接口地址、模型列表和 API Key 会一起删掉，删了就找不回来。"
+            case .model: return "这个模型会从当前服务商的列表里移除。"
+            case .apiKey: return "当前服务商就没有 API Key 了，重新填好之前 AI 答题用不了。"
             }
         }
     }
@@ -93,7 +93,7 @@ struct AISettingsView: View {
                 Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
                 Button("新建") { addProvider() }
             } message: {
-                Text("自定义接口需要兼容 OpenAI Chat Completions 格式（也可以在下面切换协议），建好后在「模型」里添加它支持的模型。")
+                Text("自定义接口要兼容 OpenAI Chat Completions 格式（也可以在下面换协议），建好后到「模型」里加上它支持的模型。")
             }
             .alert("重命名服务商", isPresented: $showingRename) {
                 TextField("名称", text: $renameDraft)
@@ -109,7 +109,7 @@ struct AISettingsView: View {
                 Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
                 Button("添加") { addModel() }
             } message: {
-                Text("填服务商控制台里的模型 ID，要一字不差。")
+                Text("照服务商控制台里的模型 ID 填，一个字都不能差。")
             }
             .alert(pendingDelete?.title ?? "", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                    presenting: pendingDelete) { item in
@@ -508,7 +508,7 @@ struct AISettingsView: View {
         do {
             try action()
         } catch {
-            message = ("配置命令执行失败", Solver.describe(error))
+            message = ("配置没改成功", Solver.describe(error))
         }
         reloadDrafts()
     }
@@ -540,7 +540,7 @@ struct AISettingsView: View {
         } catch {
             let text = Solver.describe(error)
             if showAlert {
-                message = ("API Key 未保存", text)
+                message = ("API Key 没保存", text)
             } else {
                 logWarn("API Key 未保存: \(text)")
             }
@@ -564,14 +564,14 @@ struct AISettingsView: View {
         guard saveKeyDraft(explicit: true, showAlert: true) else { return }
         switch app.apiKeySource(for: id) {
         case .keychain:
-            message = ("API Key 已保存", "已保存到 iOS 钥匙串。")
+            message = ("API Key 已保存", "已经放进 iOS 钥匙串。")
         case .file:
-            message = ("API Key 已保存", "钥匙串不可用（常见于自签安装），已保存到应用内受保护的本地文件。")
+            message = ("API Key 已保存", "钥匙串用不了（自签安装常见），已经存到应用内受保护的本地文件。")
         case .none:
             if wasConfigured {
-                message = ("API Key 已清除", "当前服务商未配置 API Key。")
+                message = ("API Key 已清除", "当前服务商还没有配置 API Key。")
             } else {
-                message = ("未配置 API Key", "请先输入至少 12 个 ASCII 字符的 API Key。")
+                message = ("还没配置 API Key", "请先输入至少 12 个 ASCII 字符的 API Key。")
             }
         }
     }
@@ -594,7 +594,7 @@ struct AISettingsView: View {
     private func saveGeneral() {
         guard let concurrency = UInt32(concurrencyDraft.trimmingCharacters(in: .whitespaces)), concurrency > 0,
               let batch = UInt32(batchDraft.trimmingCharacters(in: .whitespaces)), batch > 0 else {
-            message = ("全局请求配置操作失败", "请输入大于 0 的整数")
+            message = ("请求配置没改成", "请输入大于 0 的整数")
             reloadDrafts()
             return
         }
@@ -613,7 +613,7 @@ struct AISettingsView: View {
         guard let concurrency = Int(concurrencyDraft.trimmingCharacters(in: .whitespaces)), concurrency > 0,
               let batch = Int(batchDraft.trimmingCharacters(in: .whitespaces)), batch > 0,
               concurrency <= Int(UInt32.max), batch <= Int(UInt32.max) else {
-            message = ("全局请求配置操作失败", "请输入大于 0 的整数")
+            message = ("请求配置没改成", "请输入大于 0 的整数")
             concurrencyDraft = String(general.concurrency)
             batchDraft = String(general.batchSize)
             return

@@ -47,27 +47,27 @@ enum Solver {
     private static func hint(_ status: Int, _ code: String?) -> String {
         switch (status, code) {
         case (429, "insufficient_quota"), (429, "quota_exceeded"):
-            return "账户额度不足，请检查服务商的额度和账单。"
+            return "账户额度不够了，去服务商那边看看余额和账单。"
         case (400, "context_length_exceeded"):
-            return "请求内容超过模型长度限制，请减少每批题数或更换模型。"
+            return "这批发给模型的内容太长了，把每批题数调小一点，或者换个模型。"
         case (400, _), (422, _):
-            return "服务商拒绝了请求，请查看服务端错误信息并检查请求内容与模型配置。"
+            return "服务商拒绝了这次请求，看看服务端返回的信息，再核对请求内容和模型配置。"
         case (401, _):
-            return "身份验证失败，请检查 API Key。"
+            return "身份验证没过，检查一下 API Key。"
         case (403, _):
-            return "服务商拒绝访问，请检查账户权限、API Key 和模型权限。"
+            return "服务商不让访问，检查账户权限、API Key 和模型权限。"
         case (404, _):
-            return "未找到请求的接口或模型，请检查 Endpoint 和模型名称。"
+            return "没找到这个接口或模型，检查一下 Endpoint 和模型名称。"
         case (408, _), (504, _):
-            return "服务处理超时，请稍后重试。"
+            return "服务响应超时了，稍后再试一次。"
         case (413, _):
-            return "请求内容过大，请减少每批题数后重试。"
+            return "请求内容太大了，减少每批题数再试。"
         case (429, _):
-            return "请求受到限制，请稍后重试，并检查账户额度和请求频率。"
+            return "请求被限流了，稍后再试，也看看账户额度和请求频率。"
         case (500...599, _):
-            return "模型服务暂时无法处理请求，请稍后重试。"
+            return "模型服务暂时处理不了，稍后再试。"
         default:
-            return "模型服务返回错误，请检查服务商的错误信息和接口配置。"
+            return "模型服务返回了错误，看看服务商的提示和接口配置。"
         }
     }
 
@@ -80,7 +80,7 @@ enum Solver {
         // missing key with 403, the OpenAI-compatible services with 401.
         let sentKey = !(snapshot.apiKey ?? "").trimmingCharacters(in: .whitespaces).isEmpty
         if !sentKey && (response.statusCode == 401 || response.statusCode == 403) {
-            advice = "未发送 API Key：请先在 AI 设置中填写并保存。"
+            advice = "还没填 API Key：先去 AI 设置里填好并保存。"
         }
         if let key = snapshot.apiKey, !key.isEmpty {
             body = body.replacingOccurrences(of: key, with: "[已隐藏 API Key]")
@@ -416,7 +416,7 @@ enum Solver {
     /// quiz.rs `solve`: decrypt with the font table, then solve with the active provider.
     static func solve(_ snapshot: ProviderSnapshot?, activeID: String, folio: Folio, general: GeneralConfig, allowPartial: Bool, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         let decrypted = FontMapper.decrypt(folio)
-        if decrypted.entries.isEmpty { throw QuizError("题目解析失败") }
+        if decrypted.entries.isEmpty { throw QuizError("题目解析没成功") }
         await observer?.received?(decrypted.questionCount)
         // 1.2 Beta (30): 本地答案缓存 — identical questions answered before (answers that passed the
         // self-check) are not sent again. Counts only in the log, never answers.
@@ -443,7 +443,7 @@ enum Solver {
             answers = try await DeepSeekSolver.solveFolio(snapshot, folio: work, general: general,
                                                           allowPartial: allowPartial, observer: observer)
         } else {
-            guard let snapshot else { throw QuizError("大模型提供商 [\(activeID)] 不存在") }
+            guard let snapshot else { throw QuizError("找不到这个模型服务商 [\(activeID)]") }
             answers = try await solveFolio(snapshot, folio: work, general: general, allowPartial: allowPartial, observer: observer)
         }
         if cache.enabled {
@@ -456,7 +456,7 @@ enum Solver {
 
     /// quiz.rs `check_model`: a fixed short-answer probe.
     static func checkModel(_ snapshot: ProviderSnapshot?, activeID: String, general: GeneralConfig) async throws {
-        guard let snapshot else { throw QuizError("大模型提供商 [\(activeID)] 不存在") }
+        guard let snapshot else { throw QuizError("找不到这个模型服务商 [\(activeID)]") }
         let probe = Folio(entries: [.question(Question(data: QuestionData(id: "1", kind: "简答题", stem: "天空为什么是蓝色的？请用一句话回答。", options: [], blankCount: nil), images: []))],
                           font: nil, context: FolioContext())
         _ = try await solveFolio(snapshot, folio: probe, general: general, allowPartial: false)
@@ -475,12 +475,12 @@ enum Solver {
             let (data, response) = try await URLSession.shared.data(from: url)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard let models = (try? JSON.parse(data))?["models"]?.arrayValue else {
-                logWarn("Ollama 模型列表解析失败 (HTTP \(status))")
+                logWarn("Ollama 模型列表解析失败（HTTP \(status)）")
                 return []
             }
             return models.compactMap { $0["model"]?.stringValue }
         } catch {
-            logWarn("Ollama 模型列表请求失败: \(error.localizedDescription)")
+            logWarn("Ollama 模型列表没请求成功：\(error.localizedDescription)")
             return []
         }
     }

@@ -96,7 +96,7 @@ struct AnswerCacheSection: View {
                 reload()
             }
         } message: {
-            Text("本机保存的 \(count) 题答案会全部删除，之后遇到这些题会重新询问模型。")
+            Text("本机存的 \(count) 题答案会全部删掉，以后再遇到这些题会重新问模型。")
         }
     }
 

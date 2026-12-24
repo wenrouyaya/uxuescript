@@ -160,7 +160,7 @@ private struct AccountProgressView: View {
             let (_, data) = try await ImageDownloader.download(url)
             cover = UIImage(data: data)
         } catch {
-            logWarn("课程封面加载失败: \(Solver.describe(error))")
+            logWarn("课程封面没加载出来：\(Solver.describe(error))")
             cover = nil
         }
     }

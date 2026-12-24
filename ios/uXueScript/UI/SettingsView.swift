@@ -11,6 +11,10 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var navigation = SettingsNavigation.shared
+    @ObservedObject private var layer = LayerModel.shared
+    /// 1.3 (47): explicit visit token for the settings root. Bumped when the settings tab comes to
+    /// the front again or a pushed page pops back, so icon playback never depends on onAppear.
+    @State private var rootEntryToken = 0
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
@@ -31,17 +35,33 @@ struct SettingsView: View {
                 }
             }
             .workspacePage(.settings)
-            .pageVisitScope()
+            .pageVisitScope(trigger: rootEntryToken)
             .navigationTitle("设置")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
             }
             .navigationDestination(for: SettingsPage.self) { page in
                 SettingsPageView(page: page)
+                    .environment(\.settingsEntryToken, navigation.entryToken)
             }
         }
         // 1.3 (46): entering a sub-page is a light tap; going back is softer (no gesture on the row).
         .uxsHaptic(trigger: navigation.path.count) { old, new in new > old ? .light : .soft }
+        // 1.3 (47): give every push / return a fresh visit. On push the sub-page also receives the
+        // new token through the environment; on pop the root icons are reset and gated again.
+        .onChange(of: navigation.path) { old, new in
+            if new.count > old.count {
+                navigation.bumpEntry()
+            } else if new.isEmpty && !old.isEmpty {
+                rootEntryToken += 1
+            }
+        }
+        .onChange(of: app.selectedTab) { _, tab in
+            if tab == .settings { rootEntryToken += 1 }
+        }
+        .onChange(of: layer.layer) { _, value in
+            if value == .workspace && app.selectedTab == .settings { rootEntryToken += 1 }
+        }
     }
 
     /// Small trailing value of a root row (only where it says something useful at a glance).
@@ -60,6 +80,11 @@ struct SettingsView: View {
 final class SettingsNavigation: ObservableObject {
     static let shared = SettingsNavigation()
     @Published var path: [SettingsPage] = []
+    /// 1.3 (47): increments only when a new settings sub-page is pushed. Sub-pages use it as their
+    /// page-visit trigger (pops must not trigger a second playback while sliding back).
+    @Published private(set) var entryToken = 0
+
+    func bumpEntry() { entryToken += 1 }
 }
 
 /// One root row: animated icon badge, title, optional value, chevron.
@@ -94,6 +119,7 @@ struct SettingsNavRow: View {
 struct SettingsSubPage<Content: View>: View {
     let page: SettingsPage
     var content: Content
+    @Environment(\.settingsEntryToken) private var entryToken
 
     init(_ page: SettingsPage, @ViewBuilder content: () -> Content) {
         self.page = page
@@ -108,7 +134,7 @@ struct SettingsSubPage<Content: View>: View {
         .background { AmbientBackground(animated: false) }
         .paletteTint()
         .pageEntrance()
-        .pageVisitScope()
+        .pageVisitScope(trigger: entryToken)
         .navigationTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -176,7 +202,7 @@ struct ExpandValueRow<Accessory: View>: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(title)
         .accessibilityValue(value)
-        .accessibilityHint(open ? "轻点收起" : "轻点展开选择")
+        .accessibilityHint(open ? "点一下收起" : "点一下展开选择")
         .iconRow()
     }
 }

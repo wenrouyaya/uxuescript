@@ -360,23 +360,23 @@ enum DeepSeekFailure: Equatable, Error {
     var hint: String {
         switch self {
         case .notLoggedIn:
-            return "DeepSeek 网页版还没有登录。请在 AI 设置 › 答题方式 里打开 DeepSeek 页面登录一次，或者切回 API 答题。"
+            return "DeepSeek 网页版还没登录。到 AI 设置 › 答题方式 里打开 DeepSeek 页面登录一次，或者切回 API 答题。"
         case .noConversation:
-            return "DeepSeek 网页版还没有打开对话。请在 DeepSeek 页面里随便发一句话开一个对话，或者切回 API 答题。"
+            return "DeepSeek 网页版还没开对话。在 DeepSeek 页面里随便发一句话开一个，或者切回 API 答题。"
         case .pageNotReady(let detail):
-            return "DeepSeek 页面还没准备好（\(detail)）。可以在 DeepSeek 页面里重新载入后再试，或者切回 API 答题。"
+            return "DeepSeek 页面还没准备好（\(detail)）。在 DeepSeek 页面重新载入后再试，或者切回 API 答题。"
         case .busy:
-            return "DeepSeek 网页版正在回答另一批题，等了太久仍未轮到，这批题已跳过。可以稍后再试，或者切回 API 答题。"
+            return "DeepSeek 网页版还在答上一批题，等太久没轮到，这批题跳过了。可以稍后再试，或者切回 API 答题。"
         case .timeout:
-            return "DeepSeek 网页版 90 秒内没有回答完，这批题已跳过。为免重复提问，本软件暂停使用网页版，请打开 DeepSeek 页面看一眼再重新载入，或者切回 API 答题。"
+            return "DeepSeek 网页版 90 秒内没答完，这批题跳过了。怕重复提问，本软件先暂停网页版；打开 DeepSeek 页面看一眼再重新载入，或者切回 API 答题。"
         case .pageChanged:
-            return "DeepSeek 页面在答题途中变了（切换了对话或页面刷新），这批题已跳过。请回到 DeepSeek 页面确认后重新载入，或者切回 API 答题。"
+            return "答题途中 DeepSeek 页面变了（换了对话或页面刷新），这批题跳过了。回 DeepSeek 页面确认后重新载入，或者切回 API 答题。"
         case .quarantined:
-            return "上一批题在 DeepSeek 网页版的结果不确定，为免重复提问已暂停使用网页版。请打开 DeepSeek 页面确认后点「重新载入」，或者切回 API 答题。"
+            return "上一批题在 DeepSeek 网页版的结果不确定，怕重复提问，网页版先暂停了。打开 DeepSeek 页面确认后点「重新载入」，或者切回 API 答题。"
         case .adapter(let code):
-            return "DeepSeek 网页版没能完成这批题（\(DeepSeekFailure.describe(code))），已跳过。DeepSeek 改版或触发验证时可能出现这种情况，可以切回 API 答题。"
+            return "DeepSeek 网页版没完成这批题（\(DeepSeekFailure.describe(code))），已经跳过。DeepSeek 改版或弹出验证时可能会这样，可以切回 API 答题。"
         case .badAnswer:
-            return "DeepSeek 网页版的回答不是本软件能读懂的答案格式，这批题已跳过。可以切回 API 答题。"
+            return "DeepSeek 网页版给的回答不是本软件能认的格式，这批题跳过了。可以切回 API 答题。"
         }
     }
 

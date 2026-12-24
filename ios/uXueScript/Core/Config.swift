@@ -53,7 +53,7 @@ struct JSONBox: Codable, Equatable {
         if let string = try? container.decode(String.self) { return .string(string) }
         if let array = try? container.decode([JSONBox].self) { return .array(array.map { $0.value }) }
         if let dict = try? container.decode([String: JSONBox].self) { return .object(dict.mapValues { $0.value }) }
-        throw DecodingError.dataCorruptedError(in: container, debugDescription: "无效的 JSON 值")
+        throw DecodingError.dataCorruptedError(in: container, debugDescription: "JSON 值无效")
     }
 
     func encode(to encoder: Encoder) throws {
@@ -352,7 +352,7 @@ struct AppConfigData: Codable {
               let data = try? Data(contentsOf: url),
               let providers = try? JSONDecoder().decode([String: LLMProvider].self, from: data)
         else {
-            logError("无法解析默认 LLM 提供商预设配置文件 (providers.default.json)")
+            logError("默认的服务商预设文件（providers.default.json）解析不了")
             return [:]
         }
         return providers
@@ -464,7 +464,7 @@ enum ConfigStore {
             }
             return (config, nil)
         } catch {
-            return (AppConfigData.makeDefault(), "解析 config.json 失败，本次运行使用默认配置且暂停保存，请修复后重启")
+            return (AppConfigData.makeDefault(), "config.json 解析失败，这次先用默认配置，保存也先暂停了；修好后再重启")
         }
     }
 

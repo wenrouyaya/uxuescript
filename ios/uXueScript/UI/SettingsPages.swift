@@ -52,12 +52,12 @@ struct AccountSettingsPage: View {
                 .iconRow()
             }
         }
-        .alert("操作失败", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("确定", role: .cancel) {}
+        .alert("没成功", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("好", role: .cancel) {}
         } message: {
             Text(error ?? "")
         }
-        .alert("重命名账号", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+        .alert("改个账号名", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("名称", text: $renameDraft)
             Button("取消", role: .cancel) {}
             Button("保存") {
@@ -73,7 +73,7 @@ struct AccountSettingsPage: View {
                 do { try app.close(account.id) } catch { self.error = Solver.describe(error) }
             }
         } message: { _ in
-            Text("这个账号会退出登录并删除它的网页数据，正在运行的任务会停止，无法恢复。")
+            Text("这个账号会退出登录，网页数据一并删掉；正在跑的任务也会停，删了就回不来。")
         }
         .alert("账号备注", isPresented: Binding(get: { noting != nil }, set: { if !$0 { noting = nil } })) {
             TextField("例如：我的账号", text: $noteDraft)
@@ -83,7 +83,7 @@ struct AccountSettingsPage: View {
                 noting = nil
             }
         } message: {
-            Text("显示在欢迎页和课程封面上，代替「账号 N」；留空就显示「账号 N」。")
+            Text("会显示在欢迎页和课程封面上，代替「账号 N」；留空还是显示「账号 N」。")
         }
         .alert("新建账号", isPresented: $showingNewAccount) {
             TextField("名称", text: $newAccountName)
@@ -567,8 +567,8 @@ struct PrivacySettingsPage: View {
                 }
             }
         }
-        .alert("操作失败", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("确定", role: .cancel) {}
+        .alert("没成功", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("好", role: .cancel) {}
         } message: {
             Text(error ?? "")
         }
@@ -591,11 +591,11 @@ struct PrivacySettingsPage: View {
         } message: { action in
             switch action {
             case .clear:
-                Text("所有账号会退出登录、网页数据被删除，只留一个新账号；其他设置不变。")
+                Text("所有账号都会退出登录，网页数据清掉，只留下一个新的空账号；其他设置不动。")
             case .factory:
-                Text("所有账号、网页数据和设置（含 API Key）都会删除并恢复默认，免责声明也需要重新阅读并同意。")
+                Text("所有账号、网页数据和设置（包括 API Key）都会清掉并回到默认，免责声明也得重新看、重新同意。")
             case .factoryFinal:
-                Text("再确认一次：恢复出厂设置后无法撤销。确定要继续吗？")
+                Text("再确认一次：恢复出厂设置后撤不回来。真要继续吗？")
             }
         }
     }
@@ -604,7 +604,7 @@ struct PrivacySettingsPage: View {
         switch confirmAction {
         case .clear?: return "清除网页数据？"
         case .factory?: return "恢复出厂设置？"
-        case .factoryFinal?: return "真的要恢复出厂设置吗？"
+        case .factoryFinal?: return "真的恢复出厂设置？"
         case nil: return ""
         }
     }

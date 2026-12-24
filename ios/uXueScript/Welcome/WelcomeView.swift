@@ -167,7 +167,7 @@ struct WelcomeView: View {
         .onTapGesture(perform: skipIntro)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint("轻点跳过")
+        .accessibilityHint("点一下跳过")
     }
 
     private var introText: some View {

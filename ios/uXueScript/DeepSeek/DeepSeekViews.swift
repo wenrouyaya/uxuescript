@@ -90,8 +90,8 @@ struct DeepSeekWebSheet: View {
 
         var message: String {
             switch self {
-            case .relogin: return "会清除本机保存的 DeepSeek 登录状态，然后打开登录页面重新登录。"
-            case .signOut: return "会清除本机保存的 DeepSeek 登录状态，答题方式切回 API。"
+            case .relogin: return "会清掉本机保存的 DeepSeek 登录状态，然后打开登录页重新登录。"
+            case .signOut: return "会清掉本机保存的 DeepSeek 登录状态，答题方式换回 API。"
             }
         }
 

@@ -600,8 +600,8 @@ do {
         expect(!CourseCoverRules.confirmMessage(action).isEmpty && CourseCoverRules.confirmButton(action).hasPrefix("仍要"), "\(action) wording")
     }
     expect(CourseCoverRules.confirmTitle == "AI 正在运行" && CourseCoverRules.cancelTitle == "取消", "dialog title / cancel")
-    expect(CourseCoverRules.confirmMessage(.reload) == "现在刷新网页会中断当前任务，确定要刷新吗？\n\n点「仍要刷新」会取消当前正在运行的任务；想停止任务时也可以这样做。", "reload message + cancel note")
-    expect(CourseCoverRules.confirmMessage(.home).hasPrefix("现在回到主页会中断当前任务，确定要回到主页吗？") && CourseCoverRules.confirmMessage(.home).contains("会取消当前正在运行的任务"), "home message + cancel note")
+    expect(CourseCoverRules.confirmMessage(.reload) == "现在刷新网页会把当前任务打断，真要刷新吗？\n\n点「仍要刷新」会取消当前正在运行的任务；想停止任务时也可以这样做。", "reload message + cancel note")
+    expect(CourseCoverRules.confirmMessage(.home).hasPrefix("现在回主页会把当前任务打断，真要回去吗？") && CourseCoverRules.confirmMessage(.home).contains("会取消当前正在运行的任务"), "home message + cancel note")
     expect(CourseCoverRules.confirmMessage(.enter).isEmpty && CourseCoverRules.confirmMessage(.speed).isEmpty, "no message for enter / speed")
     expect(CourseCoverRules.confirmButton(.reload) == "仍要刷新", "reload button")
     expect(CourseWebAction.allCases.filter { CourseCoverRules.touchesWeb($0) }.count == 4, "exactly 4 page-changing actions")
@@ -681,11 +681,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...46).reversed()), "every build 46 → 1, newest first")
+    expect(all.map(\.build) == Array((1...47).reversed()), "every build 47 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 46 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.3 (46)")
+    expect(ReleaseHistory.current.build == 47 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.3 (47)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
@@ -783,7 +783,7 @@ do {
     let b37Release = ReleaseHistory.all.first { $0.build == 37 }!
     expect(b37Release.build == 37 && b37Release.title == "1.3 Beta (37)" && b37Release.version == "1.3 Beta" && b37Release.commit == "b123332", "b37 is 1.3 Beta (37) (stores its parent)")
     let b37 = (b37Release.notes + b37Release.sections.flatMap(\.items)).joined()
-    for phrase in ["新增 Telegram 式液态玻璃底栏（点按图标灵动动画，可在设置关闭）", "液态玻璃", "果冻", "镜片", "齿轮", "转一整圈",
+    for phrase in ["新增 Telegram 式液态玻璃底栏，点图标有灵动动画，可在设置里关掉", "液态玻璃", "果冻", "镜片", "齿轮", "转一整圈",
                    "再次轻点「课程」回到课程封面", "滑动收纳底栏", "减弱动态效果", "舒缓动画节奏", "系统原生底栏", "1.3 Beta (37)"] {
         expect(b37.contains(phrase), "b37 describes \(phrase)")
     }
@@ -806,7 +806,7 @@ do {
     expect(b39Release.build == 39 && b39Release.title == "1.3 Beta (39)" && b39Release.commit == "98d88a2", "b39 is 1.3 Beta (39) (stores its parent)")
     let b39 = (b39Release.notes + b39Release.sections.flatMap(\.items)).joined()
     for phrase in ["其他任务点里的题也作答（实验）", "识别本页题目并作答", "是否询问我提交", "默认开启", "章节任务点", "从不自动交卷",
-                   "120 Hz", "齿轮", "大星", "80 毫秒", "折叠分组", "减弱动态效果", "实验", "1.3 Beta (39)", "还没在真机上测过"] {
+                   "120 Hz", "齿轮", "大星", "80 毫秒", "折叠分组", "减弱动态效果", "实验", "1.3 Beta (39)", "还没上真机试过"] {
         expect(b39.contains(phrase), "b39 describes \(phrase)")
     }
     expect(!b39.contains("你") && !b39.contains("我们"), "b39 wording")
@@ -834,7 +834,7 @@ do {
     expect(b42Release.build == 42 && b42Release.title == "1.3 Beta (42)" && b42Release.commit == "fae77e0", "b42 is 1.3 Beta (42) (stores its parent)")
     expect(b42Release.notes.count == 2, "b42 has two summary lines")
     let b42 = (b42Release.notes + b42Release.sections.flatMap(\.items)).joined()
-    for phrase in ["学习总览", "过渡动画", "零帧", "分段指示器", "挥手", "Apple", "Telegram", "扁平剪影", "左右各摇两下", "回弹", "相同的动画管线", "1.3 Beta (42)", "已在真机复测", "1.3 Beta (45)"] {
+    for phrase in ["学习总览", "切换过渡", "零帧", "分段指示器", "挥手", "Apple", "Telegram", "扁平剪影", "左右各摇两下", "回弹", "相同的动画管线", "1.3 Beta (42)", "已在真机复测", "1.3 Beta (45)"] {
         expect(b42.contains(phrase), "b42 describes \(phrase)")
     }
     expect(!b42.contains("你") && !b42.contains("我们") && !b42.contains("正式版"), "b42 wording")
@@ -853,7 +853,7 @@ do {
     expect(b44Release.build == 44 && b44Release.title == "1.3 Beta (44)" && b44Release.commit == "0b3e3b4", "b44 is 1.3 Beta (44) (stores its parent)")
     expect(b44Release.notes.count == 4, "b44 has four summary lines")
     let b44 = (b44Release.notes + b44Release.sections.flatMap(\.items)).joined()
-    for phrase in ["学习总览", "系统原生分段控件", "淡出", "淡入", "卡顿", "答题方式", "checklist", "play.circle.fill", "全页图标去重", "模型列表", "轮换颜色", "60%", "收起后再次展开", "wenrouyaya", "1.3 Beta (44)", "已在真机实测", "1.3 Beta (45)", "1.3 (46)"] {
+    for phrase in ["学习总览", "系统原生分段控件", "淡出", "淡入", "卡顿", "答题方式", "checklist", "play.circle.fill", "整页图标去重", "模型列表", "轮换颜色", "60%", "收起后再次展开", "wenrouyaya", "1.3 Beta (44)", "已在真机实测", "1.3 Beta (45)", "1.3 (46)"] {
         expect(b44.contains(phrase), "b44 describes \(phrase)")
     }
     expect(!b44.contains("你") && !b44.contains("我们") && !b44.contains("正式版"), "b44 wording")
@@ -867,15 +867,24 @@ do {
     }
     expect(!b45.contains("你") && !b45.contains("我们") && !b45.contains("正式版"), "b45 wording")
     // 1.3 (46): final 1.3 version, old known-issue backfill, drawer replay rewrite, sunrise icon, graded haptics.
-    let b46Release = ReleaseHistory.current
+    let b46Release = all.first { $0.build == 46 }!
     expect(b46Release.build == 46 && b46Release.title == "1.3 (46)" && b46Release.version == "1.3" && b46Release.commit == "1861253", "b46 is 1.3 (46) (stores its parent)")
     expect(!b46Release.title.contains("Beta") && b46Release.notes.allSatisfy { !$0.contains("Beta") }, "b46 title / summary carries no Beta")
     expect(b46Release.notes.count == 4, "b46 has four summary lines")
     let b46 = (b46Release.notes + b46Release.sections.flatMap(\.items)).joined()
-    for phrase in ["分级触感反馈", "Telegram", "最轻的选择触感", "轻触", "更柔的轻触", "中等力度", "更硬的重触", "成功触感", "错误触感", "警告触感", "触感反馈", "AI 设置", "展开令牌", "日出", "晨光", "圆头", "60%", "已知问题", "1.3 (46)", "未在真机实测"] {
+    for phrase in ["分级触感反馈", "Telegram", "最轻的选择触感", "轻触", "更柔的轻触", "中等力度", "更硬的重触", "成功触感", "错误触感", "警告触感", "触感反馈", "AI 设置", "展开令牌", "日出", "晨光", "圆头", "60%", "已知问题", "1.3 (46)", "已在真机使用", "1.3 (47)"] {
         expect(b46.contains(phrase), "b46 describes \(phrase)")
     }
     expect(!b46.contains("你") && !b46.contains("我们") && !b46.contains("正式版"), "b46 wording")
+    // 1.3 (47): copy de-AI pass, history humanising (all facts kept), settings icon entry token.
+    let b47Release = ReleaseHistory.current
+    expect(b47Release.build == 47 && b47Release.title == "1.3 (47)" && b47Release.version == "1.3" && b47Release.commit == "2f1c9f5", "b47 is 1.3 (47) (stores its parent)")
+    expect(b47Release.notes.count == 4, "b47 has four summary lines")
+    let b47 = (b47Release.notes + b47Release.sections.flatMap(\.items)).joined()
+    for phrase in ["文案", "更新历史", "进入令牌", "60%", "屏幕外", "1.3 (47)", "已知问题", "还没上真机试"] {
+        expect(b47.contains(phrase), "b47 describes \(phrase)")
+    }
+    expect(!b47.contains("你") && !b47.contains("我们") && !b47.contains("正式版"), "b47 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "46") == "1.3 (46)", "display 1.3 (46)")
     expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "45") == "1.3 Beta (45)", "45 stays 1.3 Beta (45)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
@@ -885,13 +894,13 @@ do {
     }
     expect(!b36.contains("Beta") && !b36.contains("1.3 (") && !b36.contains("你"), "b36 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "36") == "1.2 (36)", "display 1.2 (36)")
-    expect(b35Release.notes == ["图标改为分部件动画", "实时活动跟随任务状态结束", "修复后台中断提示不显示", "恢复设置页文字模糊等动画",
-                                "放慢部分过快的动画", "实时活动显示视频实时进度", "新增混音播放（实验）开关"], "b35 notes are the requested lines")
+    expect(b35Release.notes == ["图标改成按部件动，不再整个晃一下", "实时活动会跟着任务结束", "修好后台中断提示不出现的问题", "恢复设置页的文字模糊等动画",
+                                "把几段太快的动画放慢", "实时活动能显示视频实时进度", "新增「混音播放（实验）」开关"], "b35 notes are the requested lines")
     let b35 = (b35Release.notes + b35Release.sections.flatMap(\.items)).joined()
     expect(!b35.contains("Beta") && !b35.contains("1.3 (") && !b35.contains("你"), "b35 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "35") == "1.2 (35)", "display 1.2 (35)")
     let b34 = (b34Release.notes + b34Release.sections.flatMap(\.items)).joined()
-    for phrase in ["修复部分设置二级页图标不动", "后台被暂停时实时活动提示回到前台继续", "后台中断提示", "已暂停", "45 秒",
+    for phrase in ["修好部分设置二级页图标不动", "后台被暂停时，实时活动会提示回到前台继续", "后台中断提示", "已暂停", "45 秒",
                    "不发通知", "六成", "1.2 (34)"] {
         expect(b34.contains(phrase), "b34 describes \(phrase)")
     }
@@ -908,8 +917,8 @@ do {
     expect(b30Release.build == 30 && b30Release.title == "1.2 Beta (30)" && b30Release.version == "1.2 Beta", "b30 is 1.2 Beta (30)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "30") == "1.2 Beta (30)", "display 1.2 Beta (30)")
     let b30 = (b30Release.notes + b30Release.sections.flatMap(\.items)).joined()
-    for phrase in ["不再发送任何通知", "静默", "3 秒", "视频进度", "分阶段图标", "本地答案缓存", "学习总览", "回到前台时显示欢迎",
-                   "不再停在已取消", "动效与触感", "减弱动态效果", "1.2 Beta (30)"] {
+    for phrase in ["应用不再发通知", "静默", "3 秒", "视频进度", "分阶段图标", "本地答案缓存", "学习总览", "回到前台时显示欢迎",
+                   "不再卡在已取消", "动效与触感", "减弱动态效果", "1.2 Beta (30)"] {
         expect(b30.contains(phrase), "b30 describes \(phrase)")
     }
     expect(!b30.contains("1.3") && !b30.contains("正式版"), "b30 stays 1.2 Beta")
@@ -1471,7 +1480,7 @@ do {
     for text in [RunNotices.cancelHint, RunNotices.aiFooter, RunNotices.autoSubmitNote, RunNotices.deepseekWebNote] {
         expect(!text.contains("你"), "用户 wording: \(text)")
     }
-    expect(RunNotices.aiFooter == "AI 回答仅供参考，相关风险与费用由用户自行承担，与开发者及原开源项目作者无关。", "AI footer verbatim")
+    expect(RunNotices.aiFooter == "AI 回答只供参考，相关风险和费用由用户自己承担，与开发者及原开源项目作者无关。", "AI footer verbatim")
     // 1.2 Beta (27): one line for the third-party DeepSeek web page, same 用户 / 开发者 terms.
     expect(RunNotices.deepseekWebNote.contains("DeepSeek 网页版") && RunNotices.deepseekWebNote.contains("第三方")
            && RunNotices.deepseekWebNote.contains("由用户自行承担") && RunNotices.deepseekWebNote.contains("与开发者及原开源项目作者无关"), "DeepSeek note")
@@ -1512,18 +1521,18 @@ do {
         // 账号 / 欢迎
         "最多 10 个", "左滑（或长按）",
         // AI / DeepSeek
-        "至少 12 个英文字符", "钥匙串", "受保护的文件", "默认 10", "默认 5", "逐个重试", "实验性", "默认关闭", "只保存在本机", "纯文字", "90 秒",
+        "至少要 12 个英文字符", "钥匙串", "受保护的文件", "默认 10", "默认 5", "逐个重试", "实验性", "默认关闭", "只保存在本机", "纯文字", "90 秒",
         "验证码", "风控", "切回 API", "考试始终使用 API", "比 API 慢", "不会自动反复重试", "退出登录", "第三方", "由用户自行承担",
         // 讨论
-        "原样复制最新的一条", "不超过 120 字", "不使用 DeepSeek 网页版", "不再回", "公开显示",
+        "原样复制最新的一条", "不超过 120 字", "不走 DeepSeek 网页版", "不再回", "公开显示",
         // 运行 / 通知 / 日志
-        "每 10 秒", "实时活动", "不发送任何通知", "不会请求通知权限", "不弹出、不响铃", "日志级别", "INFO / DEBUG / ERROR",
+        "每 10 秒", "实时活动", "不发送任何通知", "不会申请通知权限", "不弹出、不响铃", "日志级别", "INFO / DEBUG / ERROR",
         // 常见问题
-        "跳过读秒", "只留一个新账号", "确认两次", "无法撤销", "重新阅读并同意",
+        "跳过读秒", "只留一个新账号", "确认两次", "撤不回", "重新看并同意",
         // 1.2 Beta (29)
-        "无任务点标记的测验也作答", "共八个开关", "其他任务点里的题也作答（实验）", "识别本页题目并作答", "选是提交、选否保留答案", "滑动收纳底栏",
-        "上滑课程网页时底栏自动收起", "左右各摇两下", "再点一次底栏的「课程」就回到封面", "运行中再点不会切换",
-        "按文件内容识别格式", "只跳过它所在的那道题", "视频停在最后一秒", "只尝试一次", "改回用户设置的倍速", "不再写出答案",
+        "无任务点标记的测验也作答", "共八个开关", "其他任务点里的题也作答（实验）", "识别本页题目并作答", "选「是，提交」", "选「否，我自己提交」", "滑动收纳底栏",
+        "上滑课程网页时底栏自动收起", "左右各摇两下", "再点一次底栏的「课程」就能回到封面", "运行中再点不会切",
+        "按文件内容辨格式", "只跳过它所在的那道题", "视频停在最后一秒", "只试一次", "改回用户设的倍速", "不再写出答案",
     ] {
         expect(text.contains(phrase), "guide explains \(phrase)")
     }

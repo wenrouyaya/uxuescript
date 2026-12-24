@@ -121,6 +121,10 @@ private struct ScrollMovingKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct SettingsEntryTokenKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+
 extension EnvironmentValues {
     var pageVisit: PageVisit? {
         get { self[PageVisitKey.self] }
@@ -150,9 +154,18 @@ extension EnvironmentValues {
         get { self[ScrollMovingKey.self] }
         set { self[ScrollMovingKey.self] = newValue }
     }
+
+    /// 1.3 (47): bumped when a settings page is entered (root tab or pushed sub-page). Unlike the
+    /// AI drawer's unconditional replay, this starts a fresh *gated* visit: icons already on screen
+    /// play after the existing push/stagger timing, off-screen icons wait until they scroll in.
+    var settingsEntryToken: Int {
+        get { self[SettingsEntryTokenKey.self] }
+        set { self[SettingsEntryTokenKey.self] = newValue }
+    }
 }
 
 private struct PageVisitScope: ViewModifier {
+    var trigger: Int = 0
     @StateObject private var visit = PageVisit()
 
     func body(content: Content) -> some View {
@@ -160,12 +173,15 @@ private struct PageVisitScope: ViewModifier {
             .environment(\.pageVisit, visit)
             .environment(\.pageVisitToken, visit.token)
             .onAppear { visit.begin() }
+            .onChange(of: trigger) { _, _ in visit.begin() }
     }
 }
 
 extension View {
     /// A page whose icons / first title play once per visit (each appearance of the page is a visit).
-    func pageVisitScope() -> some View { modifier(PageVisitScope()) }
+    /// 1.3 (47): `trigger` makes a new visit explicit on tab entry / push instead of relying on
+    /// `onAppear` firing again. Icons still play only through the 60 % visibility gate.
+    func pageVisitScope(trigger: Int = 0) -> some View { modifier(PageVisitScope(trigger: trigger)) }
 }
 
 // MARK: Animated symbol

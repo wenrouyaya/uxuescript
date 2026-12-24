@@ -52,7 +52,7 @@ struct DrawerHeaderRow: View {
         // 1.3 (46): opening is a light tap, folding back is softer.
         .uxsHaptic(trigger: open) { _, new in new ? .light : .soft }
         .accessibilityValue(open ? "已展开" : "已收起")
-        .accessibilityHint(open ? "轻点收起" : "轻点展开")
+        .accessibilityHint(open ? "点一下收起" : "点一下展开")
     }
 }
 

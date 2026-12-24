@@ -192,11 +192,11 @@ enum SettingsLayout {
 
 /// 1.2 (31): short footers of the sub-pages (shown behind 「说明」, tap to expand).
 enum SettingsPageFooters {
-    static let root = "轻点一项进入；每页的说明默认收起，轻点「说明」展开。"
-    static let run = "课程设置改完自动保存，下次打开课程页面时生效。"
-    static let ai = "模型、接口和答题方式在「AI 设置」页；这里是任务点与提交的八个开关。"
-    static let master = "关闭后所有动画停止，各项保留原来的选择，重新打开后恢复；减弱动态效果时同样关闭。"
-    static let privacy = "称呼、日志和网页数据只存在本机；恢复出厂设置要确认两次，无法撤销。"
-    static let readCountdown = "「跳过读秒」默认关闭，确认弹窗仍需用户自己选择。"
-    static let iconMotion = "图标只在滚动到屏幕上时播放一次，轻点可重播。"
+    static let root = "点一项就能进去。每页的说明默认收着，想看再点「说明」。"
+    static let run = "课程设置改完自动保存，下次打开课程页生效。"
+    static let ai = "模型、接口和答题方式在「AI 设置」里；这页管任务点与提交的八个开关。"
+    static let master = "总开关一关，动画全停；分项会记住原选择，重开后按原样恢复。减弱动态效果时也全关。"
+    static let privacy = "称呼、日志和网页数据只留在本机。恢复出厂设置要确认两次，做了就撤不回。"
+    static let readCountdown = "「跳过读秒」默认关着；确认弹窗还是要自己点。"
+    static let iconMotion = "图标滑进屏幕才播一次，每次进入页面各播一遍。"
 }
