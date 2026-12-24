@@ -43,6 +43,7 @@ import top.wenrouyaya.uxs.core.KeepAlivePolicy
 import top.wenrouyaya.uxs.core.RunTally
 import top.wenrouyaya.uxs.core.Js
 import top.wenrouyaya.uxs.core.LogLevel
+import top.wenrouyaya.uxs.core.PageFlags
 import top.wenrouyaya.uxs.core.PageType
 import top.wenrouyaya.uxs.core.PlaybackSpeed
 import top.wenrouyaya.uxs.core.Resources
@@ -399,6 +400,8 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
     private fun noteResultConfirm(message: String) {
         val type = UrlClassifier.classify(webView.url)
         if (type != PageType.WORK && type != PageType.EXAM) return
+        // Android 1.0 (5): 「是否提交」 is an open question; the run ends only after the user's answer.
+        if (message.startsWith("答案已填写，是否提交？")) return
         if (message.startsWith("答案已填写") || message.startsWith("作业处理失败") || message.startsWith("考试处理失败")) {
             pageRun = null
             app.refreshRunningState()
@@ -529,6 +532,27 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
                 rate = (first["rate"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 1.0,
             )
         }
+    }
+
+    /** Android 1.0 (5) 「识别本页题目并作答」: runs manual-answer once in the course page. */
+    fun runManualAnswer() {
+        if (running) {
+            logWarn("[识别本页题目] 运行中不能手动识别")
+            return
+        }
+        val source = Resources.script("manual-answer")
+        if (source == null) {
+            logError("缺少内置脚本 manual-answer.js")
+            return
+        }
+        logInfo("[识别本页题目] 用户点按「识别本页题目并作答」")
+        webView.evaluateJavascript(source + "\n;undefined;", null)
+    }
+
+    /** Android 1.0 (5): answer the course script's `[uxs:flags?]` request with current switches. */
+    private fun answerPageFlags() {
+        val o = app.config.options
+        webView.evaluateJavascript(PageFlags.script(o.answerOtherTasks, o.autoSubmitExam, o.promptOnDetectedQuestions), null)
     }
 
     // MARK: Status (CourseRuntime::apply_status)
@@ -694,6 +718,7 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
             "plugin:log|log" -> {
                 val level = LogLevel.of(args["level"].intValue ?: 3)
                 val text = args["message"].stringValue ?: ""
+                if (text.startsWith("[uxs:flags?]")) answerPageFlags()
                 AppLog.log(level, text, "webview")
                 FillProgress.parse(text, label)?.let { fill = FillProgress.merge(fill, it) }
                 if (level == LogLevel.ERROR && runStartedAt != null) tally = tally.noting(text)

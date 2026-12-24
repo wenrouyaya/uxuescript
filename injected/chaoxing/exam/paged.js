@@ -7,6 +7,8 @@ import { readContext } from "@injected/chaoxing/questions/context.js";
 import { classifyQuestion } from "@injected/chaoxing/questions/extract.js";
 import { QuestionType } from "@injected/chaoxing/questions/types.js";
 import { SELECTORS } from "@injected/chaoxing/selectors.js";
+import { finishExamPaper } from "@injected/chaoxing/exam/submit.js";
+import { readPageSwitches } from "@injected/chaoxing/page-flags.js";
 const ANSWER_CARD_ENTRIES = ".topicNumber_list li[data-asq]";
 const page =
   /** @type {Window & typeof globalThis & {submitForm(save: boolean, submit: boolean, callback: () => void): void, getTheQuestionByStart(start: number, mode: string): void}} */ (
@@ -66,7 +68,7 @@ const assertExamSupported = () => {
 const startRun = async () => {
   if (
     !(await confirm(
-      "是否开始考试答题？先遍历采集整卷，再回到第一题填写并保存；不自动交卷。\n\n请先选择可用的模型并测试连接。含图片的题目需要当前模型支持视觉输入，否则图片可能被忽略；模型答案可能有误，请人工核对。",
+      "是否开始考试答题？先遍历采集整卷，再回到第一题填写并保存；填写完成后按「考试自动交卷」设置询问是否提交或直接交卷。\n\n请先选择可用的模型并测试连接。含图片的题目需要当前模型支持视觉输入，否则图片可能被忽略；模型答案可能有误，请人工核对。",
       { title: "考试开始", readSeconds: 5 },
     ))
   )
@@ -167,10 +169,11 @@ const finishExam = async (run, key) => {
           ? []
           : [item.id],
     );
-  await confirm(
-    `答案已填写并暂存，请核对答案后自行交卷；如有图片题，请确认当前模型具备视觉能力。\n\n如果发现大量题目未作答或未保存，可尝试在课程设置（Course）中调长等待时间（Delay），再重新填写；交卷前请检查并手动保存。${skipped.length ? `\n需人工处理的题号：${skipped.join("、")}` : ""}`,
-    { title: "考试答题已完成", readSeconds: 5 },
-  );
+  const switches = await readPageSwitches();
+  await finishExamPaper({
+    skipped,
+    autoSubmitExam: switches.autoSubmitExam,
+  });
 };
 
 /**
@@ -222,7 +225,7 @@ const finish = async (run, key) => {
 };
 
 /**
- * 通过页面翻题采集整卷，再返回首题填写和暂存，不自动交卷。
+ * 通过页面翻题采集整卷，再返回首题填写和暂存；1.3 Beta (41) 按「考试自动交卷」直接交卷或询问「是否提交？」。
  * 两遍进度在后端临时保存，导航后由重新注入的脚本恢复并继续。
  * @returns {Promise<void>}
  */

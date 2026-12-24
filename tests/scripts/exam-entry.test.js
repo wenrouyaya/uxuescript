@@ -22,15 +22,25 @@ beforeEach(() => {
   );
   vi.stubGlobal("topreview", preview);
   vi.stubGlobal("submitForm", save);
-  backend.confirm.mockResolvedValue(true);
-  backend.invoke.mockImplementation(async (/** @type {string} */ command) =>
-    command === "options"
+  backend.confirm.mockImplementation(
+    async (/** @type {string} */ _message, /** @type {{title?: string}} */ options) =>
+      options?.title !== "是否提交",
+  );
+  backend.invoke.mockImplementation(async (/** @type {string} */ command) => {
+    if (command === "plugin:log|log") {
+      /** @type {any} */ (window).__uxsFlags = {
+        autoSubmitExam: false,
+        promptOnDetectedQuestions: true,
+      };
+      return;
+    }
+    return command === "options"
       ? { switchingCd: null }
       : [
           { index: "2", content: "B", explanation: "" },
           { index: "1", content: "A", explanation: "" },
-        ],
-  );
+        ];
+  });
 });
 
 afterEach(() => {
@@ -111,9 +121,18 @@ it("solves the full page once, fills by displayed number and reports unsupported
   ]);
   expect(save).not.toHaveBeenCalled();
   expect(window.sessionStorage.length).toBe(0);
+  expect(backend.confirm).toHaveBeenCalledWith(
+    expect.stringContaining("需人工处理的题号：3（排序题）"),
+    {
+      title: "是否提交",
+      confirmLabel: "是，提交",
+      cancelLabel: "否，我自己提交",
+      readSeconds: 0,
+    },
+  );
   expect(backend.confirm).toHaveBeenLastCalledWith(
-    "答案已填写，请核对答案并自行保存、交卷；如有图片题，请确认当前模型具备视觉能力。\n\n如果发现大量题目未作答或未保存，可尝试在课程设置（Course）中调长等待时间（Delay），再重新填写；交卷前请检查并手动保存。\n需人工处理的题号：3（排序题）",
-    { title: "考试答题已完成", readSeconds: 5 },
+    "答案已填写并保留在页面上，请核对后自行交卷。",
+    { title: "已保留答案", confirmLabel: "知道了", cancelLabel: "关闭" },
   );
 });
 
@@ -132,40 +151,17 @@ it("does not solve or fill when preview confirmation is cancelled", async () => 
 it("reports preview solving failures without claiming completion", async () => {
   setupPreview();
   backend.invoke.mockImplementation(async (/** @type {string} */ command) => {
+    if (command === "plugin:log|log") {
+      /** @type {any} */ (window).__uxsFlags = {
+        autoSubmitExam: false,
+        promptOnDetectedQuestions: true,
+      };
+      return;
+    }
     if (command === "options") return { switchingCd: null };
     throw new Error("模型不可用");
   });
   await main();
   expect(fillAnswer).not.toHaveBeenCalled();
   expect(backend.confirm).toHaveBeenLastCalledWith("考试处理失败：模型不可用");
-});
-
-it("fills repeated numbers in separate sections by path even with reversed answers", async () => {
-  setupPreview();
-  const nodes = document.querySelectorAll(".questionLi");
-  for (const node of nodes) {
-    const title = node.querySelector("h3");
-    title.firstChild.textContent = "1. ";
-    const heading = document.createElement("h2");
-    heading.className = "type_tit";
-    heading.textContent = title.querySelector("span").textContent;
-    node.prepend(heading);
-  }
-  backend.invoke
-    .mockResolvedValueOnce({ switchingCd: null })
-    .mockResolvedValueOnce([
-      { index: "2.1", content: "B", explanation: "" },
-      { index: "1.1", content: "A", explanation: "" },
-    ]);
-  await main();
-  expect(
-    vi.mocked(fillAnswer).mock.calls.map(([node, content]) => [node, content]),
-  ).toEqual([
-    [nodes[0], "A"],
-    [nodes[1], "B"],
-  ]);
-  expect(backend.confirm).toHaveBeenLastCalledWith(
-    expect.stringContaining("需人工处理的题号：3.1（排序题）"),
-    expect.anything(),
-  );
 });

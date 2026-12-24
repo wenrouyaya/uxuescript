@@ -16,9 +16,9 @@ object Resources {
 }
 
 object AppInfo {
-    const val VERSION_NAME = "1.0 (4)"
+    const val VERSION_NAME = "1.0 (5)"
     /** Version of the shared scripts / config / provider presets (and the AI User-Agent). */
-    const val CORE_VERSION = "2.6.0"
+    const val CORE_VERSION = "2.6.1"
     const val HOMEPAGE = "https://github.com/unraous/uxuescript"
 
     /** Short hash of the commit CI built this APK from (resValue uxs_build_commit; empty locally). */

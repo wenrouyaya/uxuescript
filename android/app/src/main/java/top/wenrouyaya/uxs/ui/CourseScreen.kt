@@ -12,6 +12,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +74,11 @@ fun CourseScreen(model: AppModel) {
                     )
                     TextButton(onClick = { speedOpen = true }) {
                         Text(model.config.options.lockSpeed?.let { PlaybackSpeed.label(it) } ?: "倍速")
+                    }
+                    if (model.config.options.answerOtherTasks) {
+                        IconButton(onClick = { active?.runManualAnswer() }, enabled = active != null && !active.running) {
+                            Icon(Icons.Filled.Search, contentDescription = "识别本页题目并作答")
+                        }
                     }
                     IconButton(onClick = { guarded { active?.goBack() } }, enabled = active?.canBack == true) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "后退")

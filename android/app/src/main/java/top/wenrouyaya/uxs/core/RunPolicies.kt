@@ -6,17 +6,25 @@ package top.wenrouyaya.uxs.core
  * The injected scripts ask through the bridge `confirm` command (course start 「课程开始」 with
  * readSeconds 5, 作业 / 考试 start, mid-run and result notices, 提交前复核). With 「自动确认」 on they are
  * answered `true` at once, without a dialog and without any reading countdown, so a run never waits
- * for a tap (also with the screen off). The one exception is 「提交前复核」 when the user turned it on:
- * that confirm exists only to let the user decide, so it is still shown (with 跳过读秒 its button is
- * usable at once).
+ * for a tap (also with the screen off). Exceptions are confirms that exist only to let the user decide:
+ * 「提交前复核」 (when 「是否询问我提交」 is on), and since Android 1.0 (5) 「是否提交」 (考试自动交卷
+ * off) and 「检测到题目」 (检测到题目先提示 on); those are always shown (with 跳过读秒 usable at once).
  */
 object ConfirmPolicy {
     /** injected/chaoxing/questions/review.js REVIEW_TITLE. */
     const val REVIEW_TITLE = "提交前复核"
 
+    /** injected/chaoxing/exam/submit.js confirmExamSubmit: 考试自动交卷 off asks the user (Android 1.0 (5)). */
+    const val EXAM_SUBMIT_TITLE = "是否提交"
+
+    /** injected/chaoxing/course/chapter/tasks/other.js 检测到题目先提示: asks the user (Android 1.0 (5)). */
+    const val DETECTED_TITLE = "检测到题目"
+
     fun autoAccept(config: AppConfig, title: String?): Boolean {
         if (!config.general.autoConfirm) return false
         if (title == REVIEW_TITLE && config.options.reviewBeforeSubmit) return false
+        // These two always need the user's choice; 自动确认 only answers the page's own routine dialogs.
+        if (title == EXAM_SUBMIT_TITLE || title == DETECTED_TITLE) return false
         return true
     }
 

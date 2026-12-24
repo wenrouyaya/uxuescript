@@ -1,6 +1,6 @@
 // Bundles the desktop injected/ scripts unchanged into standalone IIFE files for the Android app.
 // Same as ios/tools/build-injected.mjs (virtual entry that imports `main` and calls it, `@injected`
-// alias), plus the two DeepSeek web entries since 1.0 (4); target is a current Chromium WebView.
+// alias), plus the DeepSeek web entries and the manual-answer script; target is a current Chromium WebView.
 import { readFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,8 @@ const entries = JSON.parse(readFileSync(join(injected, "entries.json"), "utf8"))
 const deepseekEntries = {
   "deepseek-web-adapter": "deepseek-web/adapter.js",
   "deepseek-web-bootstrap": "deepseek-web/bootstrap.js",
+  // Android 1.0 (5): 「识别本页题目并作答」 — run once by the toolbar button; never injected automatically.
+  "manual-answer": "chaoxing/manual-answer.js",
 };
 for (const [name, source] of Object.entries(deepseekEntries)) {
   if (name in entries) throw new Error(`entry ${name} already in entries.json`);

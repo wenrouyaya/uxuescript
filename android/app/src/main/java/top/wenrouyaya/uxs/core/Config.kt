@@ -16,8 +16,15 @@ data class OptionsConfig(
     val keepSpeedOnWatchDuration: Boolean = false,
     /** Android 1.0 (2): default ON (作业全部作答后自动提交), as in the user's iOS setup. */
     val autoSubmitWork: Boolean = true,
-    val reviewBeforeSubmit: Boolean = false,
+    /** Android 1.0 (5): 「是否询问我提交」 (原提交前复核), default ON; chapter quizzes never ask. */
+    val reviewBeforeSubmit: Boolean = true,
+    /** Android 1.0 (5): 「考试自动交卷」, default OFF; off asks 是否提交 first. */
+    val autoSubmitExam: Boolean = false,
+    /** Android 1.0 (5): 「检测到题目先提示」, default ON. */
+    val promptOnDetectedQuestions: Boolean = true,
     val answerUnmarkedQuiz: Boolean = false,
+    /** Android 1.0 (5): 「其他任务点里的题也作答（实验）」, default OFF. */
+    val answerOtherTasks: Boolean = false,
 )
 
 data class GeneralConfig(
@@ -117,10 +124,10 @@ object CourseOptionStops {
 /** JSON (de)serialization of [AppConfig]; missing / malformed fields fall back to defaults. */
 object ConfigCodec {
     /**
-     * 2 = Android 1.0 (2): 跳过读秒, 自动确认, 作业自动提交 and 后台保活 default ON. A config saved by
-     * 1.0 (1) (no `defaultsRevision`) gets these four switched ON once; later choices are kept.
+     * 2 = Android 1.0 (2): 跳过读秒, 自动确认, 作业自动提交 and 后台保活 default ON.
+     * 3 = Android 1.0 (5): 「是否询问我提交」 (reviewBeforeSubmit) default ON once; other v2 defaults unchanged.
      */
-    const val DEFAULTS_REVISION = 2
+    const val DEFAULTS_REVISION = 3
 
     fun encode(c: AppConfig): String {
         val o = c.options
@@ -141,7 +148,10 @@ object ConfigCodec {
                 "keepSpeedOnWatchDuration" to JsonPrimitive(o.keepSpeedOnWatchDuration),
                 "autoSubmitWork" to JsonPrimitive(o.autoSubmitWork),
                 "reviewBeforeSubmit" to JsonPrimitive(o.reviewBeforeSubmit),
+                "autoSubmitExam" to JsonPrimitive(o.autoSubmitExam),
+                "promptOnDetectedQuestions" to JsonPrimitive(o.promptOnDetectedQuestions),
                 "answerUnmarkedQuiz" to JsonPrimitive(o.answerUnmarkedQuiz),
+                "answerOtherTasks" to JsonPrimitive(o.answerOtherTasks),
             ),
             "general" to Js.obj(
                 "oldHome" to JsonPrimitive(g.oldHome),
@@ -187,9 +197,12 @@ object ConfigCodec {
         val defaults = OptionsConfig()
         val generalDefaults = GeneralConfig()
         val deviceDefaults = DeviceConfig()
-        // Saved before this revision: the new ON defaults replace the old saved OFF values once.
-        val upgrade = (root["defaultsRevision"].intValue ?: 1) < DEFAULTS_REVISION
-        fun upgraded(saved: Boolean?, fallback: Boolean): Boolean = if (upgrade) fallback else saved ?: fallback
+        val savedRevision = root["defaultsRevision"].intValue ?: 1
+        // Saved before revision 2: the 1.0 (2) ON defaults replace the old saved OFF values once.
+        val upgradeV2 = savedRevision < 2
+        // Saved before revision 3: 「是否询问我提交」 moves to ON once, without touching other choices.
+        val upgradeV3 = savedRevision < DEFAULTS_REVISION
+        fun upgraded(saved: Boolean?, fallback: Boolean): Boolean = if (upgradeV2) fallback else saved ?: fallback
         val o = root["options"]
         fun optDouble(e: JsonElement?, key: String, fallback: Double?): Double? {
             val obj = e as? JsonObject ?: return fallback
@@ -203,8 +216,11 @@ object ConfigCodec {
             autoDiscuss = o["autoDiscuss"].boolValue ?: false,
             keepSpeedOnWatchDuration = o["keepSpeedOnWatchDuration"].boolValue ?: false,
             autoSubmitWork = upgraded(o["autoSubmitWork"].boolValue, defaults.autoSubmitWork),
-            reviewBeforeSubmit = o["reviewBeforeSubmit"].boolValue ?: false,
-            answerUnmarkedQuiz = o["answerUnmarkedQuiz"].boolValue ?: false,
+            reviewBeforeSubmit = if (upgradeV3) defaults.reviewBeforeSubmit else o["reviewBeforeSubmit"].boolValue ?: defaults.reviewBeforeSubmit,
+            autoSubmitExam = o["autoSubmitExam"].boolValue ?: defaults.autoSubmitExam,
+            promptOnDetectedQuestions = o["promptOnDetectedQuestions"].boolValue ?: defaults.promptOnDetectedQuestions,
+            answerUnmarkedQuiz = o["answerUnmarkedQuiz"].boolValue ?: defaults.answerUnmarkedQuiz,
+            answerOtherTasks = o["answerOtherTasks"].boolValue ?: defaults.answerOtherTasks,
         )
         val g = root["general"]
         val general = GeneralConfig(

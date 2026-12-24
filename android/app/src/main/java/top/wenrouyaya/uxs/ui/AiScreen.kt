@@ -180,9 +180,12 @@ fun AiScreen(model: AppModel, onOpenPage: () -> Unit) {
         SwitchRow("讨论任务点自动回帖", o.autoDiscuss) { v -> model.update { it.copy(options = it.options.copy(autoDiscuss = v)) } }
         SwitchRow("观看时长任务保留倍速", o.keepSpeedOnWatchDuration) { v -> model.update { it.copy(options = it.options.copy(keepSpeedOnWatchDuration = v)) } }
         SwitchRow("作业全部作答后自动提交", o.autoSubmitWork) { v -> model.update { it.copy(options = it.options.copy(autoSubmitWork = v)) } }
-        SwitchRow("提交前复核", o.reviewBeforeSubmit) { v -> model.update { it.copy(options = it.options.copy(reviewBeforeSubmit = v)) } }
+        SwitchRow("是否询问我提交", o.reviewBeforeSubmit) { v -> model.update { it.copy(options = it.options.copy(reviewBeforeSubmit = v)) } }
+        SwitchRow("考试自动交卷", o.autoSubmitExam) { v -> model.update { it.copy(options = it.options.copy(autoSubmitExam = v)) } }
+        SwitchRow("检测到题目先提示", o.promptOnDetectedQuestions) { v -> model.update { it.copy(options = it.options.copy(promptOnDetectedQuestions = v)) } }
         SwitchRow("无任务点标记的测验也作答", o.answerUnmarkedQuiz) { v -> model.update { it.copy(options = it.options.copy(answerUnmarkedQuiz = v)) } }
-        Footnote("「作业全部作答后自动提交」默认开启，其余开关默认关闭；下次打开课程或作业页面时生效。章节测验填写完成后会自动提交；考试需要用户手动提交。模型答案可能有误，请用户自行核对。")
+        SwitchRow("其他任务点里的题也作答（实验）", o.answerOtherTasks) { v -> model.update { it.copy(options = it.options.copy(answerOtherTasks = v)) } }
+        Footnote("「作业全部作答后自动提交」「是否询问我提交」「检测到题目先提示」默认开启；「考试自动交卷」和「其他任务点里的题也作答（实验）」默认关闭；设置修改后，下次打开课程、作业或考试页面时生效。章节测验填完自动提交、不再询问；作业由前两项控制；考试由「考试自动交卷」控制。模型答案可能有误，请用户自行核对。")
         Text("", modifier = Modifier.padding(bottom = 24.dp), style = MaterialTheme.typography.bodySmall)
     }
 
