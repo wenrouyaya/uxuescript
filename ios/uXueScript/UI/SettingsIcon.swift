@@ -19,9 +19,9 @@ struct SettingsIcon: View {
     /// 1.3 (46): bumped by the enclosing AI drawer on every open; combined with `replay` so every row
     /// inside replays on the next open (the drawer content is rebuilt or kept with a new token).
     @Environment(\.drawerReplay) private var drawerReplay
-    /// 1.3.1 (48): in dark mode the badge gets a slightly brighter / more saturated fill and a
-    /// faint inner rim, while the glyph is a touch bolder and carries a soft shadow. Geometry,
-    /// animation, timing and the 60 % visibility gate stay untouched.
+    /// 1.3.2 (49): in dark mode the badge fill is muted and slightly darkened so the white glyph
+    /// carries the recognition instead of a glowing background. Geometry, animation, timing and
+    /// the 60 % visibility gate stay untouched.
     @Environment(\.colorScheme) private var colorScheme
 
     init(_ title: String, symbol: String, color: Color = .blue, replay: Int = 0, iconKey: String? = nil) {
@@ -47,13 +47,8 @@ struct SettingsIcon: View {
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(color)
-                        .saturation(colorScheme == .dark ? 1.12 : 1)
-                        .brightness(colorScheme == .dark ? 0.06 : 0)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(.white.opacity(colorScheme == .dark ? 0.16 : 0),
-                                              lineWidth: 0.5)
-                        }
+                        .saturation(colorScheme == .dark ? 0.75 : 1)
+                        .brightness(colorScheme == .dark ? -0.03 : 0)
                 )
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -68,14 +63,10 @@ struct SettingsIcon: View {
 struct TappableAnimatedSymbol: View {
     let symbol: String
     let id: String
-    /// 1.3.1 (48): plain tint-coloured icons get a small dark-mode lift too, so every icon in
-    /// the app stays readable against the dark glass without changing its size or animation.
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         // 1.2 (35): drawn as its own part icon too (was a whole-glyph clip = a shake).
         AnimatedSymbol(symbol: symbol, id: id, replay: 0, size: RowMetrics.plainPartIconSize)
-            .brightness(colorScheme == .dark ? 0.08 : 0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

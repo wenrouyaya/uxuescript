@@ -681,20 +681,22 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...48).reversed()), "every build 48 → 1, newest first")
+    expect(all.map(\.build) == Array((1...49).reversed()), "every build 49 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 48 && ReleaseHistory.current.notes.count == 3, "本次更新 = 1.3.1 (48)")
+    expect(ReleaseHistory.current.build == 49 && ReleaseHistory.current.notes.count == 3, "本次更新 = 1.3.2 (49)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45,
-        // 1.3 for 46–47, 1.3.1 from 48.
+        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 from 49.
         let expectedVersion: String
-        if release.build >= 48 {
+        if release.build >= 49 {
+            expectedVersion = "1.3.2"
+        } else if release.build >= 48 {
             expectedVersion = "1.3.1"
         } else if release.build >= 46 {
             expectedVersion = "1.3"
@@ -890,15 +892,25 @@ do {
     expect(!b47.contains("你") && !b47.contains("我们") && !b47.contains("正式版"), "b47 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "46") == "1.3 (46)", "display 1.3 (46)")
     // 1.3.1 (48): dark-mode icon pass across the app + transparent dark/tinted app icons.
-    let b48Release = ReleaseHistory.current
+    let b48Release = ReleaseHistory.all.first { $0.build == 48 }!
     expect(b48Release.build == 48 && b48Release.title == "1.3.1 (48)" && b48Release.version == "1.3.1" && b48Release.commit == "4906b21", "b48 is 1.3.1 (48) (stores its parent)")
     expect(b48Release.notes.count == 3, "b48 has three summary lines")
     let b48 = (b48Release.notes + b48Release.sections.flatMap(\.items)).joined()
-    for phrase in ["深色", "所有", "透明背景", "应用图标", "60%", "1.3.1 (48)", "已知问题", "还没上真机试"] {
+    for phrase in ["深色", "所有", "透明背景", "应用图标", "60%", "1.3.1 (48)", "已知问题", "已在真机使用", "签名配置", "1.3.2"] {
         expect(b48.contains(phrase), "b48 describes \(phrase)")
     }
     expect(!b48.contains("你") && !b48.contains("我们") && !b48.contains("正式版"), "b48 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3.1", build: "48") == "1.3.1 (48)", "display 1.3.1 (48)")
+    // 1.3.2 (49): mute the dark-mode badge fill and drop the extra plain-icon brightness.
+    let b49Release = ReleaseHistory.current
+    expect(b49Release.build == 49 && b49Release.title == "1.3.2 (49)" && b49Release.version == "1.3.2" && b49Release.commit == "bebbeeb", "b49 is 1.3.2 (49) (stores its parent)")
+    expect(b49Release.notes.count == 3, "b49 has three summary lines")
+    let b49 = (b49Release.notes + b49Release.sections.flatMap(\.items)).joined()
+    for phrase in ["深色", "0.75", "-3%", "荧光", "内描边", "白色图形", "60%", "1.3.2 (49)", "还没上真机试"] {
+        expect(b49.contains(phrase), "b49 describes \(phrase)")
+    }
+    expect(!b49.contains("你") && !b49.contains("我们") && !b49.contains("正式版"), "b49 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.3.2", build: "49") == "1.3.2 (49)", "display 1.3.2 (49)")
     expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "45") == "1.3 Beta (45)", "45 stays 1.3 Beta (45)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
     let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()

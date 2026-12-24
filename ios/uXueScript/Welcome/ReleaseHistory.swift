@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48 on; Info.plist CFBundleShortVersionString).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 49 { return "1.3.2" }
         if build >= 48 { return "1.3.1" }
         if build >= 46 { return "1.3" }
         if build >= 37 { return "1.3 Beta" }
@@ -94,6 +95,18 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 49, date: "2026-12-24", commit: "bebbeeb", notes: [
+            "应用内图标的深色底色压淡，去掉荧光感，让白色图形更突出",
+            "取消无底色图标的额外提亮，颜色恢复主题本色",
+            "版本号升到 1.3.2 (49)，并补全 1.3.1 (48) 的真机已知问题",
+        ], sections: [
+            ReleaseSection(kind: .improved, items: [
+                "深色模式图标再调：所有使用彩色圆角徽章的图标（设置根页与八个二级页、动画和实时活动设置项、AI 设置抽屉与各行、DeepSeek 页、学习总览卡片、关于入口）在深色模式下把底色饱和度从 1.12 降到 0.75、亮度从 +6% 改成 -3%，去掉 0.5pt 白色内描边；白色图形继续使用粗体和轻阴影，让图形本身更容易辨认。没有底色的主题色图标取消额外 +8% 提亮，恢复主题本色。浅色模式、28pt 徽章尺寸、行高、间距、图标动画管线、60% 可见门控、全部动画和减弱动态效果开关都不变。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版还没上真机试：已跑逻辑测试、图标审计和 CI 编译；深色图标底色是否不再发亮、白色图形是否更清楚，待真机确认。",
+            ]),
+        ]),
         BuildRelease(build: 48, date: "2026-12-24", commit: "4906b21", notes: [
             "深色模式下所有图标都提亮、加了一点饱和度和淡描边，看起来更清楚",
             "深色模式的应用图标改成透明背景，系统可以正常切到深色版了",
@@ -104,7 +117,7 @@ enum ReleaseHistory {
                 "深色与着色应用图标改为透明背景的 RGBA PNG：只保留 U 形与渡鸦图案，让 iOS 提供深色背景并正确显示深色版；浅色主图标保持原来的不透明 RGB 图，三套图标槽位和文件名不变。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "本版还没上真机试：已跑逻辑测试、图标审计和 CI 编译；深色图标是否明显更清楚、主屏应用图标能否随系统切到深色，待真机确认。",
+                "已在真机使用：主屏深色应用图标可正常显示，签名配置会影响深色变体是否保留；应用内图标的深色底色偏亮、有荧光感，已在 1.3.2 改成低饱和深色底。其余界面观感仍待确认。",
             ]),
         ]),
         BuildRelease(build: 47, date: "2026-12-24", commit: "2f1c9f5", notes: [
