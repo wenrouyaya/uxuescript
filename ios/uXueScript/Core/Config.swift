@@ -191,6 +191,13 @@ struct WelcomeConfig: Codable, Equatable {
     /// 1.2 Beta (30): 「回到前台时显示欢迎」 — how long in the background before the 欢迎回来 page shows
     /// again (default 3 分钟 = the earlier fixed rule; 不显示 = never).
     var welcomeReturn: WelcomeReturn = .standard
+    /// 1.3 Beta (45): 「进入应用时显示欢迎页」 — cold launch opens on the welcome page (default on).
+    /// Off = cold launch goes straight to the workspace.
+    var showWelcomeOnLaunch: Bool = true
+    /// 1.3 Beta (45): 「显示「欢迎回来」提示」 — plays the intro phase when the welcome page appears
+    /// (default on). Only available while `showWelcomeOnLaunch` is on; turning the welcome page off
+    /// also turns this off, so the prompt can never exist without the welcome page.
+    var showWelcomeIntro: Bool = true
 
     init() {}
 
@@ -206,6 +213,8 @@ struct WelcomeConfig: Codable, Equatable {
         courseWebTabBarMinimize = (try? c.decodeIfPresent(Bool.self, forKey: .courseWebTabBarMinimize)) ?? true
         telegramTabBar = (try? c.decodeIfPresent(Bool.self, forKey: .telegramTabBar)) ?? true
         welcomeReturn = (try? c.decodeIfPresent(WelcomeReturn.self, forKey: .welcomeReturn)) ?? .standard
+        showWelcomeOnLaunch = (try? c.decodeIfPresent(Bool.self, forKey: .showWelcomeOnLaunch)) ?? true
+        showWelcomeIntro = (try? c.decodeIfPresent(Bool.self, forKey: .showWelcomeIntro)) ?? true
     }
 }
 

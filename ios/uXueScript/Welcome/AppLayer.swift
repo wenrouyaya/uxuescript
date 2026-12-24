@@ -23,13 +23,17 @@ struct LayerState: Equatable {
     /// button does not.
     private(set) var introEntries = 0
 
-    /// Cold launch: welcome, unless a run was restored (then straight to the workspace).
-    mutating func launch(running: Bool) {
-        layer = running ? .workspace : .welcome
-        if layer == .welcome {
-            welcomeEntries += 1
-            introEntries += 1
+    /// Cold launch: welcome, unless a run was restored or the launch welcome page is switched off
+    /// (then straight to the workspace). 1.3 Beta (45): the 「欢迎回来」 intro is only counted when
+    /// the welcome page is on and its own intro switch is on.
+    mutating func launch(running: Bool, showWelcomePage: Bool = true, showWelcomeIntro: Bool = true) {
+        guard !running, showWelcomePage else {
+            layer = .workspace
+            return
         }
+        layer = .welcome
+        welcomeEntries += 1
+        if showWelcomeIntro { introEntries += 1 }
     }
 
     /// Returns true when the workspace is entered from the welcome area (「进去看看」/「回去看看」):
@@ -53,12 +57,13 @@ struct LayerState: Equatable {
 
     /// Back in the foreground: never forces the welcome area while any account is 运行中.
     /// 1.2 Beta (30): `threshold` = 「回到前台时显示欢迎」 (nil = 不显示; default 3 分钟 as before).
-    mutating func didBecomeActive(at date: Date, running: Bool, threshold: TimeInterval? = LayerState.welcomeAfterBackground) {
+    mutating func didBecomeActive(at date: Date, running: Bool, threshold: TimeInterval? = LayerState.welcomeAfterBackground,
+                                 showIntro: Bool = true) {
         defer { backgroundedAt = nil }
         guard let threshold, let since = backgroundedAt, !running, layer == .workspace,
               date.timeIntervalSince(since) >= threshold else { return }
         showWelcome()
-        introEntries += 1
+        if showIntro { introEntries += 1 }
     }
 }
 

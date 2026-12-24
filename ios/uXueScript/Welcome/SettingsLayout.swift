@@ -148,6 +148,8 @@ enum SettingsLayout {
         add("telegramTabBar", "灵动底栏图标", .welcome, welcomeSection)
         add("tabBarMinimize", "滑动收纳底栏", .welcome, welcomeSection)
         add("courseWebTabBarMinimize", "上滑课程网页时底栏自动收起", .welcome, welcomeSection)
+        add("showWelcomeOnLaunch", "进入应用时显示欢迎页", .welcome, welcomeSection)
+        add("showWelcomeIntro", "显示「欢迎回来」提示", .welcome, welcomeSection)
         add("welcomeReturn", "回到前台时显示欢迎", .welcome, welcomeSection)
         add("background", "背景配色", .welcome, welcomeSection)
         // 隐私与数据
@@ -183,7 +185,8 @@ enum SettingsLayout {
         "lockSpeed", "switchingCd", "muteWebview", "oldHome", "pageScrollFix", "keepScreenOn", "backgroundAudio",
         "pageKeepAlive", "skipCountdown", "autoDiscuss", "keepSpeedOnWatchDuration", "autoSubmitWork",
         "reviewBeforeSubmit", "autoSubmitExam", "promptOnDetectedQuestions", "answerUnmarkedQuiz", "answerOtherTasks", "nickname", "pageAnimations", "animationSpeed", "backgroundFlow",
-        "telegramTabBar", "tabBarMinimize", "courseWebTabBarMinimize", "welcomeReturn", "background", "logLevel",
+        "telegramTabBar", "tabBarMinimize", "courseWebTabBarMinimize", "showWelcomeOnLaunch", "showWelcomeIntro",
+        "welcomeReturn", "background", "logLevel",
     ] + FeatureCatalog.entries.map(\.id).filter { $0 != "answerCache" }
 }
 

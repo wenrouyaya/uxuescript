@@ -257,6 +257,14 @@ do {
     var l = LayerState()
     l.launch(running: false)
     expect(l.layer == .welcome && l.welcomeEntries == 1, "cold launch idle → welcome")
+    var offWelcome = LayerState()
+    offWelcome.launch(running: false, showWelcomePage: false)
+    expect(offWelcome.layer == .workspace && offWelcome.welcomeEntries == 0 && offWelcome.introEntries == 0,
+           "launch welcome page off → straight to workspace, no intro")
+    var quietWelcome = LayerState()
+    quietWelcome.launch(running: false, showWelcomePage: true, showWelcomeIntro: false)
+    expect(quietWelcome.layer == .welcome && quietWelcome.welcomeEntries == 1 && quietWelcome.introEntries == 0,
+           "welcome page on, intro off → welcome page directly")
     l.enterWorkspace()
     expect(l.layer == .workspace, "enter workspace")
     l.showWelcome()
@@ -308,6 +316,9 @@ do {
     var r = LayerState()
     r.launch(running: true)
     expect(r.introEntries == 0, "launch straight to workspace: no intro")
+    var noIntro = LayerState()
+    noIntro.launch(running: false, showWelcomePage: true, showWelcomeIntro: false)
+    expect(noIntro.layer == .welcome && noIntro.introEntries == 0, "welcome page without the intro switch")
     let t0 = Date(timeIntervalSince1970: 2_000_000)
     var a = LayerState()
     a.launch(running: false)
@@ -322,6 +333,9 @@ do {
     a.didEnterBackground(at: t0)
     a.didBecomeActive(at: t0.addingTimeInterval(9999), running: true)
     expect(a.layer == .workspace && a.introEntries == 2, "running: never welcome, never intro")
+    a.didEnterBackground(at: t0)
+    a.didBecomeActive(at: t0.addingTimeInterval(9999), running: false, showIntro: false)
+    expect(a.layer == .welcome && a.introEntries == 2, "return welcome page with intro off: no extra intro")
     var w = LayerState()
     w.launch(running: false)
     w.didEnterBackground(at: t0)
@@ -667,11 +681,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...44).reversed()), "every build 44 → 1, newest first")
+    expect(all.map(\.build) == Array((1...45).reversed()), "every build 45 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 44 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.3 Beta (44)")
+    expect(ReleaseHistory.current.build == 45 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.3 Beta (45)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
@@ -833,7 +847,7 @@ do {
     expect(!b43.contains("你") && !b43.contains("我们") && !b43.contains("正式版"), "b43 wording")
     // 1.3 Beta (44): native segmented overview menu + explicit crossfade, distinct solver header icon,
     // drawer icon replay gated by visibility, author renamed to the GitHub handle.
-    let b44Release = ReleaseHistory.current
+    let b44Release = all.first { $0.build == 44 }!
     expect(b44Release.build == 44 && b44Release.title == "1.3 Beta (44)" && b44Release.commit == "0b3e3b4", "b44 is 1.3 Beta (44) (stores its parent)")
     expect(b44Release.notes.count == 4, "b44 has four summary lines")
     let b44 = (b44Release.notes + b44Release.sections.flatMap(\.items)).joined()
@@ -841,6 +855,15 @@ do {
         expect(b44.contains(phrase), "b44 describes \(phrase)")
     }
     expect(!b44.contains("你") && !b44.contains("我们") && !b44.contains("正式版"), "b44 wording")
+    // 1.3 Beta (45): study overview native push + committed-layer crossfade, two launch welcome switches.
+    let b45Release = ReleaseHistory.current
+    expect(b45Release.build == 45 && b45Release.title == "1.3 Beta (45)" && b45Release.commit == "49d5d0d", "b45 is 1.3 Beta (45) (stores its parent)")
+    expect(b45Release.notes.count == 4, "b45 has four summary lines")
+    let b45 = (b45Release.notes + b45Release.sections.flatMap(\.items)).joined()
+    for phrase in ["学习总览", "原生导航", "双图层", "淡出", "淡入", "进入应用时显示欢迎页", "显示「欢迎回来」提示", "依赖", "置灰", "iOS 26+ SDK", "1.3 Beta (45)", "未在真机实测"] {
+        expect(b45.contains(phrase), "b45 describes \(phrase)")
+    }
+    expect(!b45.contains("你") && !b45.contains("我们") && !b45.contains("正式版"), "b45 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
     let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()
     for phrase in ["重绘免责声明图标（更圆润的举手手势）", "系统自带", "拇指", "绕手腕", "1.2 (36)"] {

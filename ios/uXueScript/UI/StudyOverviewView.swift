@@ -1,21 +1,20 @@
 import SwiftUI
 
 /// 1.2 (31, user 15:34): 「学习总览」 lives in the native 进度 tab — a labelled card shown while the switch
-/// is on (default off); tapping it opens the overview sheet. (b30 had an icon-only button in the 课程
+/// is on (default off); tapping it opens the overview page. (b30 had an icon-only button in the 课程
 /// toolbar, behind the cover and easy to miss; it is gone.) Nothing is sent to the course web view.
+/// 1.3 Beta (45): the overview is a native navigation push inside the 进度 tab's NavigationStack
+/// instead of a sheet, so its list height never reflows a presentation detent.
 struct StudyOverviewEntry: View {
     @EnvironmentObject private var app: AppModel
     let order: Int
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @State private var showing = false
-    @Namespace private var zoom
 
     var body: some View {
         if app.config.features.studyOverview {
-            let zoomOn = app.config.features.motion(\.zoomTransition, reduceMotion: systemReduceMotion)
             GlassSection(StudyOverviewText.title, footer: StudyOverviewText.entryFooter, order: order) {
-                Button {
-                    showing = true
+                NavigationLink {
+                    StudyOverviewView()
+                        .environmentObject(app)
                 } label: {
                     HStack(spacing: 8) {
                         SettingsIcon(StudyOverviewText.title, symbol: "list.bullet.rectangle.portrait.fill", color: .indigo)
@@ -31,27 +30,20 @@ struct StudyOverviewEntry: View {
                 .cellButton()
                 .iconRow()
                 .accessibilityIdentifier("studyOverviewEntry")
-                .zoomSource(zoomOn, id: "overview", in: zoom)
             }
-            .sheet(isPresented: $showing) {
-                StudyOverviewView()
-                    .environmentObject(app)
-                    .zoomTransition(zoomOn, id: "overview", in: zoom)
-            }
-            .uxsHaptic(.selection, trigger: showing)
         }
     }
 }
 
-/// 1.3 Beta (44): rewritten around native SwiftUI controls. The tab menu is a real system
-/// `Picker(.segmented)` (no custom hit-testing / GeometryReader indicator / 120 Hz timeline), and the
-/// list change is a small explicit crossfade on persistent containers (old list fading out, new list
-/// fading / rising in). The sheet detent is kept on a separate state that only changes after the clip,
-/// so the system sheet resize never cancels the transition.
+/// 1.3 Beta (45): rewritten as a native pushed page inside the 进度 tab's NavigationStack.
+/// No sheet, no presentation detents and no height locking: the list lives in a normal full-screen
+/// scroll view. The segmented picker stays a real system control. List switches use two committed
+/// layers: the old rows fade out while a freshly inserted new layer (initially transparent, 8 pt low)
+/// fades and rises in from its own `onAppear`, so SwiftUI cannot coalesce the hidden start pose with
+/// the animation start into a zero-frame jump.
 struct StudyOverviewView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var store = StudyOverviewStore.shared
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.motionClock) private var clock
     @Environment(\.displayScale) private var displayScale
@@ -60,19 +52,14 @@ struct StudyOverviewView: View {
     @State private var failed = false
     @State private var readToken = 0
 
-    // 1.3 Beta (44): explicit crossfade state. Persistent containers + `withAnimation` on opacity /
-    // offset keep this cheap (two view layers, no per-frame re-render loop, no row timers).
+    // 1.3 Beta (45): the outgoing copy is only kept while the crossfade runs. The incoming layer is
+    // keyed by `switchSerial`, so each switch creates a fresh view whose initial opacity is really 0
+    // and whose own `onAppear` starts the animation after that first pose has been committed.
     @State private var outgoingItems: [StudyOverviewItem] = []
     @State private var outgoingEmpty = false
-    @State private var outgoingOpacity: Double = 1
-    @State private var contentOpacity: Double = 1
-    @State private var contentOffset: CGFloat = 0
     @State private var switching = false
+    @State private var switchSerial = 0
     @State private var switchToken = 0
-    /// 1.2 (31): measured list height → content-sized sheet (can still be pulled to full height).
-    @State private var contentHeight: CGFloat = 0
-    /// 1.3 Beta (44): the height the sheet detent is actually using; changed only after a transition.
-    @State private var detentHeight: CGFloat = 0
 
     private var accountID: UUID? { app.activeSession?.id }
     /// 1.3 Beta (41): animations follow 「全部动画」 / 减弱动态效果 and 「动画速度」.
@@ -84,110 +71,70 @@ struct StudyOverviewView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            GlassPageStack {
-                GlassSection(StudyOverviewText.unfinished, footer: StudyOverviewText.footer, order: 0) {
-                    // One top-level VStack keeps the native picker and the list in a single GlassRow.
-                    VStack(alignment: .leading, spacing: 0) {
-                        Picker("项目类型", selection: kindBinding) {
-                            ForEach(StudyOverviewKind.allCases) { option in
-                                Text(option.title).tag(option)
-                            }
+        GlassPageStack {
+            GlassSection(StudyOverviewText.unfinished, footer: StudyOverviewText.footer, order: 0) {
+                // One top-level VStack keeps the native picker and the list in a single GlassRow.
+                VStack(alignment: .leading, spacing: 0) {
+                    Picker("项目类型", selection: kindBinding) {
+                        ForEach(StudyOverviewKind.allCases) { option in
+                            Text(option.title).tag(option)
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 4)
-                        .padding(.bottom, 10)
-                        .accessibilityIdentifier("studyOverviewKind")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
+                    .accessibilityIdentifier("studyOverviewKind")
 
-                        if let snapshot = accountID.flatMap({ store.snapshot($0) }) {
-                            ZStack(alignment: .topLeading) {
-                                if switching {
-                                    outgoingLayer
-                                        .allowsHitTesting(false)
-                                        .accessibilityHidden(true)
+                    if let snapshot = accountID.flatMap({ store.snapshot($0) }) {
+                        ZStack(alignment: .topLeading) {
+                            if switching {
+                                OverviewOutgoingLayer(items: outgoingItems,
+                                                      empty: outgoingEmpty,
+                                                      duration: duration,
+                                                      animated: animates) {
+                                    finishSwitch(switchToken)
                                 }
-                                newContent(snapshot)
-                                    .opacity(contentOpacity)
-                                    .offset(y: contentOffset)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                             }
-                            updatedRow(snapshot)
-                        } else {
-                            emptyRow(StudyOverviewText.empty)
+                            OverviewIncomingLayer(items: snapshot.items(kind),
+                                                  duration: duration,
+                                                  animated: animates)
+                                .id(switchSerial)
                         }
-                        if failed { failedRow }
-                    }
-                }
-            }
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, value in
-                if value != contentHeight { contentHeight = value }
-                // Only follow normal height changes while no transition owns the sheet.
-                if !switching && abs(value - detentHeight) > 0.5 { detentHeight = value }
-            }
-            .background { AmbientBackground(animated: false) }
-            .paletteTint()
-            .pageEntrance()
-            .navigationTitle(StudyOverviewText.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("完成") { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    if reading {
-                        ProgressView()
+                        updatedRow(snapshot)
                     } else {
-                        Button("刷新") { refresh() }
-                            .disabled(accountID == nil)
+                        emptyRow(StudyOverviewText.empty)
                     }
+                    if failed { failedRow }
                 }
             }
-            .uxsHaptic(.selection, trigger: kind)
-            .uxsHaptic(.success, trigger: readToken)
         }
-        // The detent value is intentionally independent from `switching`: it stays exactly where it
-        // was during the crossfade and moves only after the transition has finished.
-        .presentationDetents([.height(CGFloat(SheetFit.height(content: Double(detentHeight), chrome: 72, fallback: 360))), .large])
+        .background { AmbientBackground(animated: false) }
+        .paletteTint()
+        .pageEntrance()
+        .navigationTitle(StudyOverviewText.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if reading {
+                    ProgressView()
+                } else {
+                    Button("刷新") { refresh() }
+                        .disabled(accountID == nil)
+                }
+            }
+        }
+        .uxsHaptic(.selection, trigger: kind)
+        .uxsHaptic(.success, trigger: readToken)
     }
 
     // MARK: - Content
 
-    private var outgoingLayer: some View {
-        Group {
-            if outgoingEmpty {
-                emptyRow(StudyOverviewText.nothingOpen)
-            } else {
-                rowList(outgoingItems)
-            }
-        }
-        .opacity(outgoingOpacity)
-        .offset(y: -4 * (1 - outgoingOpacity))
-    }
-
-    @ViewBuilder
-    private func newContent(_ snapshot: StudyOverviewSnapshot) -> some View {
-        let items = snapshot.items(kind)
-        if items.isEmpty {
-            emptyRow(StudyOverviewText.nothingOpen)
-        } else {
-            rowList(items)
-        }
-    }
-
-    private func rowList(_ items: [StudyOverviewItem]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                OverviewRow(item: item, showsSeparator: index < items.count - 1)
-            }
-        }
-    }
-
     private func emptyRow(_ text: String) -> some View {
-        Text(text)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 12)
+        OverviewEmptyRow(text: text)
     }
 
     private func updatedRow(_ snapshot: StudyOverviewSnapshot) -> some View {
@@ -223,9 +170,8 @@ struct StudyOverviewView: View {
 
     // MARK: - Switching
 
-    /// 1.3 Beta (44): flip the kind at once, render the first frame with the new list at opacity 0
-    /// and the old list as an overlay, then let two native eased animations crossfade them. No
-    /// SwiftUI `transition` / `matchedGeometryEffect` / timeline loop is involved.
+    /// Capture the rows that are on screen, flip the native picker, then let the fresh incoming
+    /// layer play its own fade / rise while the outgoing copy fades away.
     private func select(_ option: StudyOverviewKind) {
         guard option != kind else { return }
         let snapshot = accountID.flatMap { store.snapshot($0) }
@@ -233,53 +179,25 @@ struct StudyOverviewView: View {
         let oldEmpty = oldItems.isEmpty
 
         switchToken += 1
-        let token = switchToken
-        // Snap anything still in flight before starting the new selection.
+        // Drop any still-running crossfade at once; the fresh layers start from clean state.
         switching = false
         outgoingItems = []
         outgoingEmpty = false
-        outgoingOpacity = 1
-        contentOpacity = 1
-        contentOffset = 0
 
         kind = option
-        guard animates, snapshot != nil else { return }
+        switchSerial += 1
 
-        let d = duration
+        guard animates, snapshot != nil else { return }
         outgoingItems = oldItems
         outgoingEmpty = oldEmpty
-        contentOpacity = 0
-        contentOffset = 8
         switching = true
+    }
 
-        // Let SwiftUI commit the new list in its hidden pose first; otherwise the first rendered
-        // frame can already be the end pose (the old zero-frame switch).
-        DispatchQueue.main.async {
-            guard switchToken == token else { return }
-            withAnimation(.easeOut(duration: d * 0.5)) {
-                outgoingOpacity = 0
-            }
-            withAnimation(.easeOut(duration: d).delay(d * 0.08)) {
-                contentOpacity = 1
-                contentOffset = 0
-            }
-        }
-
-        let total = d * 1.1 + 0.03
-        DispatchQueue.main.asyncAfter(deadline: .now() + total) {
-            guard switchToken == token else { return }
-            switching = false
-            outgoingItems = []
-            outgoingEmpty = false
-            outgoingOpacity = 1
-            contentOpacity = 1
-            contentOffset = 0
-            // Release the sheet height after the new list is the only layer left.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-                guard switchToken == token, !switching, contentHeight > 0 else { return }
-                if abs(detentHeight - contentHeight) > 0.5 { detentHeight = contentHeight }
-            }
-        }
+    private func finishSwitch(_ token: Int) {
+        guard token == switchToken, switching else { return }
+        switching = false
+        outgoingItems = []
+        outgoingEmpty = false
     }
 
     private func refresh() {
@@ -299,6 +217,102 @@ struct StudyOverviewView: View {
             }
             reading = false
         }
+    }
+}
+
+// MARK: - List layers
+
+private struct OverviewRows: View {
+    let items: [StudyOverviewItem]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                OverviewRow(item: item, showsSeparator: index < items.count - 1)
+            }
+        }
+    }
+}
+
+private struct OverviewEmptyRow: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 12)
+    }
+}
+
+/// The fresh layer whose initial hidden pose is its own state. Because the view is recreated with a
+/// new identity on each switch, `progress` really starts at 0 and `onAppear` animates it to 1.
+private struct OverviewIncomingLayer: View {
+    let items: [StudyOverviewItem]
+    let duration: TimeInterval
+    let animated: Bool
+    @State private var progress: Double = 0
+
+    var body: some View {
+        Group {
+            if items.isEmpty {
+                OverviewEmptyRow(text: StudyOverviewText.nothingOpen)
+            } else {
+                OverviewRows(items: items)
+            }
+        }
+        .opacity(animated ? progress : 1)
+        .offset(y: animated ? 8 * (1 - progress) : 0)
+        .onAppear {
+            guard animated else {
+                progress = 1
+                return
+            }
+            withAnimation(.easeOut(duration: duration).delay(duration * 0.06)) {
+                progress = 1
+            }
+        }
+    }
+}
+
+/// The previous list copy kept above the incoming layer only for the length of the crossfade.
+private struct OverviewOutgoingLayer: View {
+    let items: [StudyOverviewItem]
+    let empty: Bool
+    let duration: TimeInterval
+    let animated: Bool
+    let onFinished: () -> Void
+    @State private var opacity: Double = 1
+    @State private var finished = false
+
+    var body: some View {
+        Group {
+            if empty {
+                OverviewEmptyRow(text: StudyOverviewText.nothingOpen)
+            } else {
+                OverviewRows(items: items)
+            }
+        }
+        .opacity(opacity)
+        .offset(y: -4 * (1 - opacity))
+        .onAppear {
+            guard animated else {
+                complete()
+                return
+            }
+            withAnimation(.easeOut(duration: duration * 0.55),
+                          completionCriteria: .logicallyComplete) {
+                opacity = 0
+            } completion: {
+                complete()
+            }
+        }
+    }
+
+    private func complete() {
+        guard !finished else { return }
+        finished = true
+        onFinished()
     }
 }
 

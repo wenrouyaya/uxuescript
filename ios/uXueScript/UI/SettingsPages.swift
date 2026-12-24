@@ -434,6 +434,26 @@ struct WelcomeSettingsPage: View {
                                    welcome.courseWebTabBarMinimize = value
                                    app.setWelcome(welcome)
                                }))
+                // 1.3 Beta (45): 「进入应用时显示欢迎页」 and its dependent 「显示「欢迎回来」提示」.
+                // Turning the welcome page off also turns the prompt off; the prompt row is then
+                // disabled and shown off, so it can never be enabled without the welcome page.
+                BoolSettingRow(title: "进入应用时显示欢迎页", id: "showWelcomeOnLaunch", color: .orange,
+                               value: Binding(get: { app.config.welcome.showWelcomeOnLaunch }, set: { value in
+                                   var welcome = app.config.welcome
+                                   guard welcome.showWelcomeOnLaunch != value else { return }
+                                   welcome.showWelcomeOnLaunch = value
+                                   if !value { welcome.showWelcomeIntro = false }
+                                   app.setWelcome(welcome)
+                               }))
+                BoolSettingRow(title: "显示「欢迎回来」提示", id: "showWelcomeIntro", color: .purple,
+                               value: Binding(get: { app.config.welcome.showWelcomeOnLaunch && app.config.welcome.showWelcomeIntro }, set: { value in
+                                   var welcome = app.config.welcome
+                                   guard welcome.showWelcomeOnLaunch, welcome.showWelcomeIntro != value else { return }
+                                   welcome.showWelcomeIntro = value
+                                   app.setWelcome(welcome)
+                               }))
+                .disabled(!app.config.welcome.showWelcomeOnLaunch)
+                .opacity(app.config.welcome.showWelcomeOnLaunch ? 1 : 0.5)
                 // 1.2 Beta (30): 「回到前台时显示欢迎」 (default 3 分钟 = the earlier rule).
                 // 1.3 Beta (41): tapping open replays the wave icon (palm shakes left and right twice).
                 Menu {

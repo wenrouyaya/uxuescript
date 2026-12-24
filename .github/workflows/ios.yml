@@ -423,6 +423,14 @@ jobs:
           grep -q "reduceMotion ? nil : .spring(" ios/uXueScript/UI/SettingsDrawer.swift
           grep -q "app.config.features.animates(reduceMotion: systemReduceMotion)" ios/uXueScript/UI/AISettingsView.swift
           if grep -nE "symbolEffect|onTapGesture|Gesture\(" ios/uXueScript/UI/SettingsDrawer.swift ios/uXueScript/UI/ManualAnswer.swift | grep -vE "^[0-9]+: *//"; then exit 1; fi
+          # 1.3 Beta (45): study overview is a native pushed page (no sheet / detents); two launch welcome switches.
+          grep -q "NavigationLink {" ios/uXueScript/UI/StudyOverviewView.swift
+          if grep -nE "presentationDetents|\.sheet\(" ios/uXueScript/UI/StudyOverviewView.swift | grep -vE "^[0-9]+: *//"; then echo "study overview must be a native push page"; exit 1; fi
+          grep -q "var showWelcomeOnLaunch: Bool = true" ios/uXueScript/Core/Config.swift
+          grep -q "var showWelcomeIntro: Bool = true" ios/uXueScript/Core/Config.swift
+          grep -q "showWelcomeOnLaunch = (try? c.decodeIfPresent(Bool.self, forKey: .showWelcomeOnLaunch)) ?? true" ios/uXueScript/Core/Config.swift
+          grep -q "showWelcomeIntro = (try? c.decodeIfPresent(Bool.self, forKey: .showWelcomeIntro)) ?? true" ios/uXueScript/Core/Config.swift
+          grep -q "showWelcomePage: Bool = true, showWelcomeIntro: Bool = true" ios/uXueScript/Welcome/AppLayer.swift
           echo "guards ok"
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)

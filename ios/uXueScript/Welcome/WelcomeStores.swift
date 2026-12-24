@@ -37,10 +37,10 @@ final class LayerModel: ObservableObject {
 
     private init() {}
 
-    func launch(running: Bool) {
+    func launch(running: Bool, showWelcomePage: Bool = true, showWelcomeIntro: Bool = true) {
         guard !launched else { return }
         launched = true
-        state.launch(running: running)
+        state.launch(running: running, showWelcomePage: showWelcomePage, showWelcomeIntro: showWelcomeIntro)
         if state.introEntries > 0 { introBegan() }
         refreshGreeting()
     }
@@ -137,9 +137,10 @@ final class LayerModel: ObservableObject {
         state.didEnterBackground(at: Date())
     }
 
-    func didBecomeActive(running: Bool, threshold: TimeInterval? = LayerState.welcomeAfterBackground) {
+    func didBecomeActive(running: Bool, threshold: TimeInterval? = LayerState.welcomeAfterBackground,
+                         showIntro: Bool = true) {
         let before = state.introEntries
-        state.didBecomeActive(at: Date(), running: running, threshold: threshold)
+        state.didBecomeActive(at: Date(), running: running, threshold: threshold, showIntro: showIntro)
         if state.introEntries > before { introBegan() }
         refreshGreeting()
     }

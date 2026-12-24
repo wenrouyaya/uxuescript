@@ -4,7 +4,7 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (44: current) (the upstream script
+/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (45: current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -91,6 +91,31 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 45, date: "2026-12-24", commit: "49d5d0d", notes: [
+            "学习总览改为原生导航页面，列表切换重写为双图层过渡",
+            "新增「进入应用时显示欢迎页」和「显示「欢迎回来」提示」两个开关",
+            "「欢迎回来」提示依赖欢迎页，欢迎页关闭时同步关闭并置灰",
+            "新增原生菜单与页面只使用 iOS 26+ SDK",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "「设置 › 欢迎区与外观」新增两个独立原生开关：「进入应用时显示欢迎页」默认开启，关闭后冷启动直接进入工作区；「显示「欢迎回来」提示」默认开启，关闭后进入欢迎页时跳过文字提示，直接显示时钟和卡片。",
+                "两个开关的依赖关系：「进入应用时显示欢迎页」关闭时，「显示「欢迎回来」提示」自动关闭并置灰，不能单独启用；只启用欢迎页、关闭提示时，欢迎页直接显示。",
+                "「回到前台时显示欢迎」保持独立，继续控制后台返回是否显示欢迎页；提示开关关闭后，从后台返回欢迎页也不再播放该提示。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "学习总览从弹窗改为进度页内的原生导航推入页面，使用系统返回按钮和右滑返回；移除弹窗动态高度、内层导航栈和「完成」按钮，保留右上角「刷新」，页面全屏正常滚动。",
+                "学习总览保留原生分段菜单；切换时旧列表淡出，新列表由独立图层在已提交的透明起始帧后淡入上移，不再使用 120 Hz 循环或抢首帧的异步动画。",
+                "新增和重写的原生菜单、页面与转场只按 iOS 26+ SDK / API 编写，应用保持最低 iOS 26.0，不加入旧系统兼容分支。",
+                "版本号为 1.3 Beta (45)。",
+            ]),
+            ReleaseSection(kind: .fixed, items: [
+                "修复学习总览在弹窗中切换一直零帧的问题：去掉会重排高度的系统弹窗与高度约束，改由稳定页面容器承载列表切换，避免系统弹窗重排打断过渡。",
+                "修复「欢迎回来」提示与欢迎页无法分别控制的问题。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版未在真机实测：只跑了编译、出包自检和逻辑自测；学习总览过渡手感与启动欢迎开关待实测。",
+            ]),
+        ]),
         BuildRelease(build: 44, date: "2026-12-24", commit: "0b3e3b4", notes: [
             "学习总览菜单改用原生分段控件，重写过渡并消除卡顿",
             "AI 设置全页图标去重，模型列表逐项换色",

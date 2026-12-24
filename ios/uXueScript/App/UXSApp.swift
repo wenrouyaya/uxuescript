@@ -10,6 +10,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         AppModel.bootstrap()
+        // 1.3 Beta (45): choose the launch layer here, after the config has loaded and before the
+        // first scene body is built. Turning the launch welcome page off starts directly in the
+        // workspace (no welcome page or intro frame flashes).
+        let welcome = AppModel.shared.config.welcome
+        LayerModel.shared.launch(running: false,
+                                 showWelcomePage: welcome.showWelcomeOnLaunch,
+                                 showWelcomeIntro: welcome.showWelcomeOnLaunch && welcome.showWelcomeIntro)
         return true
     }
 }
@@ -23,14 +30,8 @@ struct UXSApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        // Decide the first layer before the first frame, so the welcome page starts in its
-        // 「欢迎回来」 intro phase instead of flashing its content first.
-        //
-        // Must NOT touch AppModel (or anything that creates a UIView) here: App.init runs inside
-        // `App.main()` BEFORE UIApplicationMain (build 13). Runs are never restored across
-        // launches, so `running` is always false at this point; RootView.onAppear calls launch
-        // again (no-op).
-        LayerModel.shared.launch(running: false)
+        // 1.3 Beta (45): the launch layer is decided by AppDelegate after the config has loaded,
+        // before the first scene body is built. No model / view work belongs in App.init.
     }
 
     var body: some Scene {
@@ -56,8 +57,10 @@ struct UXSApp: App {
                 RunActivityController.shared.applicationDidBecomeActive()
                 // Idle and away for a while → welcome area; never while an account is 运行中.
                 // 1.2 Beta (30): 「回到前台时显示欢迎」 (设置 › 欢迎区与外观, default 3 分钟).
+                let welcome = app.config.welcome
                 LayerModel.shared.didBecomeActive(running: app.anyRunning,
-                                                  threshold: app.config.welcome.welcomeReturn.seconds)
+                                                  threshold: welcome.welcomeReturn.seconds,
+                                                  showIntro: welcome.showWelcomeOnLaunch && welcome.showWelcomeIntro)
                 // Back on a visible 课程 page (its web content may have been dropped meanwhile).
                 app.webTabMaybeShown(layer: LayerModel.shared.layer)
             default:
@@ -137,7 +140,10 @@ struct RootView: View {
             // view is above every themed subtree and nothing sets a colour scheme anywhere).
             ThemeStore.shared.update(welcome: app.config.welcome, systemDark: scheme == .dark)
             BackgroundFlow.shared.set(enabled: app.config.features.animationSetting(app.config.welcome.backgroundFlow, reduceMotion: false))
-            LayerModel.shared.launch(running: app.anyRunning)
+            let welcome = app.config.welcome
+            LayerModel.shared.launch(running: app.anyRunning,
+                                     showWelcomePage: welcome.showWelcomeOnLaunch,
+                                     showWelcomeIntro: welcome.showWelcomeOnLaunch && welcome.showWelcomeIntro)
             // Build 25: the forced disclaimer comes up once the 「欢迎回来」 intro is over (one
             // run-loop turn later, outside this update).
             LayerModel.shared.whenIntroIdle {
