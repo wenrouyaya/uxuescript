@@ -318,6 +318,62 @@ private func nudge(_ v: Double, _ delay: Double) -> PartTrack { T(0, w(delay), o
 /// Visible only during the clip (`rest: 0` parts): appear at `delay`, hold, fade.
 private func flash(_ delay: Double, hold: Double = 0.18) -> PartTrack { T(0, w(delay), l(1, 0.05), w(hold), l(0, 0.14)) }
 
+/// 1.3 Beta (42): 「回到前台时显示欢迎」的整手剪影 — a single smooth closed silhouette on the 24 grid
+/// (tilted open hand, four splayed fingers, side thumb, rounded wrist). Redrawn after the Apple / Telegram
+/// flat-glyph look; one filled part so the whole hand rocks cleanly without parts drifting apart.
+private let waveHand: [PartPathCmd] = [
+    .move(9.97, 3.59),
+    .curve(9.76, 3.65, 9.59, 4.04, 9.54, 4.52),
+    .curve(9.49, 4.97, 9.57, 5.74, 9.65, 6.37),
+    .curve(9.73, 7, 9.92, 7.79, 9.98, 8.31),
+    .curve(10.06, 8.84, 10.14, 9.35, 10.08, 9.53),
+    .curve(10.04, 9.72, 9.89, 9.66, 9.7, 9.42),
+    .curve(9.51, 9.19, 9.23, 8.6, 8.95, 8.12),
+    .curve(8.67, 7.64, 8.33, 6.92, 8.04, 6.52),
+    .curve(7.73, 6.13, 7.37, 5.77, 7.14, 5.74),
+    .curve(6.92, 5.7, 6.71, 5.96, 6.66, 6.34),
+    .curve(6.61, 6.71, 6.72, 7.39, 6.84, 7.96),
+    .curve(6.95, 8.54, 7.23, 9.29, 7.34, 9.77),
+    .curve(7.46, 10.25, 7.58, 10.71, 7.53, 10.85),
+    .curve(7.49, 11, 7.3, 10.87, 7.05, 10.64),
+    .curve(6.8, 10.42, 6.39, 9.84, 6.06, 9.52),
+    .curve(5.73, 9.21, 5.3, 8.8, 5.04, 8.75),
+    .curve(4.8, 8.69, 4.59, 8.89, 4.55, 9.22),
+    .curve(4.51, 9.54, 4.65, 10.15, 4.83, 10.71),
+    .curve(5.01, 11.28, 5.35, 11.95, 5.63, 12.59),
+    .curve(5.91, 13.23, 6.23, 13.88, 6.52, 14.52),
+    .curve(6.83, 15.17, 7.09, 15.83, 7.41, 16.47),
+    .curve(7.71, 17.1, 8.01, 17.75, 8.39, 18.32),
+    .curve(8.79, 18.91, 9.22, 19.47, 9.73, 19.9),
+    .curve(10.24, 20.33, 10.86, 20.7, 11.47, 20.9),
+    .curve(12.1, 21.11, 12.82, 21.2, 13.47, 21.16),
+    .curve(14.12, 21.1, 14.8, 20.9, 15.37, 20.6),
+    .curve(15.94, 20.28, 16.47, 19.83, 16.89, 19.32),
+    .curve(17.32, 18.81, 17.64, 18.18, 17.92, 17.54),
+    .curve(18.2, 16.9, 18.38, 16.21, 18.57, 15.51),
+    .curve(18.76, 14.83, 18.92, 14.09, 19.07, 13.41),
+    .curve(19.21, 12.74, 19.39, 11.99, 19.45, 11.43),
+    .curve(19.49, 10.87, 19.5, 10.29, 19.37, 10.04),
+    .curve(19.25, 9.77, 18.93, 9.71, 18.65, 9.85),
+    .curve(18.36, 9.97, 17.97, 10.48, 17.66, 10.81),
+    .curve(17.34, 11.12, 17.04, 11.65, 16.78, 11.78),
+    .curve(16.52, 11.91, 16.29, 11.86, 16.09, 11.58),
+    .curve(15.89, 11.3, 15.73, 10.71, 15.6, 10.12),
+    .curve(15.46, 9.52, 15.38, 8.73, 15.28, 8.03),
+    .curve(15.18, 7.33, 15.12, 6.52, 14.98, 5.92),
+    .curve(14.84, 5.3, 14.64, 4.66, 14.43, 4.36),
+    .curve(14.23, 4.06, 13.93, 3.93, 13.72, 4.1),
+    .curve(13.53, 4.26, 13.36, 4.78, 13.24, 5.31),
+    .curve(13.14, 5.84, 13.14, 6.67, 13.1, 7.24),
+    .curve(13.06, 7.81, 13.06, 8.45, 12.99, 8.72),
+    .curve(12.91, 8.98, 12.8, 9.04, 12.66, 8.85),
+    .curve(12.52, 8.67, 12.35, 8.14, 12.17, 7.62),
+    .curve(11.98, 7.1, 11.79, 6.32, 11.55, 5.74),
+    .curve(11.33, 5.15, 11.04, 4.46, 10.78, 4.1),
+    .curve(10.51, 3.74, 10.17, 3.52, 9.97, 3.59),
+    .close,
+]
+
 private let thin = PartStyle.stroke(1.8)
 private let line = PartStyle.stroke(2.1)
 private let bold = PartStyle.stroke(2.4)
@@ -762,14 +818,26 @@ enum PartIconLibrary {
             part("波纹", arcPath(12, 8, 4.2, 200, 340), thin, pivot: (12, 8), rest: 0,
                  [.opacity: flash(0.22, hold: 0.12), .scale: T(0.5, w(0.22), o(1.5, 0.3), l(1, 0.001))]),
         ], summary: "手指先抬起蓄力，再用力点下去，指尖上方的波纹扩散一次"),
+        // 1.3 Beta (42): redrawn as ONE clean Apple / Telegram-style flat silhouette (tilted open hand, rounded
+        // wrist, splayed fingers, side thumb) instead of separate palm + finger strokes. The whole hand rocks
+        // around the lower palm; the arcs only flash on the side the hand is swinging towards.
         PartIcon(symbol: "hand.wave.fill", parts: [
-            part("手掌", [.rrect(x: 6, y: 9.5, w: 10, h: 12, r: 4)], .fill, pivot: (11, 21.5),
-                 [.rotation: T(0, o(18, 0.12), e(-16, 0.14), e(18, 0.14), e(-16, 0.14), sp(0, 0.24)), .scale: T(0.7, sp(1, 0.32))]),
-            part("手指", seg(8, 10, 7, 4.5) + seg(10.6, 9.6, 10.4, 3.2) + seg(13.2, 9.6, 13.6, 4) + seg(15.4, 11.5, 17, 7.4), PartStyle.stroke(2.4),
-                 pivot: (11, 21.5), [.rotation: T(0, o(18, 0.12), e(-16, 0.14), e(18, 0.14), e(-16, 0.14), sp(0, 0.24)), .scale: T(0.7, sp(1, 0.32))]),
-            part("动线一", arcPath(12, 10, 9, -60, -20), thin, rest: 0, [.opacity: flash(0.12, hold: 0.3)]),
-            part("动线二", arcPath(12, 10, 9, 200, 240), thin, rest: 0, [.opacity: flash(0.3, hold: 0.3)]),
-        ], summary: "手掌绕手腕左右各摇两下，两侧的动线一左一右闪现，像挥手打招呼"),
+            part("手掌", waveHand, .fill, pivot: (12, 16),
+                 [.rotation: T(0, o(18, 0.12), e(-16, 0.14), e(18, 0.14), e(-16, 0.14), sp(0, 0.24)),
+                  .scale: T(0.86, sp(1, 0.32))]),
+            part("右动线近", [.move(19.2, 6.6), .curve(20.1, 7.24, 20.55, 8.18, 20.55, 9.3)], PartStyle.stroke(1.5),
+                 alpha: 0.95, pivot: (12, 16), rest: 0,
+                 [.opacity: T(0, w(0.06), l(1, 0.05), w(0.07), l(0, 0.12), w(0.04), l(1, 0.05), w(0.08), l(0, 0.13))]),
+            part("右动线远", [.move(20.63, 5.33), .curve(21.83, 6.23, 22.43, 7.46, 22.43, 8.93)], PartStyle.stroke(1.25),
+                 alpha: 0.65, pivot: (12, 16), rest: 0,
+                 [.opacity: T(0, w(0.08), l(1, 0.05), w(0.07), l(0, 0.12), w(0.04), l(1, 0.05), w(0.08), l(0, 0.13))]),
+            part("左动线近", [.move(4.8, 6.98), .curve(4.2, 7.54, 3.86, 8.33, 3.79, 9.26)], PartStyle.stroke(1.45),
+                 alpha: 0.95, pivot: (12, 16), rest: 0,
+                 [.opacity: T(0, w(0.2), l(1, 0.05), w(0.06), l(0, 0.11), w(0.07), l(1, 0.05), w(0.07), l(0, 0.14))]),
+            part("左动线远", [.move(3.38, 5.93), .curve(2.63, 6.64, 2.25, 7.61, 2.25, 8.78)], PartStyle.stroke(1.2),
+                 alpha: 0.65, pivot: (12, 16), rest: 0,
+                 [.opacity: T(0, w(0.22), l(1, 0.05), w(0.06), l(0, 0.11), w(0.07), l(1, 0.05), w(0.07), l(0, 0.14))]),
+        ], summary: "整只手掌绕手腕左右各摇两下，摆向哪边就闪哪边的两道弧线，最后回弹稳住，像挥手打招呼"),
         PartIcon(symbol: "hare.fill", parts: [
             part("身体", [.move(4.5, 17), .curve(4.5, 12, 13, 10.8, 16, 13), .curve(18.4, 15, 16.6, 19, 11, 19), .curve(7.6, 19, 4.5, 19, 4.5, 17), .close],
                  .fill, pivot: (11, 19), [.y: T(0, o(-3, 0.14), sp(0, 0.24), w(0.04), o(-2, 0.12), sp(0, 0.26)), .rotation: T(0, o(-8, 0.14), sp(0, 0.24), w(0.04), o(-6, 0.12), sp(0, 0.26))]),

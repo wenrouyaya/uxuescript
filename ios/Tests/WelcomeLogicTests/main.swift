@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...41).reversed()), "every build 41 → 1, newest first")
+    expect(all.map(\.build) == Array((1...42).reversed()), "every build 42 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 41 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.3 Beta (41)")
+    expect(ReleaseHistory.current.build == 42 && ReleaseHistory.current.notes.count == 2, "本次更新 = 1.3 Beta (42)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
@@ -804,15 +804,24 @@ do {
     }
     expect(!b40.contains("你") && !b40.contains("我们"), "b40 wording")
     // 1.3 Beta (41): exam auto-submit / ask before submit, detection prompt, manual answer submits, overview motion, course web tab bar, wave icon.
-    let b41Release = ReleaseHistory.current
+    let b41Release = all.first { $0.build == 41 }!
     expect(b41Release.build == 41 && b41Release.title == "1.3 Beta (41)" && b41Release.commit == "a0cf858", "b41 is 1.3 Beta (41) (stores its parent)")
     let b41 = (b41Release.notes + b41Release.sections.flatMap(\.items)).joined()
     for phrase in ["考试自动交卷", "是否提交？", "整卷预览", "逐题模式", "检测到题目先提示", "是否开始作答？", "识别本页题目并作答", "是否询问我提交",
                    "只读取网页内容，不截图", "图片地址", "学习总览", "错开入场", "上滑课程网页时底栏自动收起", "系统原生", "不添加任何会抢点击的手势",
-                   "挥手", "左右各摇两下", "每个新提示", "原生弹入动画", "1.3 Beta (41)", "还没在真机上测过"] {
+                   "挥手", "左右各摇两下", "每个新提示", "原生弹入动画", "1.3 Beta (41)", "已在真机实测", "42 修复"] {
         expect(b41.contains(phrase), "b41 describes \(phrase)")
     }
     expect(!b41.contains("你") && !b41.contains("我们") && !b41.contains("正式版"), "b41 wording")
+    // 1.3 Beta (42): overview switch transition + Apple / Telegram-style wave silhouette & animation.
+    let b42Release = ReleaseHistory.current
+    expect(b42Release.build == 42 && b42Release.title == "1.3 Beta (42)" && b42Release.commit == "fae77e0", "b42 is 1.3 Beta (42) (stores its parent)")
+    expect(b42Release.notes.count == 2, "b42 has two summary lines")
+    let b42 = (b42Release.notes + b42Release.sections.flatMap(\.items)).joined()
+    for phrase in ["学习总览", "过渡动画", "零帧", "分段指示器", "挥手", "Apple", "Telegram", "扁平剪影", "左右各摇两下", "回弹", "相同的动画管线", "1.3 Beta (42)", "还没在真机上复测"] {
+        expect(b42.contains(phrase), "b42 describes \(phrase)")
+    }
+    expect(!b42.contains("你") && !b42.contains("我们") && !b42.contains("正式版"), "b42 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
     let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()
     for phrase in ["重绘免责声明图标（更圆润的举手手势）", "系统自带", "拇指", "绕手腕", "1.2 (36)"] {
@@ -2004,6 +2013,22 @@ do {
             if first.isFinite { starts.append(first) }
         }
         expect(Set(starts.map { ($0 * 100).rounded() }).count >= 2, "\(symbol): staggered parts")
+    }
+    // 1.3 Beta (42): 「回到前台时显示欢迎」 — one filled tilted-hand silhouette + four side arcs.
+    if let wave = PartIconLibrary.icon("hand.wave.fill"), let playedWave = PartIconLibrary.played["hand.wave.fill"] {
+        expect(wave.parts.count == 5 && wave.parts[0].name == "手掌", "b42 wave: one hand + four arcs")
+        expect(wave.parts.filter { $0.style == .fill }.count == 1, "b42 wave: hand is a single filled silhouette")
+        expect(wave.parts[0].tracks[.rotation]?.start == 0 && abs(wave.parts[0].value(.rotation, at: 0.12) - 18) < 0.01
+               && abs(wave.parts[0].value(.rotation, at: 0.26) + 16) < 0.01, "b42 wave: rocks right then left")
+        expect(wave.parts.dropFirst().allSatisfy { $0.restOpacity == 0 && $0.tracks[.opacity] != nil && $0.tracks.count == 1 },
+               "b42 wave: arcs only flash (opacity) and rest hidden")
+        expect(wave.parts[1].value(.opacity, at: 0.11) > 0.9 && wave.parts[3].value(.opacity, at: 0.11) < 0.05,
+               "b42 wave: right arcs flash on the right swing")
+        expect(wave.parts[3].value(.opacity, at: 0.25) > 0.9 && wave.parts[1].value(.opacity, at: 0.25) < 0.5,
+               "b42 wave: left arcs flash on the left swing")
+        expect(abs(playedWave.duration - wave.duration * IconMotion.pace) < 0.0001, "b42 wave: same pipeline pace as every icon")
+    } else {
+        expect(false, "b42 wave icon exists")
     }
     expect(Set(PartIconLibrary.icons.map(\.summary)).count == PartIconLibrary.icons.count, "every drawing moves its own way")
     // Curves and tracks.

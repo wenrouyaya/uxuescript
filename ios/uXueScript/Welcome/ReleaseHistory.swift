@@ -4,7 +4,7 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (41: current) (the upstream script
+/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (42: current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -91,6 +91,22 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 42, date: "2026-12-24", commit: "fae77e0", notes: [
+            "学习总览切换补上过渡动画，列表不再零帧跳变",
+            "「回到前台时显示欢迎」图标重绘为苹果式挥手剪影，挥手动画更自然",
+        ], sections: [
+            ReleaseSection(kind: .improved, items: [
+                "点开「回到前台时显示欢迎」时，整只手掌绕手腕左右各摇两下，摆向哪边就闪哪边的两道弧线，最后回弹稳住；使用与其它设置图标相同的动画管线、时长和刷新机制，跟随「全部动画 / 减弱动态效果 / 动画速度」。",
+                "版本号为 1.3 Beta (42)；「使用说明」里的挥手图标描述同步更新。",
+            ]),
+            ReleaseSection(kind: .fixed, items: [
+                "修复学习总览切换「课程 / 作业 / 考试」时内容瞬间跳变的问题：分段控件和列表收进卡片内的同一容器，切换时旧列表淡出，新列表逐行淡入并轻微上移，分段指示器滑到新位置；节奏仍跟随「动画速度」，关闭「全部动画」或开启「减弱动态效果」时不播放动画。",
+                "修复「回到前台时显示欢迎」图标形状不自然的问题：按 Apple / Telegram 的扁平剪影风格重绘为整只自然倾斜的手掌（圆润手腕、自然张开的手指、侧边拇指），不再用分块手形拼接。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版两处修复还没在真机上复测：只跑了编译、出包自检和逻辑自测，实际动画效果待实测。",
+            ]),
+        ]),
         BuildRelease(build: 41, date: "2026-12-24", commit: "a0cf858", notes: [
             "考试答完可选择自动交卷或先询问是否提交",
             "其他任务点认题前可先提示，手动识别填完也能提交",
@@ -110,7 +126,7 @@ enum ReleaseHistory {
                 "版本号为 1.3 Beta (41)；「使用说明」里「任务点与提交」「欢迎区与外观」两组已更新。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "本版新内容还没在真机上测过：只跑了编译、出包自检和改过的脚本自测，实际效果待实测。",
+                "本版其余功能已在真机实测，可正常使用；学习总览切换没有过渡动画和挥手图标不自然的问题已在 42 修复。",
             ]),
         ]),
         BuildRelease(build: 40, date: "2026-12-24", commit: "ffec4ab", notes: [

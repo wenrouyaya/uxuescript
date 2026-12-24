@@ -49,6 +49,7 @@ struct StudyOverviewView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.motionClock) private var clock
+    @Environment(\.displayScale) private var displayScale
     @Namespace private var segmentNS
     @State private var kind: StudyOverviewKind = .course
     @State private var reading = false
@@ -66,63 +67,30 @@ struct StudyOverviewView: View {
         NavigationStack {
             GlassPageStack {
                 GlassSection(StudyOverviewText.unfinished, footer: StudyOverviewText.footer, order: 0) {
-                    // 1.3 Beta (41): custom segmented control so the indicator slides (matched geometry)
-                    // instead of the system Picker redrawing the whole row; contents fade/stagger in below.
-                    HStack(spacing: 4) {
-                        ForEach(StudyOverviewKind.allCases) { option in
-                            Button {
-                                select(option)
-                            } label: {
-                                Text(option.title)
-                                    .font(.subheadline.weight(option == kind ? .semibold : .regular))
-                                    .foregroundStyle(option == kind ? Color.primary : Color.secondary)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 7)
-                                    .background {
-                                        if option == kind {
-                                            Capsule()
-                                                .fill(.ultraThinMaterial)
-                                                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6))
-                                                .matchedGeometryEffect(id: "studyOverviewSegment", in: segmentNS)
-                                        }
-                                    }
-                                    .contentShape(Capsule())
+                    // 1.3 Beta (42): keep the segmented control and the dynamic list in ONE top-level
+                    // view. GlassSection splits every top-level child into its own GlassRow through
+                    // Group(subviews:), which dropped the .id / .transition / per-row state from the
+                    // list and made a switch look like an instant frame. Inside this VStack SwiftUI
+                    // animates the real views: the indicator slides, old rows fade out, new rows
+                    // fade/rise in one after another.
+                    VStack(alignment: .leading, spacing: 0) {
+                        segmentControl
+                        if let snapshot = accountID.flatMap({ store.snapshot($0) }) {
+                            ZStack(alignment: .topLeading) {
+                                overviewContent(snapshot)
+                                    .id(kind)
+                                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(option == kind ? [.isSelected] : [])
-                        }
-                    }
-                    .padding(3)
-                    .background(Capsule().fill(Color.primary.opacity(0.07)))
-                    .animation(animates ? .snappy(duration: duration) : nil, value: kind)
-                    .accessibilityElement(children: .contain)
-                    if let snapshot = accountID.flatMap({ store.snapshot($0) }) {
-                        let items = snapshot.items(kind)
-                        if items.isEmpty {
-                            Text(StudyOverviewText.nothingOpen)
-                                .foregroundStyle(.secondary)
-                                .transition(.opacity)
+                            updatedRow(snapshot)
                         } else {
-                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                                OverviewRow(item: item, animates: animates, duration: duration,
-                                            delay: clock.stagger(0.045 * Double(min(index, 8))))
-                                    .id("\(kind.rawValue)|\(item.id)")
-                                    .transition(.opacity)
-                            }
+                            Text(StudyOverviewText.empty)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.vertical, 12)
                         }
-                        Text(StudyOverviewText.updated(snapshot.updatedAt) + (snapshot.skippedCourses > 0 ? "，\(snapshot.skippedCourses) 个列表未读到" : ""))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text(StudyOverviewText.empty)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if failed {
-                        Label(StudyOverviewText.failed, systemImage: "exclamationmark.triangle")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if failed {
+                            failedRow
+                        }
                     }
                 }
             }
@@ -153,8 +121,96 @@ struct StudyOverviewView: View {
         .presentationDetents([.height(CGFloat(SheetFit.height(content: Double(contentHeight), chrome: 72, fallback: 360))), .large])
     }
 
+    // 1.3 Beta (41): custom segmented control so the indicator slides (matched geometry);
+    // 1.3 Beta (42): lives inside the card's single VStack so matchedGeometryEffect is not split into
+    // separate GlassRows.
+    private var segmentControl: some View {
+        HStack(spacing: 4) {
+            ForEach(StudyOverviewKind.allCases) { option in
+                Button {
+                    select(option)
+                } label: {
+                    Text(option.title)
+                        .font(.subheadline.weight(option == kind ? .semibold : .regular))
+                        .foregroundStyle(option == kind ? Color.primary : Color.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .background {
+                            if option == kind {
+                                Capsule()
+                                    .fill(.ultraThinMaterial)
+                                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6))
+                                    .matchedGeometryEffect(id: "studyOverviewSegment", in: segmentNS)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(option == kind ? [.isSelected] : [])
+            }
+        }
+        .padding(3)
+        .background(Capsule().fill(Color.primary.opacity(0.07)))
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+        .animation(animates ? .snappy(duration: duration) : nil, value: kind)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func overviewContent(_ snapshot: StudyOverviewSnapshot) -> some View {
+        let items = snapshot.items(kind)
+        if items.isEmpty {
+            Text(StudyOverviewText.nothingOpen)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    OverviewRow(item: item, showsSeparator: index < items.count - 1,
+                                animates: animates, duration: duration,
+                                delay: clock.stagger(0.045 * Double(min(index, 8))))
+                }
+            }
+        }
+    }
+
+    private func updatedRow(_ snapshot: StudyOverviewSnapshot) -> some View {
+        VStack(spacing: 0) {
+            hairline
+            Text(StudyOverviewText.updated(snapshot.updatedAt) + (snapshot.skippedCourses > 0 ? "，\(snapshot.skippedCourses) 个列表未读到" : ""))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+        }
+    }
+
+    private var failedRow: some View {
+        VStack(spacing: 0) {
+            hairline
+            Label(StudyOverviewText.failed, systemImage: "exclamationmark.triangle")
+                .font(.footnote)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
+        }
+    }
+
+    private var hairline: some View {
+        Rectangle()
+            .fill(Color(.separator))
+            .frame(height: 1 / max(displayScale, 1))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     /// 1.3 Beta (41): keep the old rows in the hierarchy until the new ones fade in (SwiftUI's opacity
     /// transition), and let the segmented indicator slide via matchedGeometryEffect.
+    /// 1.3 Beta (42): the whole animation rides one transaction — old rows fade out, the new list's rows
+    /// fade/rise in with their own stagger, and the indicator slides on the same curve.
     private func select(_ option: StudyOverviewKind) {
         guard option != kind else { return }
         if animates {
@@ -186,18 +242,36 @@ struct StudyOverviewView: View {
 
 private struct OverviewRow: View {
     let item: StudyOverviewItem
+    var showsSeparator = false
     var animates = false
     var duration: TimeInterval = 0.3
     var delay: TimeInterval = 0
+    @Environment(\.displayScale) private var displayScale
     @State private var shown = false
 
     var body: some View {
         content
+            .padding(.vertical, 12)
+            .overlay(alignment: .bottom) {
+                if showsSeparator {
+                    Rectangle()
+                        .fill(Color(.separator))
+                        .frame(height: 1 / max(displayScale, 1))
+                        .opacity(animates && !shown ? 0 : 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .opacity(animates && !shown ? 0 : 1)
             .offset(y: animates && !shown ? 10 : 0)
             .onAppear {
+                guard !shown else { return }
                 guard animates else { shown = true; return }
-                withAnimation(.easeOut(duration: duration).delay(delay)) { shown = true }
+                // 1.3 Beta (42): let the first (hidden) frame be laid out before animating, otherwise
+                // a row inserted inside the switch transaction can start already at its end state.
+                DispatchQueue.main.async {
+                    withAnimation(.easeOut(duration: duration).delay(delay)) { shown = true }
+                }
             }
     }
 
@@ -231,6 +305,5 @@ private struct OverviewRow: View {
                     .lineLimit(1)
             }
         }
-        .padding(.vertical, 4)
     }
 }

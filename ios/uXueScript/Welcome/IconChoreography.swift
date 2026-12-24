@@ -250,7 +250,7 @@ enum IconChoreography {
         "dock.rectangle": IconChoreo(scale: [k(0.9, 0.1), s(1.08, 0.16), s(1, 0.26)], x: [k(-2, 0.12), s(2.5, 0.16), s(0, 0.28)],
                                      summary: "底栏图标先一缩，再左右滑一下像选中块在底栏里移动，回弹落定"),
         "hand.wave.fill": IconChoreo(rotation: [k(18, 0.12), k(-16, 0.14), k(18, 0.14), k(-16, 0.14), s(0, 0.26)], y: hop(2), anchor: .bottom,
-                                     summary: "手掌抬起，绕手腕左右各摇两下，像挥手打招呼"),
+                                     summary: "整只手掌绕手腕左右各摇两下，两侧动线跟摆向闪现，像挥手打招呼"),
         "paintpalette.fill": IconChoreo(steps: [fx(0.1, .bounceUp)], rotation: [k(-18, 0.16), s(10, 0.2), s(0, 0.3)],
                                         summary: "调色盘转一下，盘上的颜料点按层依次跳起"),
         // ── 隐私与数据
