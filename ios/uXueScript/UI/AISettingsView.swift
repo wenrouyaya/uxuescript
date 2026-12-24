@@ -66,6 +66,17 @@ struct AISettingsView: View {
     private var provider: LLMProvider? { app.activeProvider }
     private var providerID: String { app.activeProviderID }
 
+    /// 1.3 Beta (44): model names come and go, so every model row keeps the same model glyph and
+    /// takes the next colour of this palette instead (no two adjacent rows look the same).
+    private static let modelIconColors: [Color] = [
+        .indigo, .blue, .teal, .green, .orange, .purple, .pink, .red, .brown, .cyan,
+    ]
+
+    private func modelIconColor(_ index: Int) -> Color {
+        let colors = Self.modelIconColors
+        return colors[((index % colors.count) + colors.count) % colors.count]
+    }
+
     var body: some View {
         NavigationStack {
             page
@@ -198,7 +209,7 @@ struct AISettingsView: View {
         let open = isOpen(.provider)
         return GlassSection(nil, footer: open ? providerFooter : nil, order: 1) {
             DrawerHeaderRow(title: AIDrawer.provider.title, summary: providerSummary, open: open,
-                            symbol: "square.stack.3d.up.fill", color: .purple) { toggleDrawer(.provider) }
+                            symbol: "square.grid.2x2.fill", color: .purple) { toggleDrawer(.provider) }
             if open {
                 providerRows
                 modelRows
@@ -265,7 +276,7 @@ struct AISettingsView: View {
                     } label: {
                         HStack {
                             SettingsIcon(model, symbol: "square.stack.3d.up.fill",
-                                         color: provider.chosenModel == index ? .indigo : .purple)
+                                         color: modelIconColor(index))
                                 .foregroundStyle(.primary)
                             Spacer()
                             if provider.chosenModel == index {
@@ -300,7 +311,7 @@ struct AISettingsView: View {
                         }
                     } label: {
                         HStack(spacing: 8) {
-                            SettingsIcon("从 Ollama 获取模型列表", symbol: "arrow.clockwise", color: .blue)
+                            SettingsIcon("从 Ollama 获取模型列表", symbol: "arrow.up.and.down.circle.fill", color: .blue)
                             if fetching { ProgressView().controlSize(.small) }
                         }
                     }
@@ -326,7 +337,7 @@ struct AISettingsView: View {
         let open = isOpen(.connection)
         return GlassSection(nil, footer: open ? "\(SettingsFooters.connection)\n\(RunNotices.aiFooter)" : nil, order: 3) {
             DrawerHeaderRow(title: AIDrawer.connection.title, summary: connectionSummary, open: open,
-                            symbol: "lock.shield.fill", color: .green) { toggleDrawer(.connection) }
+                            symbol: "checkmark.seal.fill", color: .green) { toggleDrawer(.connection) }
             if open, let provider {
                 let editable = provider.isCustom || providerID == "ollama"
                 LabeledContent {
@@ -400,7 +411,7 @@ struct AISettingsView: View {
         let open = isOpen(.global)
         return GlassSection(nil, footer: open ? SettingsFooters.global : nil, order: 4) {
             DrawerHeaderRow(title: AIDrawer.global.title, summary: globalSummary, open: open,
-                            symbol: "gauge.with.dots.needle.67percent", color: .teal) { toggleDrawer(.global) }
+                            symbol: "timer", color: .teal) { toggleDrawer(.global) }
             if open { globalRows }
         }
         .environment(\.rowIconNamespace, AIDrawer.global.iconNamespace)

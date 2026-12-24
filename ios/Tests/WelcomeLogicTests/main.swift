@@ -837,7 +837,7 @@ do {
     expect(b44Release.build == 44 && b44Release.title == "1.3 Beta (44)" && b44Release.commit == "0b3e3b4", "b44 is 1.3 Beta (44) (stores its parent)")
     expect(b44Release.notes.count == 4, "b44 has four summary lines")
     let b44 = (b44Release.notes + b44Release.sections.flatMap(\.items)).joined()
-    for phrase in ["学习总览", "系统原生分段控件", "淡出", "淡入", "卡顿", "答题方式", "checklist", "play.circle.fill", "60%", "收起后再次展开", "wenrouyaya", "1.3 Beta (44)", "未在真机实测"] {
+    for phrase in ["学习总览", "系统原生分段控件", "淡出", "淡入", "卡顿", "答题方式", "checklist", "play.circle.fill", "全页图标去重", "模型列表", "轮换颜色", "60%", "收起后再次展开", "wenrouyaya", "1.3 Beta (44)", "未在真机实测"] {
         expect(b44.contains(phrase), "b44 describes \(phrase)")
     }
     expect(!b44.contains("你") && !b44.contains("我们") && !b44.contains("正式版"), "b44 wording")
@@ -1995,6 +1995,12 @@ do {
     for row in IconRowCatalog.rows where !row.symbol.hasPrefix("(") {
         expect(PartIconLibrary.icon(row.symbol) != nil, "\(row.page) 「\(row.title)」: part icon")
     }
+    // 1.3 Beta (44): AI 设置 fixed icons are unique; only the dynamic model list keeps one glyph (and changes colour per row).
+    let aiRows = IconRowCatalog.rows.filter { $0.page == "AI 设置（标签页）" }
+    let aiFixed = aiRows.filter { $0.title != "模型（每个条目）" }
+    expect(aiFixed.count >= 17, "AI settings has all fixed rows (\(aiFixed.count))")
+    expect(Set(aiFixed.map(\.symbol)).count == aiFixed.count, "AI settings fixed icons are unique")
+    expect(!aiFixed.contains { $0.symbol == "square.stack.3d.up.fill" }, "model glyph is reserved for the dynamic model list")
     expect(Set(PartIconLibrary.rootSymbols) == Set(SettingsPage.allCases.map(\.symbol)), "every 设置 root row is part-drawn")
     var motionRowSymbols = Set<String>(SettingsSymbols.fixedRows.values)
     for entry in FeatureCatalog.entries where entry.group == .motion { motionRowSymbols.insert(entry.symbol) }

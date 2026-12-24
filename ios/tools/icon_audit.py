@@ -264,6 +264,39 @@ for f, src in drawer_sources.items():
 if "ForEach(FeatureCatalog.entries(in: .ai)" in SOURCES["FeatureSettings.swift"]:
     feature_group_rows("AnswerCacheSection", "ai", "UI/FeatureSettings.swift · AnswerCacheSection")
 
+# 1.3 Beta (44): AI 设置整页图标去重. Every fixed row (including DeepSeek rows and drawer headers)
+# must have its own symbol; only the dynamic model list may repeat its glyph, and then each row
+# changes colour instead.
+ai_fixed = []
+for f in ("UI/AISettingsView.swift", "UI/FeatureSettings.swift", "UI/SettingsDrawer.swift", "DeepSeek/DeepSeekViews.swift"):
+    src = SOURCES.get(f) or read(f)
+    for m in re.finditer(r'SettingsIcon\("([^"]+)", symbol: "([^"]+)"', src):
+        ai_fixed.append((m.group(1), m.group(2), f))
+for f, src in drawer_sources.items():
+    for m in re.finditer(r'DrawerHeaderRow\(([^;]*?)\)\s*(?:\{|\n)', src, re.S):
+        call = m.group(1)
+        sm = re.search(r'symbol: "([^"]+)"', call)
+        dm = re.search(r'AIDrawer\.(\w+)\.title', call)
+        if sm and dm and dm.group(1) in drawer_titles:
+            ai_fixed.append((drawer_titles[dm.group(1)], sm.group(1), f))
+for fid, title, symbol, group in FEATURES:
+    if group == "ai":
+        ai_fixed.append((title, symbol, "Welcome/Features.swift"))
+ai_seen = {}
+for title, symbol, where in ai_fixed:
+    if symbol in ai_seen:
+        other = ai_seen[symbol]
+        problems.append(f"AI 设置图标重复: 「{title}」与「{other[0]}」都用 {symbol} ({where} / {other[1]})")
+    else:
+        ai_seen[symbol] = (title, where)
+model_glyphs = set(re.findall(r'SettingsIcon\(model, symbol: "([^"]+)"', SOURCES["AISettingsView.swift"] + read("DeepSeek/DeepSeekViews.swift")))
+for symbol in sorted(model_glyphs):
+    if symbol in ai_seen:
+        other = ai_seen[symbol]
+        problems.append(f"AI 设置模型图标 {symbol} 与「{other[0]}」重复 ({other[1]})")
+if "modelIconColor(index)" not in SOURCES["AISettingsView.swift"] or "modelIconColors" not in SOURCES["AISettingsView.swift"]:
+    problems.append("AI 设置模型列表没有按条目换颜色")
+
 # 1.3 Beta (38): 「灵动底栏图标」 tabs (system TabView; images rendered by UI/AnimatedTabIcons.swift).
 tab_src = read("UI/AnimatedTabIcons.swift")
 app_src = read("App/UXSApp.swift")
