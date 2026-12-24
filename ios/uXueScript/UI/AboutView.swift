@@ -71,7 +71,7 @@ struct AboutView: View {
                     }
                 }
                 .cellButton()
-                LabeledContent("作者", value: "柔温温 · Hark")
+                LabeledContent("作者", value: "wenrouyaya")
                 LabeledContent("脚本版本", value: AppInfo.coreVersion)
                 Link(destination: URL(string: AppInfo.homepage)!) {
                     HStack {

@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...43).reversed()), "every build 43 → 1, newest first")
+    expect(all.map(\.build) == Array((1...44).reversed()), "every build 44 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 43 && ReleaseHistory.current.notes.count == 3, "本次更新 = 1.3 Beta (43)")
+    expect(ReleaseHistory.current.build == 44 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.3 Beta (44)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
@@ -823,7 +823,7 @@ do {
     }
     expect(!b42.contains("你") && !b42.contains("我们") && !b42.contains("正式版"), "b42 wording")
     // 1.3 Beta (43): explicit frame-driven overview transition, Apple-style 3-spoke gear, iOS privacy hand wave, AI row icons.
-    let b43Release = ReleaseHistory.current
+    let b43Release = all.first { $0.build == 43 }!
     expect(b43Release.build == 43 && b43Release.title == "1.3 Beta (43)" && b43Release.commit == "3624e0b", "b43 is 1.3 Beta (43) (stores its parent)")
     expect(b43Release.notes.count == 3, "b43 has three summary lines")
     let b43 = (b43Release.notes + b43Release.sections.flatMap(\.items)).joined()
@@ -831,6 +831,16 @@ do {
         expect(b43.contains(phrase), "b43 describes \(phrase)")
     }
     expect(!b43.contains("你") && !b43.contains("我们") && !b43.contains("正式版"), "b43 wording")
+    // 1.3 Beta (44): native segmented overview menu + explicit crossfade, distinct solver header icon,
+    // drawer icon replay gated by visibility, author renamed to the GitHub handle.
+    let b44Release = ReleaseHistory.current
+    expect(b44Release.build == 44 && b44Release.title == "1.3 Beta (44)" && b44Release.commit == "0b3e3b4", "b44 is 1.3 Beta (44) (stores its parent)")
+    expect(b44Release.notes.count == 4, "b44 has four summary lines")
+    let b44 = (b44Release.notes + b44Release.sections.flatMap(\.items)).joined()
+    for phrase in ["学习总览", "系统原生分段控件", "淡出", "淡入", "卡顿", "答题方式", "checklist", "play.circle.fill", "60%", "收起后再次展开", "wenrouyaya", "1.3 Beta (44)", "未在真机实测"] {
+        expect(b44.contains(phrase), "b44 describes \(phrase)")
+    }
+    expect(!b44.contains("你") && !b44.contains("我们") && !b44.contains("正式版"), "b44 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
     let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()
     for phrase in ["重绘免责声明图标（更圆润的举手手势）", "系统自带", "拇指", "绕手腕", "1.2 (36)"] {

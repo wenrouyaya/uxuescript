@@ -12,12 +12,17 @@ struct SettingsIcon: View {
     var color: Color = .blue
     /// 1.2 (32): changed by the row's own action (e.g. its switch) → the icon's clip restarts.
     var replay: Int = 0
+    /// 1.3 Beta (44): drawer rows get a namespace so closing / re-opening a drawer can reset only
+    /// their own once-per-visit marks (without replaying every other icon on the page).
+    var iconKey: String? = nil
+    @Environment(\.rowIconNamespace) private var namespace
 
-    init(_ title: String, symbol: String, color: Color = .blue, replay: Int = 0) {
+    init(_ title: String, symbol: String, color: Color = .blue, replay: Int = 0, iconKey: String? = nil) {
         self.title = title
         self.symbol = symbol
         self.color = color
         self.replay = replay
+        self.iconKey = iconKey
     }
 
     var body: some View {
@@ -25,7 +30,8 @@ struct SettingsIcon: View {
         // the title (`RowMetrics.iconTextLeading`), like iOS Settings.
         HStack(alignment: .center, spacing: RowMetrics.iconSpacing) {
             // 1.2 (32): the badge never takes touches — the whole row's tap is the row's action.
-            AnimatedSymbol(symbol: symbol, id: title, replay: replay, size: RowMetrics.partIconSize)
+            AnimatedSymbol(symbol: symbol, id: namespace + (iconKey.map { $0 + "." } ?? "") + title,
+                           replay: replay, size: RowMetrics.partIconSize)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: RowMetrics.iconColumn, height: RowMetrics.iconColumn)
@@ -84,6 +90,12 @@ final class PageVisit: ObservableObject {
         nextSlot = slot.addingTimeInterval(step)
         return slot.timeIntervalSince(now)
     }
+
+    /// 1.3 Beta (44): forget the once-per-visit marks of one drawer namespace, so its icons play
+    /// again the next time the drawer opens (still gated by viewport visibility).
+    func reset(keysMatching prefix: String) {
+        played = played.filter { !$0.hasPrefix(prefix) }
+    }
 }
 
 private struct PageVisitKey: EnvironmentKey {
@@ -92,6 +104,10 @@ private struct PageVisitKey: EnvironmentKey {
 
 private struct PageVisitTokenKey: EnvironmentKey {
     static let defaultValue = 0
+}
+
+private struct RowIconNamespaceKey: EnvironmentKey {
+    static let defaultValue = ""
 }
 
 private struct ScrollMovingKey: EnvironmentKey {
@@ -107,6 +123,12 @@ extension EnvironmentValues {
     var pageVisitToken: Int {
         get { self[PageVisitTokenKey.self] }
         set { self[PageVisitTokenKey.self] = newValue }
+    }
+
+    /// 1.3 Beta (44): prefix for `SettingsIcon` play-once keys inside an expandable AI drawer.
+    var rowIconNamespace: String {
+        get { self[RowIconNamespaceKey.self] }
+        set { self[RowIconNamespaceKey.self] = newValue }
     }
 
     /// 1.2 (31): the page's scroll view is moving (finger or deceleration). Icons that come into view

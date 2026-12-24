@@ -43,6 +43,11 @@ struct StudyOverviewEntry: View {
     }
 }
 
+/// 1.3 Beta (44): rewritten around native SwiftUI controls. The tab menu is a real system
+/// `Picker(.segmented)` (no custom hit-testing / GeometryReader indicator / 120 Hz timeline), and the
+/// list change is a small explicit crossfade on persistent containers (old list fading out, new list
+/// fading / rising in). The sheet detent is kept on a separate state that only changes after the clip,
+/// so the system sheet resize never cancels the transition.
 struct StudyOverviewView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var store = StudyOverviewStore.shared
@@ -55,74 +60,70 @@ struct StudyOverviewView: View {
     @State private var failed = false
     @State private var readToken = 0
 
-    // 1.3 Beta (43): explicit frame-driven transition. The 41/42 versions relied on SwiftUI's implicit
-    // transaction (withAnimation / .transition / matchedGeometryEffect) inside the sheet card; changing
-    // the list height in the same frame also changed `.presentationDetents`, so the system relaid the
-    // sheet out at once and swallowed the transition (still a 0-frame jump). Now TimelineView drives
-    // the old fade, the staggered new rows and the segment capsule from elapsed time, and the sheet
-    // height stays locked until the clip has finished.
+    // 1.3 Beta (44): explicit crossfade state. Persistent containers + `withAnimation` on opacity /
+    // offset keep this cheap (two view layers, no per-frame re-render loop, no row timers).
     @State private var outgoingItems: [StudyOverviewItem] = []
     @State private var outgoingEmpty = false
+    @State private var outgoingOpacity: Double = 1
+    @State private var contentOpacity: Double = 1
+    @State private var contentOffset: CGFloat = 0
     @State private var switching = false
-    @State private var switchStart = Date()
-    @State private var switchTotal: TimeInterval = 0
-    @State private var transitionID = 0
-    @State private var segmentFrom: StudyOverviewKind = .course
-    @State private var segmentTo: StudyOverviewKind = .course
-    @State private var lockedHeight: CGFloat = 0
-    @State private var settledHeight: CGFloat = 0
+    @State private var switchToken = 0
     /// 1.2 (31): measured list height → content-sized sheet (can still be pulled to full height).
     @State private var contentHeight: CGFloat = 0
+    /// 1.3 Beta (44): the height the sheet detent is actually using; changed only after a transition.
+    @State private var detentHeight: CGFloat = 0
 
     private var accountID: UUID? { app.activeSession?.id }
     /// 1.3 Beta (41): animations follow 「全部动画」 / 减弱动态效果 and 「动画速度」.
     private var animates: Bool { app.config.features.animates(reduceMotion: systemReduceMotion) }
     private var duration: TimeInterval { clock.duration(0.32) }
 
+    private var kindBinding: Binding<StudyOverviewKind> {
+        Binding(get: { kind }, set: { select($0) })
+    }
+
     var body: some View {
         NavigationStack {
             GlassPageStack {
                 GlassSection(StudyOverviewText.unfinished, footer: StudyOverviewText.footer, order: 0) {
-                    // 1.3 Beta (43): one top-level VStack keeps everything in a single GlassRow.
-                    // TimelineView(.animation) ticks at the display rate only while switching; when it
-                    // is paused every row/capsule is rendered at progress 1 (the settled pose).
+                    // One top-level VStack keeps the native picker and the list in a single GlassRow.
                     VStack(alignment: .leading, spacing: 0) {
-                        TimelineView(.animation(minimumInterval: 1.0 / 120, paused: !switching)) { context in
-                            let elapsed = elapsedSeconds(at: context.date)
-                            VStack(alignment: .leading, spacing: 0) {
-                                segmentControl(elapsed: elapsed)
-                                if let snapshot = accountID.flatMap({ store.snapshot($0) }) {
-                                    ZStack(alignment: .topLeading) {
-                                        if switching {
-                                            if outgoingEmpty {
-                                                emptyRow(StudyOverviewText.nothingOpen,
-                                                         opacity: 1 - smooth(elapsed / max(0.01, duration * 0.5)),
-                                                         offsetY: -4 * smooth(elapsed / max(0.01, duration * 0.5)))
-                                                    .allowsHitTesting(false)
-                                                    .accessibilityHidden(true)
-                                            } else {
-                                                rowList(outgoingItems, elapsed: elapsed, outgoing: true)
-                                                    .allowsHitTesting(false)
-                                                    .accessibilityHidden(true)
-                                            }
-                                        }
-                                        newContent(snapshot, elapsed: elapsed)
-                                    }
-                                    updatedRow(snapshot)
-                                } else {
-                                    emptyRow(StudyOverviewText.empty, opacity: 1, offsetY: 0)
-                                }
-                                if failed {
-                                    failedRow
-                                }
+                        Picker("项目类型", selection: kindBinding) {
+                            ForEach(StudyOverviewKind.allCases) { option in
+                                Text(option.title).tag(option)
                             }
                         }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 4)
+                        .padding(.bottom, 10)
+                        .accessibilityIdentifier("studyOverviewKind")
+
+                        if let snapshot = accountID.flatMap({ store.snapshot($0) }) {
+                            ZStack(alignment: .topLeading) {
+                                if switching {
+                                    outgoingLayer
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
+                                }
+                                newContent(snapshot)
+                                    .opacity(contentOpacity)
+                                    .offset(y: contentOffset)
+                            }
+                            updatedRow(snapshot)
+                        } else {
+                            emptyRow(StudyOverviewText.empty)
+                        }
+                        if failed { failedRow }
                     }
                 }
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, value in
                 if value != contentHeight { contentHeight = value }
-                if !switching && abs(value - settledHeight) > 0.5 { settledHeight = value }
+                // Only follow normal height changes while no transition owns the sheet.
+                if !switching && abs(value - detentHeight) > 0.5 { detentHeight = value }
             }
             .background { AmbientBackground(animated: false) }
             .paletteTint()
@@ -145,113 +146,48 @@ struct StudyOverviewView: View {
             .uxsHaptic(.selection, trigger: kind)
             .uxsHaptic(.success, trigger: readToken)
         }
-        // While the clip runs the detent stays on the pre-switch height; it updates only after the
-        // old rows are gone, so the system's height re-layout cannot interrupt the animation.
-        .presentationDetents([.height(CGFloat(SheetFit.height(content: Double(switching ? lockedHeight : settledHeight), chrome: 72, fallback: 360))), .large])
+        // The detent value is intentionally independent from `switching`: it stays exactly where it
+        // was during the crossfade and moves only after the transition has finished.
+        .presentationDetents([.height(CGFloat(SheetFit.height(content: Double(detentHeight), chrome: 72, fallback: 360))), .large])
     }
 
-    // MARK: - Frame-driven clips
+    // MARK: - Content
 
-    private func elapsedSeconds(at date: Date) -> TimeInterval {
-        switching ? max(0, date.timeIntervalSince(switchStart)) : switchTotal + 1
-    }
-
-    private func clamp(_ value: Double) -> Double {
-        min(1, max(0, value))
-    }
-
-    /// Gentle ease-out for each row fading/rising in.
-    private func easeOut(_ value: Double) -> Double {
-        let t = clamp(value)
-        return 1 - pow(1 - t, 3)
-    }
-
-    /// Smoothstep for fades, the old rows and the segment capsule.
-    private func smooth(_ value: Double) -> Double {
-        let t = clamp(value)
-        return t * t * (3 - 2 * t)
-    }
-
-    private func rowAppear(_ elapsed: TimeInterval, index: Int) -> Double {
-        let delay = clock.stagger(0.045 * Double(min(index, 8)))
-        return easeOut((elapsed - delay) / max(0.01, duration))
-    }
-
-    private func indicatorPosition(elapsed: TimeInterval) -> CGFloat {
-        let from = StudyOverviewKind.allCases.firstIndex(of: segmentFrom) ?? 0
-        let to = StudyOverviewKind.allCases.firstIndex(of: segmentTo) ?? 0
-        let p = switching ? smooth(elapsed / max(0.01, duration * 0.72)) : 1
-        return CGFloat(from) + CGFloat(to - from) * CGFloat(p)
-    }
-
-    private func segmentControl(elapsed: TimeInterval) -> some View {
-        let position = indicatorPosition(elapsed: elapsed)
-        return HStack(spacing: 4) {
-            ForEach(StudyOverviewKind.allCases) { option in
-                Button {
-                    select(option)
-                } label: {
-                    Text(option.title)
-                        .font(.subheadline.weight(option == kind ? .semibold : .regular))
-                        .foregroundStyle(option == kind ? Color.primary : Color.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(option == kind ? [.isSelected] : [])
+    private var outgoingLayer: some View {
+        Group {
+            if outgoingEmpty {
+                emptyRow(StudyOverviewText.nothingOpen)
+            } else {
+                rowList(outgoingItems)
             }
         }
-        .background {
-            GeometryReader { geo in
-                let count = CGFloat(StudyOverviewKind.allCases.count)
-                let gap: CGFloat = 4
-                let width = max(0, (geo.size.width - gap * (count - 1)) / count)
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6))
-                    .frame(width: width, height: geo.size.height)
-                    .offset(x: position * (width + gap))
-            }
-        }
-        .padding(3)
-        .background(Capsule().fill(Color.primary.opacity(0.07)))
-        .padding(.top, 4)
-        .padding(.bottom, 10)
-        .accessibilityElement(children: .contain)
+        .opacity(outgoingOpacity)
+        .offset(y: -4 * (1 - outgoingOpacity))
     }
 
     @ViewBuilder
-    private func newContent(_ snapshot: StudyOverviewSnapshot, elapsed: TimeInterval) -> some View {
+    private func newContent(_ snapshot: StudyOverviewSnapshot) -> some View {
         let items = snapshot.items(kind)
         if items.isEmpty {
-            emptyRow(StudyOverviewText.nothingOpen,
-                     opacity: switching ? easeOut(elapsed / max(0.01, duration)) : 1,
-                     offsetY: switching ? 8 * (1 - easeOut(elapsed / max(0.01, duration))) : 0)
+            emptyRow(StudyOverviewText.nothingOpen)
         } else {
-            rowList(items, elapsed: elapsed, outgoing: false)
+            rowList(items)
         }
     }
 
-    private func rowList(_ items: [StudyOverviewItem], elapsed: TimeInterval, outgoing: Bool) -> some View {
+    private func rowList(_ items: [StudyOverviewItem]) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                let oldFade = 1 - smooth(elapsed / max(0.01, duration * 0.5))
-                let appear = switching && !outgoing ? rowAppear(elapsed, index: index) : 1
-                OverviewRow(item: item, showsSeparator: index < items.count - 1,
-                            opacity: outgoing ? oldFade : appear,
-                            offsetY: outgoing ? -4 * (1 - oldFade) : 8 * (1 - appear))
+                OverviewRow(item: item, showsSeparator: index < items.count - 1)
             }
         }
     }
 
-    private func emptyRow(_ text: String, opacity: Double, offsetY: Double) -> some View {
+    private func emptyRow(_ text: String) -> some View {
         Text(text)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 12)
-            .opacity(opacity)
-            .offset(y: offsetY)
     }
 
     private func updatedRow(_ snapshot: StudyOverviewSnapshot) -> some View {
@@ -285,48 +221,63 @@ struct StudyOverviewView: View {
             .accessibilityHidden(true)
     }
 
-    /// 1.3 Beta (43): no withAnimation / matchedGeometryEffect / transition. Capture the old rows,
-    /// flip `kind`, then let the TimelineView progress run to `switchTotal`; the height is only released
-    /// after the clip ends.
+    // MARK: - Switching
+
+    /// 1.3 Beta (44): flip the kind at once, render the first frame with the new list at opacity 0
+    /// and the old list as an overlay, then let two native eased animations crossfade them. No
+    /// SwiftUI `transition` / `matchedGeometryEffect` / timeline loop is involved.
     private func select(_ option: StudyOverviewKind) {
         guard option != kind else { return }
-        transitionID += 1
-        let token = transitionID
         let snapshot = accountID.flatMap { store.snapshot($0) }
         let oldItems = snapshot?.items(kind) ?? []
-        let newItems = snapshot?.items(option) ?? []
-        let oldKind = kind
+        let oldEmpty = oldItems.isEmpty
+
+        switchToken += 1
+        let token = switchToken
+        // Snap anything still in flight before starting the new selection.
+        switching = false
+        outgoingItems = []
+        outgoingEmpty = false
+        outgoingOpacity = 1
+        contentOpacity = 1
+        contentOffset = 0
+
         kind = option
-        guard animates else {
-            switching = false
-            outgoingItems = []
-            outgoingEmpty = false
-            segmentFrom = option
-            segmentTo = option
-            switchTotal = 0
-            return
-        }
+        guard animates, snapshot != nil else { return }
+
+        let d = duration
         outgoingItems = oldItems
-        outgoingEmpty = oldItems.isEmpty
-        segmentFrom = oldKind
-        segmentTo = option
-        lockedHeight = max(settledHeight, contentHeight)
-        switchStart = Date()
-        let maxDelay = clock.stagger(0.045 * Double(min(max(newItems.count - 1, 0), 8)))
-        let total = duration + maxDelay + 0.05
-        switchTotal = total
+        outgoingEmpty = oldEmpty
+        contentOpacity = 0
+        contentOffset = 8
         switching = true
+
+        // Let SwiftUI commit the new list in its hidden pose first; otherwise the first rendered
+        // frame can already be the end pose (the old zero-frame switch).
+        DispatchQueue.main.async {
+            guard switchToken == token else { return }
+            withAnimation(.easeOut(duration: d * 0.5)) {
+                outgoingOpacity = 0
+            }
+            withAnimation(.easeOut(duration: d).delay(d * 0.08)) {
+                contentOpacity = 1
+                contentOffset = 0
+            }
+        }
+
+        let total = d * 1.1 + 0.03
         DispatchQueue.main.asyncAfter(deadline: .now() + total) {
-            guard transitionID == token else { return }
+            guard switchToken == token else { return }
             switching = false
             outgoingItems = []
             outgoingEmpty = false
-            segmentFrom = option
-            segmentTo = option
-            DispatchQueue.main.async {
-                guard transitionID == token else { return }
-                if abs(contentHeight - settledHeight) > 0.5 { settledHeight = contentHeight }
-                lockedHeight = settledHeight
+            outgoingOpacity = 1
+            contentOpacity = 1
+            contentOffset = 0
+            // Release the sheet height after the new list is the only layer left.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                guard switchToken == token, !switching, contentHeight > 0 else { return }
+                if abs(detentHeight - contentHeight) > 0.5 { detentHeight = contentHeight }
             }
         }
     }
@@ -354,8 +305,6 @@ struct StudyOverviewView: View {
 private struct OverviewRow: View {
     let item: StudyOverviewItem
     var showsSeparator = false
-    var opacity: Double = 1
-    var offsetY: Double = 0
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -366,13 +315,10 @@ private struct OverviewRow: View {
                     Rectangle()
                         .fill(Color(.separator))
                         .frame(height: 1 / max(displayScale, 1))
-                        .opacity(opacity)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
-            .opacity(opacity)
-            .offset(y: offsetY)
     }
 
     private var content: some View {

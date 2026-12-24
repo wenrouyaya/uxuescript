@@ -88,7 +88,7 @@ def body_of(src, decl):
 settings_icon = body_of(icon_src, "struct SettingsIcon: View")
 tappable = body_of(icon_src, "struct TappableAnimatedSymbol: View")
 animated = body_of(icon_src, "struct AnimatedSymbol: View")
-if "AnimatedSymbol(symbol: symbol, id: title, replay: replay, size: RowMetrics.partIconSize)" not in settings_icon:
+if "AnimatedSymbol(symbol: symbol, id: namespace + (iconKey.map { $0 + \".\" } ?? \"\") + title," not in settings_icon:
     problems.append("SettingsIcon does not draw AnimatedSymbol")
 if "AnimatedSymbol(symbol: symbol, id: id, replay: 0, size: RowMetrics.plainPartIconSize)" not in tappable:
     problems.append("TappableAnimatedSymbol does not draw a part-icon AnimatedSymbol")

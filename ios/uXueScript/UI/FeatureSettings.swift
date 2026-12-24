@@ -79,6 +79,7 @@ struct AnswerCacheSection: View {
                 .cellButton()
             }
         }
+        .environment(\.rowIconNamespace, AIDrawer.cache.iconNamespace)
         .onAppear(perform: reload)
         .onChange(of: app.config.features.answerCache) { _, _ in reload() }
         .alert("清空答案缓存？", isPresented: $confirming) {

@@ -16,7 +16,7 @@ struct SolverModeSection: View {
         GlassSection(toggle == nil ? "答题方式" : nil, footer: open ? footer : nil, order: order) {
             if let toggle {
                 DrawerHeaderRow(title: AIDrawer.solver.title, summary: web.mode.title, open: open,
-                                symbol: "play.circle.fill", color: .blue, toggle: toggle)
+                                symbol: "checklist", color: .blue, toggle: toggle)
             }
             if open {
             MenuPickerRow("答题方式", selection: Binding(get: { web.mode }, set: { mode in
@@ -56,6 +56,7 @@ struct SolverModeSection: View {
             }
             }
         }
+        .environment(\.rowIconNamespace, AIDrawer.solver.iconNamespace)
         .fullScreenCover(isPresented: $showingPage) {
             DeepSeekWebSheet()
                 .environmentObject(app)

@@ -6,6 +6,7 @@ struct AISettingsView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.pageVisit) private var visit
     /// 1.3 Beta (39): open drawers (SettingsDrawer.swift); every group starts folded.
     @State private var openDrawers: Set<AIDrawer> = []
     @State private var keyDraft = ""
@@ -160,6 +161,9 @@ struct AISettingsView: View {
     /// Opens / folds one group with the system spring (none under 减弱动态效果 / 「全部动画」 off).
     private func toggleDrawer(_ drawer: AIDrawer) {
         let reduce = !app.config.features.animates(reduceMotion: systemReduceMotion)
+        // 1.3 Beta (44): forget this drawer's once-per-visit marks on every open / close; each newly
+        // shown row still waits for the viewport gate before it plays.
+        visit?.reset(keysMatching: drawer.iconNamespace)
         withAnimation(AIDrawer.animation(reduceMotion: reduce)) {
             if openDrawers.contains(drawer) {
                 openDrawers.remove(drawer)
@@ -200,6 +204,7 @@ struct AISettingsView: View {
                 modelRows
             }
         }
+        .environment(\.rowIconNamespace, AIDrawer.provider.iconNamespace)
     }
 
     @ViewBuilder
@@ -388,6 +393,7 @@ struct AISettingsView: View {
                 .cellButton()
             }
         }
+        .environment(\.rowIconNamespace, AIDrawer.connection.iconNamespace)
     }
 
     private var globalSection: some View {
@@ -397,6 +403,7 @@ struct AISettingsView: View {
                             symbol: "gauge.with.dots.needle.67percent", color: .teal) { toggleDrawer(.global) }
             if open { globalRows }
         }
+        .environment(\.rowIconNamespace, AIDrawer.global.iconNamespace)
     }
 
     @ViewBuilder

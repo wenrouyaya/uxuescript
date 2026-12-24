@@ -110,7 +110,7 @@ enum IconRowCatalog {
         Row(page: "AI 设置（标签页）", title: "接口与 API Key", symbol: "lock.shield.fill", badge: true),
         Row(page: "AI 设置（标签页）", title: "并发与批量", symbol: "gauge.with.dots.needle.67percent", badge: true),
         Row(page: "AI 设置（标签页）", title: "本地答案缓存", symbol: "archivebox.fill", badge: true),
-        Row(page: "AI 设置（标签页）", title: "答题方式", symbol: "play.circle.fill", badge: true),
+        Row(page: "AI 设置（标签页）", title: "答题方式", symbol: "checklist", badge: true),
         Row(page: "AI 设置（标签页）", title: "本地答案缓存", symbol: "archivebox.fill", badge: true),
     ]
 }

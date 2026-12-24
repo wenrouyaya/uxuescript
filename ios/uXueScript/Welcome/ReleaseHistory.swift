@@ -4,7 +4,7 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (43: current) (the upstream script
+/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (44: current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -91,6 +91,26 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 44, date: "2026-12-24", commit: "0b3e3b4", notes: [
+            "学习总览菜单改用原生分段控件，重写过渡并消除卡顿",
+            "「答题方式」标题与菜单改成不同图标",
+            "AI 设置抽屉图标每次展开按可见区域重新播放",
+            "关于页作者署名改为 wenrouyaya",
+        ], sections: [
+            ReleaseSection(kind: .improved, items: [
+                "「学习总览」的切换菜单改为系统原生分段控件，去掉自绘胶囊、几何读取和 120 帧重绘循环；切换时旧列表淡出，新列表淡入并轻微上移，只保留两层容器的轻量过渡，减少卡顿。",
+                "AI 设置「答题方式」：折叠标题行改用清单图标（checklist，蓝色），展开后的答题方式菜单保留播放图标（play.circle.fill，蓝色），两者不再一模一样。",
+                "AI 设置五个抽屉里的图标会先判断是否真正在屏幕内（至少 60% 进入视口才播放）；收起后再次展开会重新播放，且只重置这个抽屉自己的播放标记，不影响页面上的其它图标。",
+                "「关于」页作者署名改为 wenrouyaya；版本号为 1.3 Beta (44)。",
+            ]),
+            ReleaseSection(kind: .fixed, items: [
+                "修复学习总览切换仍像零帧跳变、且卡片高度变化会打断动画的问题：弹窗高度与切换状态分开维护，过渡结束之后才更新高度；开启「减弱动态效果」或关闭「全部动画」时仍直接切换，不播放动画。",
+                "修复 AI 设置抽屉里的图标只播一次、再次展开不播放，以及未按屏幕可见性触发的问题。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版未在真机实测：只跑了编译、出包自检和逻辑自测；学习总览的过渡手感待实测。",
+            ]),
+        ]),
         BuildRelease(build: 43, date: "2026-12-24", commit: "3624e0b", notes: [
             "学习总览切换改为逐帧过渡，不再零帧跳变",
             "底栏设置齿轮改成三辐轮新造型，动画更灵动",
