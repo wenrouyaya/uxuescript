@@ -236,9 +236,11 @@ enum UXSHapticStyle {
         switch self {
         case .selection: return .selection
         case .light: return .impact(weight: .light, intensity: 0.65)
-        case .soft: return .impact(weight: .soft, intensity: 0.45)
+        // SwiftUI's impact weights are light / medium / heavy only; UIKit's soft / rigid are used
+        // in `play`, while the view modifier approximates them with weight + intensity.
+        case .soft: return .impact(weight: .light, intensity: 0.3)
         case .medium: return .impact(weight: .medium, intensity: 0.8)
-        case .rigid: return .impact(weight: .rigid, intensity: 0.85)
+        case .rigid: return .impact(weight: .heavy, intensity: 0.78)
         case .heavy: return .impact(weight: .heavy, intensity: 0.95)
         case .success: return .success
         case .warning: return .warning
@@ -249,6 +251,7 @@ enum UXSHapticStyle {
 
 /// Direct (imperative) haptic for button actions: same switch, same strengths, no sound or notification.
 enum UXSHaptic {
+    @MainActor
     static func play(_ style: UXSHapticStyle) {
         guard AppModel.shared.config.features.haptics else { return }
         switch style {
