@@ -155,8 +155,9 @@ struct WelcomeConfig: Codable, Equatable {
     /// 1.2 Beta (29): 「滑动收纳底栏」 — the workspace tab bar minimises on scroll down (iOS 26
     /// `tabBarMinimizeBehavior(.onScrollDown)` on the outer TabView only; default on).
     var tabBarMinimize: Bool = true
-    /// 1.3 Beta (37): 「Telegram 式底栏」 — the workspace uses our own Liquid Glass tab bar (UI/GlassTabBar.swift)
-    /// instead of the native TabView bar (default on; off = the native bar exactly as in 1.2 (36)).
+    /// 1.3 Beta (38): 「灵动底栏图标」 (was 「Telegram 式底栏」 in 1.3 Beta (37); key kept) — the system tab bar's
+    /// images are our part icons and play a clip on every tap (UI/AnimatedTabIcons.swift). Default on; off =
+    /// the native SF Symbol images exactly as in 1.2 (36).
     var telegramTabBar: Bool = true
     /// 1.2 Beta (30): 「回到前台时显示欢迎」 — how long in the background before the 欢迎回来 page shows
     /// again (default 3 分钟 = the earlier fixed rule; 不显示 = never).
@@ -353,10 +354,11 @@ enum AppInfo {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
     /// Version of the shared uXueScript scripts / config / provider presets this port is built from
-    /// (upstream unraous/uxuescript v2.6.0 since build 25; v2.5.12 before). Kept separate from the app version (build 17): the
+    /// (upstream unraous/uxuescript v2.6.1 (928f780) since 1.3 Beta (38): its injected-script changes; v2.6.0 since build 25;
+    /// v2.5.12 before; = config/build.json, CI-checked). Kept separate from the app version (build 17): the
     /// config file's `version` (built-in provider refresh on change) and the LLM User-Agent stay on
     /// the upstream version, exactly as before the app moved to 1.0.
-    static let coreVersion = "2.6.0"
+    static let coreVersion = "2.6.1"
     static let homepage = "https://github.com/unraous/uxuescript"
     static let desktopUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15"

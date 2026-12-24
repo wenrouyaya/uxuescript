@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...37).reversed()), "every build 37 → 1, newest first")
+    expect(all.map(\.build) == Array((1...38).reversed()), "every build 38 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 37 && ReleaseHistory.current.notes == ["新增 Telegram 式液态玻璃底栏（点按图标灵动动画，可在设置关闭）"], "本次更新 = the user's one line (1.3 Beta (37))")
+    expect(ReleaseHistory.current.build == 38 && ReleaseHistory.current.notes.count == 3, "本次更新 = 1.3 Beta (38)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
@@ -764,7 +764,7 @@ do {
     let b36Release = ReleaseHistory.all.first { $0.build == 36 }!
     expect(b36Release.build == 36 && b36Release.title == "1.2 (36)" && b36Release.version == "1.2" && b36Release.commit == "b123332", "b36 is 1.2 (36), built from b123332")
     // 1.3 Beta (37): 「Telegram 式底栏」 (custom Liquid Glass tab bar, tap icon choreography, switch).
-    let b37Release = ReleaseHistory.current
+    let b37Release = ReleaseHistory.all.first { $0.build == 37 }!
     expect(b37Release.build == 37 && b37Release.title == "1.3 Beta (37)" && b37Release.version == "1.3 Beta" && b37Release.commit == "b123332", "b37 is 1.3 Beta (37) (stores its parent)")
     let b37 = (b37Release.notes + b37Release.sections.flatMap(\.items)).joined()
     for phrase in ["新增 Telegram 式液态玻璃底栏（点按图标灵动动画，可在设置关闭）", "液态玻璃", "果冻", "镜片", "齿轮", "转一整圈",
@@ -773,6 +773,16 @@ do {
     }
     expect(!b37.contains("你") && !b37.contains("1.2 (37)"), "b37 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "37") == "1.3 Beta (37)", "display 1.3 Beta (37)")
+    // 1.3 Beta (38): system bar + 「灵动底栏图标」, arrows, mini iPhone, gear, upstream v2.6.1 scripts.
+    let b38Release = ReleaseHistory.current
+    expect(b38Release.build == 38 && b38Release.title == "1.3 Beta (38)" && b38Release.commit == "cc8c20c", "b38 is 1.3 Beta (38) (stores its parent)")
+    let b38 = (b38Release.notes + b38Release.sections.flatMap(\.items)).joined()
+    for phrase in ["系统原生", "灵动底栏图标", "箭头", "灵动岛", "小白条", "齿轮", "一圈又四分之一", "减弱动态效果", "回到课程封面", "1.3 Beta (38)",
+                   "PR #78", "issue #77", "题号 1 重复", "错误域名", "注入脚本"] {
+        expect(b38.contains(phrase), "b38 describes \(phrase)")
+    }
+    expect(b38Release.sections.first { $0.kind == .upstream }?.title == "同步上游 v2.6.1", "b38 upstream section heading")
+    expect(!b38.contains("你") && !b38.contains("Telegram 式底栏」）") , "b38 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "38") == "1.3 Beta (38)", "later builds stay 1.3 Beta")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
     let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()
@@ -2171,148 +2181,57 @@ do {
 }
 
 do {
-    // 1.3 Beta (37): 「Telegram 式底栏」 — the custom Liquid Glass tab bar (pure rules + tab icons).
+    // 1.3 Beta (38): 「灵动底栏图标」 — system tab bar, animated tab images (TabBarModel + TabBarIcons).
     let items = TabBarLayout.items
     expect(items.map(\.title) == ["课程", "进度", "AI 设置", "设置", "日志"], "same tabs, same order as 1.2 (36)")
     expect(items.map(\.id) == ["course", "progress", "ai", "settings", "logs"], "tab ids")
     expect(Set(items.map(\.icon)).count == items.count, "one icon per tab")
-    // Geometry: the finger's tab, clamped; pill edges tile the bar; lens stays on the bar.
-    let width = 360.0
-    let inner = width - 2 * TabBarLayout.pillInset
-    let slot = inner / Double(items.count)
-    for index in items.indices {
-        let edges = TabBarLayout.pillEdges(index: index, width: width)
-        expect(abs((edges.trail - edges.lead) - slot) < 1e-9, "tab \(index): pill = one slot")
-        let centre = (edges.lead + edges.trail) / 2
-        expect(TabBarLayout.index(at: centre, width: width) == index, "tab \(index): centre hits it")
-        expect(TabBarLayout.index(at: edges.lead + 0.5, width: width) == index && TabBarLayout.index(at: edges.trail - 0.5, width: width) == index, "tab \(index): edges hit it")
-    }
-    expect(TabBarLayout.index(at: -40, width: width) == 0 && TabBarLayout.index(at: width + 40, width: width) == items.count - 1, "outside → clamped")
-    expect(TabBarLayout.index(at: 10, width: 0) == 0, "no width → first tab")
-    expect(abs(TabBarLayout.pillEdges(index: 0, width: width).lead - TabBarLayout.pillInset) < 1e-9
-           && abs(TabBarLayout.pillEdges(index: items.count - 1, width: width).trail - (width - TabBarLayout.pillInset)) < 1e-9, "pill inset 4 pt both ends")
-    expect(TabBarLayout.lensCentre(x: -50, width: width) >= TabBarLayout.pillInset + slot / 2 - 1e-9
-           && TabBarLayout.lensCentre(x: width + 50, width: width) <= width - TabBarLayout.pillInset - slot / 2 + 1e-9, "lens stays on the bar")
-    expect(TabBarLayout.lensCentre(x: 123, width: width) == 123, "lens follows the finger inside")
-    // Placement above the home indicator; pages keep the bar's height free.
-    expect(TabBarLayout.bottomGap(safeBottom: 34) == 21 && TabBarLayout.bottomGap(safeBottom: 0) == 12, "bar bottom gap")
-    expect(TabBarLayout.reserved(safeBottom: 34) + 34 >= TabBarLayout.barHeight + TabBarLayout.bottomGap(safeBottom: 34), "pages clear the bar (Face ID)")
-    expect(TabBarLayout.reserved(safeBottom: 0) >= TabBarLayout.barHeight + TabBarLayout.bottomGap(safeBottom: 0), "pages clear the bar (Home button)")
-    // Jelly: the edge on the travel side leads; both land on the target.
-    let right = TabBarPill.plan(from: 0, to: 3, width: width)
-    let left = TabBarPill.plan(from: 3, to: 1, width: width)
-    expect(right.movingRight && !left.movingRight, "travel direction")
-    expect(right.lead == TabBarLayout.pillEdges(index: 3, width: width).lead && right.trail == TabBarLayout.pillEdges(index: 3, width: width).trail, "lands on the target")
-    expect(TabBarPill.leadResponse < TabBarPill.trailResponse && TabBarPill.leadDamping < TabBarPill.trailDamping, "leading edge quicker and bouncier → stretch then contract")
-    // Press / scrub / release / cancel.
-    var press = TabBarPress()
-    expect(!press.active, "idle")
-    press.changed(x: 40, y: 30, barHeight: 62, width: width)
-    expect(press.active && !press.scrubbing && press.hover == 0, "touch-down on 课程")
-    press.changed(x: 46, y: 31, barHeight: 62, width: width)
-    expect(!press.scrubbing, "a small wobble is still a tap")
-    press.changed(x: 200, y: 32, barHeight: 62, width: width)
-    expect(press.scrubbing && press.hover == TabBarLayout.index(at: 200, width: width), "drag across → scrub, hover follows")
-    let chosen = press.ended(x: 290, y: 30, barHeight: 62, width: width)
-    expect(chosen == TabBarLayout.index(at: 290, width: width) && !press.active, "release selects the tab under the finger and resets")
-    var tap = TabBarPress()
-    tap.changed(x: 40, y: 30, barHeight: 62, width: width)
-    expect(tap.ended(x: 41, y: 30, barHeight: 62, width: width) == 0, "tap on 课程 → 课程 (a re-tap stays a re-tap for the cover rule)")
-    var away = TabBarPress()
-    away.changed(x: 40, y: 30, barHeight: 62, width: width)
-    away.changed(x: 40, y: -120, barHeight: 62, width: width)
-    expect(away.cancelled, "dragged far above → cancelled")
-    expect(away.ended(x: 40, y: -120, barHeight: 62, width: width) == nil && !away.active, "cancelled → nothing selected")
-    var back = TabBarPress()
-    back.changed(x: 40, y: 30, barHeight: 62, width: width)
-    back.changed(x: 40, y: -120, barHeight: 62, width: width)
-    expect(back.ended(x: 40, y: 20, barHeight: 62, width: width) == 0, "back onto the bar before lifting → selects again")
-    expect(TabBarPress.magnify > 1.1 && TabBarPress.magnify < 1.25, "lens magnification")
-    // 「滑动收纳底栏」 for the custom bar.
-    var rule = TabBarMinimizeRule()
-    var offset = 0.0
-    func scroll(_ delta: Double, enabled: Bool = true) {
-        offset = max(0, offset + delta)
-        rule.scrolled(offset: offset, delta: delta, enabled: enabled)
-    }
-    for _ in 0..<3 { scroll(5) }
-    expect(!rule.minimized, "a short scroll near the top keeps the bar")
-    for _ in 0..<10 { scroll(6) }
-    expect(rule.minimized, "scrolling down shrinks the bar")
-    scroll(-6)
-    expect(rule.minimized, "a tiny scroll back keeps it small")
-    for _ in 0..<3 { scroll(-6) }
-    expect(!rule.minimized, "scrolling up restores it")
-    for _ in 0..<10 { scroll(6) }
-    expect(rule.minimized, "small again")
-    rule.expand()
-    expect(!rule.minimized, "tap / tab switch restores it")
-    for _ in 0..<10 { scroll(6) }
-    rule.scrolled(offset: 2, delta: -200, enabled: true)
-    expect(!rule.minimized, "back at the top → restored")
-    var off = TabBarMinimizeRule()
-    for step in 1...30 { off.scrolled(offset: Double(step * 10), delta: 10, enabled: false) }
-    expect(!off.minimized, "switch off → never shrinks")
-    // Tab icons: own drawings, multi-part, staggered, springy, end on the static icon, played on every tap.
+    expect(items.allSatisfy { TabBarLayout.systemImages[$0.id] != nil }, "every tab has its 1.2 (36) SF Symbol for the switch off")
+    expect(TabIconMetrics.margin > 0 && TabIconMetrics.imageSize <= 40, "image leaves room around the 24 grid")
+    expect(TabIconPlayback.clipTime(elapsed: 0, duration: 1, timeScale: 1) == 0, "clip starts at frame 0")
+    expect(TabIconPlayback.clipTime(elapsed: 1.2, duration: 1, timeScale: 1) == nil, "clip over → rest image")
+    expect(TabIconPlayback.clipTime(elapsed: 1.2, duration: 1, timeScale: 1.5) != nil, "slower pace stretches the clip")
+    expect(TabIconPlayback.frameIndex(TabIconPlayback.frameTime(17)) == 17, "frame grid round trip")
     expect(TabBarIcons.icons.count == items.count, "five tab icons")
+    let lo = -TabIconMetrics.margin, hi = TabIconMetrics.iconSize + TabIconMetrics.margin
     for item in items {
         guard let icon = TabBarIcons.icon(item.icon), let played = TabBarIcons.played[item.icon] else {
             expect(false, "\(item.title): has a tab icon"); continue
         }
         expect(PartIconLibrary.icon(item.icon) == nil, "\(item.title): kept apart from the settings rows")
-        expect(icon.parts.count >= 3 && icon.parts.count <= 6 && icon.movingParts >= 3, "\(item.title): 3–6 moving parts (\(icon.parts.count))")
+        expect(icon.parts.count >= 2 && icon.parts.count <= 6 && icon.movingParts >= 2, "\(item.title): 2–6 parts (\(icon.parts.count))")
         expect(Set(icon.parts.map(\.name)).count == icon.parts.count, "\(item.title): named parts")
         expect(played.duration >= 0.8 && played.duration <= 1.4, "\(item.title): ~1 s (\(played.duration))")
-        expect(abs(played.duration - icon.duration * TabBarIcons.pace) < 1e-9, "\(item.title): played at TabBarIcons.pace")
         expect(!icon.summary.isEmpty && !icon.summary.contains("你"), "\(item.title): described")
-        expect(played.parts.contains { $0.pose(at: 0) != $0.rest }, "\(item.title): starts away from rest")
-        var springs = 0
         for part in played.parts {
-            for (channel, track) in part.tracks {
-                let rest = channel == .opacity ? part.restOpacity : channel.rest
-                expect(abs(track.end - rest) < 1e-9, "\(item.title) \(part.name): \(channel) ends at rest")
-                if channel == .trim { expect(part.style != .fill, "\(item.title) \(part.name): trim only on strokes") }
-                springs += track.segs.filter { $0.curve == .spring }.count
-            }
-            expect(part.pose(at: played.duration + 0.01) == part.rest, "\(item.title) \(part.name): end frame = the static icon")
-        }
-        expect(springs >= 3, "\(item.title): springy (\(springs) spring segments)")
-        var starts = Set<Int>()
-        for part in played.parts {
-            var first = Double.infinity
-            for track in part.tracks.values {
-                var t = 0.0
-                for seg in track.segs {
-                    if seg.to != nil { first = min(first, t); break }
-                    t += seg.duration
+            // Frame 0 = the resting glyph (no jump on tap); parts hidden at rest may start anywhere.
+            let p0 = part.pose(at: 0)
+            expect(p0 == part.rest || (part.restOpacity == 0 && p0.opacity <= 0.001), "\(item.title) \(part.name): frame 0 = rest")
+            expect(part.pose(at: played.duration + 0.01) == part.rest, "\(item.title) \(part.name): end frame = rest")
+            if part.restOpacity > 0 {
+                for step in 0...Int(played.duration * 30) {
+                    let p = part.pose(at: Double(step) / 30)
+                    expect(p.x + part.ax >= lo && p.x + part.ax <= hi && p.y + part.ay >= lo && p.y + part.ay <= hi,
+                           "\(item.title) \(part.name): pivot stays inside the image")
                 }
             }
-            if first.isFinite { starts.insert(Int((first * 100).rounded())) }
         }
-        expect(starts.count >= 2, "\(item.title): staggered parts")
     }
-    expect(Set(TabBarIcons.icons.map(\.summary)).count == TabBarIcons.icons.count, "every tab icon moves its own way")
-    // 设置: the gear really turns a full circle (with an overshoot) and comes back to its pose.
-    let gearSpin = TabBarIcons.played["tab.gear"]!.parts.first { $0.name == "齿轮" }!
-    let spin = gearSpin.tracks[.rotation]!
-    let peak = stride(from: 0.0, through: spin.duration, by: 0.005).map { spin.value(at: $0) }.max() ?? 0
-    expect(peak > 360 && peak < 420, "gear spins one full turn and overshoots (\(peak)°)")
-    expect(stride(from: 0.0, through: 0.2, by: 0.01).contains { spin.value(at: $0) < -10 }, "gear winds back first (anticipation)")
-    expect(spin.value(at: spin.duration + 0.01) == 0, "gear rests upright")
-    // AI 设置: the big star spins a full turn; 课程: both pages open from closed.
-    let bigStar = TabBarIcons.played["tab.sparkles"]!.parts.first { $0.name == "大星" }!.tracks[.rotation]!
-    expect((stride(from: 0.0, through: bigStar.duration, by: 0.005).map { bigStar.value(at: $0) }.max() ?? 0) > 360, "big star turns a full circle")
-    let book = TabBarIcons.played["tab.book"]!
-    expect(book.parts.filter { ($0.tracks[.sx]?.start ?? 1) < 0.2 }.count == 2, "both pages start closed")
-    // Settings switch (default on: CI guard on Config.swift): it has a row, an icon and a guide topic.
-    expect(SettingsLayout.items.contains { $0.id == "telegramTabBar" && $0.page == .welcome && $0.title == "Telegram 式底栏" }, "row on 欢迎区与外观")
+    func peak(_ key: String, _ name: String) -> Double {
+        let track = TabBarIcons.played[key]!.parts.first { $0.name == name }!.tracks[.rotation]!
+        return stride(from: 0.0, through: track.duration, by: 0.005).map { track.value(at: $0) }.max() ?? 0
+    }
+    let gear = peak("tab.gear", "齿轮")
+    expect(gear >= 450 && gear <= 480, "gear turns 1¼ (8 teeth) with an overshoot (\(gear)°)")
+    expect(peak("tab.sparkles", "大星") >= 180, "big star turns at least half a turn")
+    // Settings switch (default on: CI guard on Config.swift): row, part icon, guide topic.
+    expect(SettingsLayout.items.contains { $0.id == "telegramTabBar" && $0.page == .welcome && $0.title == "灵动底栏图标" }, "row on 欢迎区与外观")
     expect(SettingsSymbols.fixedRows["telegramTabBar"] == "dock.rectangle" && PartIconLibrary.icon("dock.rectangle") != nil, "row icon is a part icon")
-    let topics = UsageGuide.sections.flatMap(\.topics)
-    let guide = topics.first { $0.title == "Telegram 式底栏" }?.body ?? ""
-    for phrase in ["默认开启", "液态玻璃", "拖动", "回到封面", "减弱动态效果", "舒缓动画节奏", "系统原生底栏"] {
-        expect(guide.contains(phrase), "使用说明 「Telegram 式底栏」 mentions \(phrase)")
+    let guide = UsageGuide.sections.flatMap(\.topics).first { $0.title == "灵动底栏图标" }?.body ?? ""
+    for phrase in ["默认开启", "系统原生", "回到封面", "减弱动态效果", "舒缓动画节奏"] {
+        expect(guide.contains(phrase), "使用说明 「灵动底栏图标」 mentions \(phrase)")
     }
-    expect(!guide.contains("你"), "guide wording")
+    expect(!guide.contains("你") && !guide.contains("Telegram"), "guide wording")
     expect(SettingsFooters.welcome.contains("底栏") && SettingsFooters.welcome.count <= 50, "欢迎区与外观 footer mentions the bar")
 }
 

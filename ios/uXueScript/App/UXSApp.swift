@@ -184,12 +184,18 @@ struct WorkspaceView: View {
     /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
     private var reduceMotion: Bool { !app.config.features.animates(reduceMotion: systemReduceMotion) }
 
+    /// 1.3 Beta (38): 「灵动底栏图标」 frames (UI/AnimatedTabIcons.swift).
+    @ObservedObject private var tabIcons = TabIconAnimator.shared
+    @Environment(\.motionClock) private var clock
+
     /// 1.2 Beta (29): the selection binding also sees a tap on the tab that is already selected
     /// (setter called with the current value). Re-tapping 「课程」 while idle brings the cover back,
     /// exactly like the 课程 toolbar's cover button (only the cover fades in; the web page is not
     /// reloaded, navigated or touched). Any other tap sets the tab as before.
+    /// 1.3 Beta (38): every call (tap, re-tap, a drag that ends on a tab) also plays that tab's icon clip.
     private var selection: Binding<AppTab> {
         Binding(get: { app.selectedTab }, set: { tab in
+            playTabIcon(tab)
             guard tab == app.selectedTab else {
                 app.selectedTab = tab
                 return
@@ -206,53 +212,74 @@ struct WorkspaceView: View {
         })
     }
 
-    /// 1.3 Beta (37): 「Telegram 式底栏」 (设置 › 欢迎区与外观, default on).
-    private var customBar: Bool { app.config.welcome.telegramTabBar }
+    /// 1.3 Beta (38): 「灵动底栏图标」 (设置 › 欢迎区与外观, default on; key `telegramTabBar` kept from 37).
+    private var animatedIcons: Bool { app.config.welcome.telegramTabBar }
+    /// The clip may play: switch on, 「全部动画」 on, system 减弱动态效果 off.
+    private var iconsPlay: Bool { animatedIcons && !reduceMotion }
 
-    /// Order of the custom bar (TabBarLayout.items): 课程 进度 AI 设置 设置 日志.
-    private static let barOrder: [AppTab] = [.course, .progress, .ai, .settings, .logs]
+    private static func item(_ tab: AppTab) -> TabBarItem {
+        let id: String
+        switch tab {
+        case .course: id = "course"
+        case .progress: id = "progress"
+        case .ai: id = "ai"
+        case .settings: id = "settings"
+        case .logs: id = "logs"
+        }
+        return TabBarLayout.items.first { $0.id == id } ?? TabBarLayout.items[0]
+    }
+
+    private func playTabIcon(_ tab: AppTab) {
+        guard iconsPlay else { return }
+        tabIcons.play(Self.item(tab).icon,
+                      timeScale: MotionTiming.duration(1, calm: false, speed: clock.speed) * MotionTiming.iconPace(calm: clock.calm))
+    }
+
+    /// The tab's label. Switch on: the part icon's current frame as a template image — swapped only through
+    /// this SwiftUI label (never by touching UITabBarItem, which breaks the selection styling mid-animation
+    /// on iOS 27). Switch off: exactly the 1.2 (36) `Label(title, systemImage:)`.
+    @ViewBuilder
+    private func tabLabel(_ tab: AppTab) -> some View {
+        let item = Self.item(tab)
+        if animatedIcons {
+            Label {
+                Text(item.title)
+            } icon: {
+                Image(uiImage: tabIcons.image(item.icon))
+                    .renderingMode(.template)
+            }
+        } else {
+            Label(item.title, systemImage: TabBarLayout.systemImages[item.id] ?? "circle")
+        }
+    }
 
     var body: some View {
         TabView(selection: selection) {
             // Build 18: the unchanged CourseTabView with the native cover as a sibling above it
             // (CourseCoverView.swift). Nothing is applied to the web layer.
-            // 1.3 Beta (37): `workspaceTabChrome` (UI/GlassTabBar.swift) on each tab's root — with the custom bar
-            // on it hides the native bar and keeps the bar's height free (an empty inset when off). On 课程 it
-            // sits on the container only; the web stage ignores the bottom container safe area as before.
             CourseTabContainer()
-                .workspaceTabChrome(custom: customBar)
-                .tabItem { Label("课程", systemImage: "book") }
+                .tabItem { tabLabel(.course) }
                 .tag(AppTab.course)
             ProgressTabView()
-                .workspaceTabChrome(custom: customBar)
-                .tabItem { Label("进度", systemImage: "chart.bar") }
+                .tabItem { tabLabel(.progress) }
                 .tag(AppTab.progress)
             AISettingsView()
-                .workspaceTabChrome(custom: customBar)
-                .tabItem { Label("AI 设置", systemImage: "sparkles") }
+                .tabItem { tabLabel(.ai) }
                 .tag(AppTab.ai)
             SettingsView()
-                .workspaceTabChrome(custom: customBar)
-                .tabItem { Label("设置", systemImage: "gearshape") }
+                .tabItem { tabLabel(.settings) }
                 .tag(AppTab.settings)
             LogView()
-                .workspaceTabChrome(custom: customBar)
-                .tabItem { Label("日志", systemImage: "doc.text") }
+                .tabItem { tabLabel(.logs) }
                 .tag(AppTab.logs)
         }
         // 1.2 Beta (29): 「滑动收纳底栏」 (设置 › 欢迎区与外观, default on). iOS 26 system behaviour on
         // this outer TabView only — no gesture recognizer, overlay or scroll observation of our own;
         // whether the 课程 web page's own scroll view triggers it is up to the system.
         .tabBarMinimizeBehavior(app.config.welcome.tabBarMinimize ? .onScrollDown : .automatic)
-        // 1.3 Beta (37): the custom Liquid Glass bar — a sibling overlay of the TabView (like the native bar),
-        // below the course prompts. Taps go through the same `selection` setter as a native tab tap.
-        .background { TabBarSafeAreaReader() }
-        .overlay(alignment: .bottom) {
-            if customBar {
-                GlassTabBarHost(selected: Self.barOrder.firstIndex(of: app.selectedTab) ?? 0,
-                                select: { index in selection.wrappedValue = Self.barOrder[index] },
-                                minimizeOnScroll: app.config.welcome.tabBarMinimize)
-            }
+        // 1.3 Beta (38): switch off / motion off → resting images at once.
+        .onChange(of: iconsPlay) { _, plays in
+            if !plays { tabIcons.stopAll() }
         }
         .overlay {
             if let session = app.activeSession {

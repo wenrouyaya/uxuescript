@@ -4,6 +4,11 @@ Native SwiftUI port of the desktop app. The course automation scripts in `inject
 inside `WKWebView`; the Rust backend (quiz font decoding, batching, prompts, model protocols,
 rate-limit pool, task/exam state, course status) is reimplemented in Swift.
 
+Upstream baseline: unraous/uxuescript **v2.6.1** (928f780) for the injected scripts since 1.3 Beta (38) — only
+v2.6.1's injected-script changes were taken (iframe-init.js, questions/extract.js, questions/folio.js; PR #78 /
+issue #77); its other changes are desktop version bumps / release notes. Prompts, table and provider presets are
+unchanged since v2.6.0. `config/build.json` (= the app's 「脚本版本」) is 2.6.1.
+
 - Tabs: 课程 (学习通 web view, account switcher, back/forward/home/reload/zoom), 进度, AI 设置, 设置, 日志.
 - Minimum iOS 26.0 (app and Live Activity extension). Built with Xcode 26 / iOS 26 SDK; the native
   UI uses Liquid Glass directly (glass cards, glass buttons, tab bar minimise, scroll edge effects).

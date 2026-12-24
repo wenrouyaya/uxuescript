@@ -29,15 +29,29 @@ enum PartStyle: Equatable {
     case stroke(Double)
     case fill
     case dashed(Double, [Double])
+    /// 1.3 Beta (38): knocks the shape out of the parts drawn before it (a filled SF glyph's hole or text
+    /// line that moves on its own, e.g. the gear's hole, the 日志 page's lines). Drawn with destination-out
+    /// inside the icon's own layer, so it never cuts through the badge or the page behind the icon.
+    case erase
+    case eraseStroke(Double)
+
+    var erases: Bool {
+        switch self {
+        case .erase, .eraseStroke: return true
+        default: return false
+        }
+    }
 }
 
 /// What a part's pose is made of.
 enum PartChannel: String, CaseIterable {
     case trim, rotation, x, y, scale, sx, opacity
+    /// 1.3 Beta (38): vertical stretch (bars growing from their base, squash on landing).
+    case sy
 
     var rest: Double {
         switch self {
-        case .trim, .scale, .sx, .opacity: return 1
+        case .trim, .scale, .sx, .sy, .opacity: return 1
         case .rotation, .x, .y: return 0
         }
     }
@@ -101,7 +115,7 @@ struct PartTrack: Equatable {
             switch channel {
             case .rotation: return abs(v) < 180 ? v * amplitude : v
             case .x, .y: return v * amplitude
-            case .scale, .sx: return v == 0 ? 0 : max(0, 1 + (v - 1) * amplitude)
+            case .scale, .sx, .sy: return v == 0 ? 0 : max(0, 1 + (v - 1) * amplitude)
             case .trim, .opacity: return v
             }
         }
@@ -117,6 +131,7 @@ struct PartPose: Equatable {
     var scale = 1.0
     var sx = 1.0
     var opacity = 1.0
+    var sy = 1.0
 }
 
 struct IconPart: Equatable {
@@ -138,12 +153,12 @@ struct IconPart: Equatable {
 
     func pose(at t: Double) -> PartPose {
         PartPose(trim: value(.trim, at: t), rotation: value(.rotation, at: t), x: value(.x, at: t), y: value(.y, at: t),
-                 scale: value(.scale, at: t), sx: value(.sx, at: t), opacity: value(.opacity, at: t))
+                 scale: value(.scale, at: t), sx: value(.sx, at: t), opacity: value(.opacity, at: t), sy: value(.sy, at: t))
     }
 
     /// The pose the clip ends on (the static icon).
     var rest: PartPose {
-        PartPose(trim: 1, rotation: 0, x: 0, y: 0, scale: 1, sx: 1, opacity: restOpacity)
+        PartPose(trim: 1, rotation: 0, x: 0, y: 0, scale: 1, sx: 1, opacity: restOpacity, sy: 1)
     }
 
     var duration: Double { tracks.values.map(\.duration).max() ?? 0 }
@@ -252,6 +267,15 @@ private func poly(_ points: [(Double, Double)]) -> [PartPathCmd] {
     guard let first = points.first else { return [] }
     return [.move(first.0, first.1)] + points.dropFirst().map { PartPathCmd.line($0.0, $0.1) } + [.close]
 }
+/// 1.3 Beta (38): y offset that keeps a point at `pointY` riding on a part squashed by `sy` around `baseY`
+/// and moved by `y` (sampled into 60 linear steps a second), so a separate part stays attached to it.
+private func ride(_ sy: PartTrack, _ y: PartTrack, pointY: Double, baseY: Double) -> PartTrack {
+    let duration = max(sy.duration, y.duration)
+    let steps = max(1, Int((duration * 60).rounded(.up)))
+    func offset(_ t: Double) -> Double { (pointY - baseY) * (sy.value(at: t) - 1) + y.value(at: t) }
+    let segs = (1...steps).map { i in l(offset(duration * Double(i) / Double(steps)), duration / Double(steps)) }
+    return PartTrack(start: offset(0), segs: segs)
+}
 /// Hop: rises `h` after `delay`, lands softly.
 private func hop(_ delay: Double, _ h: Double = 2.2) -> PartTrack { T(0, w(delay), o(-h, 0.12), sp(0, 0.32)) }
 /// Swing around the pivot: back, through, settle.
@@ -338,13 +362,16 @@ enum PartIconLibrary {
             part("小星", star(20.5, 13, 1.9), .fill, pivot: (20.5, 13), [.scale: popIn(0.25, delay: 0.45)]),
             part("远星", star(10.8, 3.6, 1.7), .fill, pivot: (10.8, 3.6), [.scale: popIn(0.25, delay: 0.55)]),
         ], summary: "魔杖从握柄处往后一扬、用力挥出再回弹，杖头大星转着冒出，两颗小星先后闪现"),
+        // 1.3 Beta (38): the same mini iPhone (SF iphone.gen3 body + home indicator) with the expanded island of
+        // SF platter.filled.top.iphone (a Live Activity) that grows out of the capsule.
         PartIcon(symbol: "platter.filled.top.iphone", parts: [
-            part("机身", [.rrect(x: 6, y: 2.5, w: 12, h: 19, r: 3.2)], line, pivot: (12, 21.5),
-                 [.trim: drawIn(0.45), .scale: T(1, w(0.6), o(0.93, 0.07), sp(1, 0.22))]),
-            part("灵动岛", [.rrect(x: 9.6, y: 4.9, w: 4.8, h: 2, r: 1)], .fill, pivot: (12, 5.9),
-                 [.scale: popIn(0.2, delay: 0.25), .sx: T(1, w(0.35), o(1.6, 0.14), sp(1, 0.36)), .y: T(0, w(0.35), o(0.6, 0.14), sp(0, 0.3))]),
-            part("横条", [.move(10.2, 19), .line(13.8, 19)], thin, [.trim: drawIn(0.18, delay: 0.4)]),
-        ], summary: "手机外框沿边画出，灵动岛弹出后向两边展开再缩回，底部横条划出，机身轻轻一震"),
+            part("机身", SFPhone.phoneBody, .fill, pivot: (12, 21.15),
+                 [.sy: T(1, w(0.58), o(0.9, 0.08), sp(1, 0.32)), .sx: T(1, w(0.58), o(1.06, 0.08), sp(1, 0.32))]),
+            part("灵动岛", SFPhone.phonePlatter, .fill, pivot: (12, 6.48),
+                 [.sx: T(0.51, w(0.08), sp(1, 0.42)), .sy: T(0.43, w(0.08), sp(1, 0.42)),
+                  .y: T(-1.28, w(0.08), sp(0, 0.42))]),
+            part("小白条", SFPhone.phoneHomeBar, .fill, pivot: (12, 18.95), [.sx: T(0.2, w(0.34), sp(1, 0.4))]),
+        ], summary: "顶部的灵动岛从小胶囊向下、向两边展开成实时活动，底部小白条划出，机身落地一压一弹"),
         PartIcon(symbol: "paintbrush.fill", parts: [
             part("笔杆", [.move(19.5, 3.5), .line(12.4, 11.4)], bold, pivot: (19.5, 3.5),
                  [.rotation: T(0, o(-10, 0.12), e(16, 0.22), sp(0, 0.4))]),
@@ -378,15 +405,21 @@ enum PartIconLibrary {
             part("墙", [.move(5.8, 9.6), .line(5.8, 20), .line(18.2, 20), .line(18.2, 9.6)], line, [.trim: drawIn(0.35, delay: 0.15)]),
             part("门", [.rrect(x: 10.2, y: 14, w: 3.6, h: 6, r: 1)], .fill, pivot: (12, 20), [.scale: popIn(0.3, delay: 0.45)]),
         ], summary: "屋顶从上方落下回弹，墙沿着画出，最后门从地面弹出来"),
+        // 1.3 Beta (38): retraced from SF arrow.clockwise (b38/geo): arc centre (12, 13.74), centre-line r 7.1,
+        // 0° → 286°; the chevron (45° wings, horizontal axis) sits on the arc end exactly as in the SF glyph.
+        // The head rides the end of the arc while it draws (same curve, same timing), then the arrow kicks on.
         PartIcon(symbol: "arrow.clockwise", parts: [
-            part("圆弧", [.arc(cx: 12, cy: 12.6, r: 7.6, from: -30, to: 270)], line, pivot: (12, 12.6),
-                 [.trim: drawIn(0.4), .rotation: T(0, w(0.3), o(-20, 0.1), e(360, 0.5), l(0, 0.001))]),
-            part("箭头", [.move(9.2, 2.2), .line(12.3, 5.0), .line(9.2, 7.8)], line, pivot: (12, 12.6),
-                 [.opacity: show(after: 0.35), .rotation: T(0, w(0.3), o(-20, 0.1), e(360, 0.5), l(0, 0.001))]),
-        ], summary: "圆弧沿一圈画出、箭头出现，然后往回一拧，整个刷新箭头顺时针转一圈"),
+            part("圆弧", [.arc(cx: 12, cy: 13.74, r: 7.1, from: 0, to: 286)], line, pivot: (12, 13.74),
+                 [.trim: T(0.06, e(1, 0.42)), .rotation: T(0, w(0.42), o(14, 0.1), sp(0, 0.34))]),
+            part("箭头", SFArrows.clockwiseHead, line, pivot: (12, 13.74),
+                 [.rotation: T(-268.84, e(0, 0.42), o(14, 0.1), sp(0, 0.34))]),
+            part("速度线", arcPath(12, 13.74, 10, 296, 326), thin, pivot: (12, 13.74), rest: 0,
+                 [.opacity: flash(0.42, hold: 0.06), .rotation: T(-24, w(0.42), o(0, 0.22))]),
+        ], summary: "箭头顶着圆弧的末端，沿着圆圈一路画出来，到头后整个箭头往前一冲、带出一道速度线，再弹回原位"),
+        // 1.3 Beta (38): SF arrow.right skeleton — shaft (4.49 → 19.51, y 12), 45° chevron to (13.57, 6.06 / 17.94).
         PartIcon(symbol: "arrow.right", parts: [
-            part("箭杆", [.move(4, 12), .line(19, 12)], line, [.trim: drawIn(0.2), .x: T(0, w(0.2), o(-2.2, 0.1), e(4, 0.12), sp(0, 0.35))]),
-            part("箭头", [.move(13, 5.8), .line(19.4, 12), .line(13, 18.2)], line,
+            part("箭杆", seg(4.49, 12, 19.51, 12), line, [.trim: drawIn(0.2), .x: T(0, w(0.2), o(-2.2, 0.1), e(4, 0.12), sp(0, 0.35))]),
+            part("箭头", [.move(13.57, 6.06), .line(19.51, 12), .line(13.57, 17.94)], line,
                  [.opacity: show(after: 0.1), .x: T(0, w(0.24), o(-2.2, 0.1), e(5, 0.12), sp(0, 0.38))]),
         ], summary: "箭杆划出，箭头往后一缩蓄力，再向前冲出去、弹回原位（箭头比箭杆晚一点）"),
         PartIcon(symbol: "clock", parts: [
@@ -459,25 +492,35 @@ enum PartIconLibrary {
                  [.y: T(-9, w(0.08), sp(0, 0.4)), .rotation: T(0, w(0.4), o(-10, 0.1), sp(0, 0.3))]),
             part("把手", seg(9.5, 14, 14.5, 14), thin, [.trim: drawIn(0.2, delay: 0.5)]),
         ], summary: "箱子从上方落下、落地一压，箱盖随后盖上并掀一下再扣好，把手最后画出"),
+        // 1.3 Beta (38): SF arrow.up.and.down.circle skeleton — ring r 8.25; one shaft split at the centre,
+        // vertices (12, 7.24) / (12, 16.76), 45° wings to (9.38 | 14.62, 9.84 / 14.16).
         PartIcon(symbol: "arrow.up.and.down.circle.fill", parts: [
-            part("圆环", [.circle(cx: 12, cy: 12, r: 8.8)], line, [.trim: drawIn(0.42)]),
-            part("上箭头", arrow(12, 11, 12, 5.4, head: 2.8), line, [.y: T(0, w(0.22), o(-2.6, 0.12), sp(0, 0.34))]),
-            part("下箭头", arrow(12, 13, 12, 18.6, head: 2.8), line, [.y: T(0, w(0.32), o(2.6, 0.12), sp(0, 0.34))]),
+            part("圆环", [.circle(cx: 12, cy: 12, r: 8.25)], line, [.trim: drawIn(0.42)]),
+            part("上箭头", [.move(12, 12), .line(12, 7.24), .move(9.38, 9.84), .line(12, 7.24), .line(14.62, 9.84)], line,
+                 [.y: T(0, w(0.22), o(-2.2, 0.12), sp(0, 0.34))]),
+            part("下箭头", [.move(12, 12), .line(12, 16.76), .move(9.38, 14.16), .line(12, 16.76), .line(14.62, 14.16)], line,
+                 [.y: T(0, w(0.32), o(2.2, 0.12), sp(0, 0.34))]),
         ], summary: "圆环画一圈，上箭头向上一弹，下箭头接着向下一弹，像被手指甩动"),
+        // 1.3 Beta (38): SF arrow.up.and.down.text.horizontal — thin shaft x 2.92 with the SF filled triangle
+        // heads (tips y 3.85 / 20.15), four lines (y 5.09 / 9.70 / 14.30 / 18.90, x 8.69 → 22.77, last → 16.48).
         PartIcon(symbol: "arrow.up.and.down.text.horizontal", parts: [
-            part("双向箭头", arrow(6, 12, 6, 3.5, head: 2.6) + arrow(6, 12, 6, 20.5, head: 2.6), line,
-                 [.trim: drawIn(0.3), .y: T(0, w(0.3), o(1.5, 0.08), o(-2.4, 0.12), sp(0, 0.3))]),
-            part("第一行", seg(11, 7, 20.5, 7), line, [.x: enter(5, 0.12), .opacity: show(after: 0.12)]),
-            part("第二行", seg(11, 12, 20.5, 12), line, [.x: enter(5, 0.2), .opacity: show(after: 0.2)]),
-            part("第三行", seg(11, 17, 17.5, 17), line, [.x: enter(5, 0.28), .opacity: show(after: 0.28)]),
-        ], summary: "左边的上下箭头画出后先下蹲再向上一滑，右边三行文字依次从右侧滑进来"),
+            part("箭杆", seg(2.92, 6.8, 2.92, 17.2), thin, [.trim: drawIn(0.3), .y: T(0, w(0.3), o(1.5, 0.08), o(-2.4, 0.12), sp(0, 0.3))]),
+            part("箭头", SFArrows.textHeads, .fill, [.opacity: show(after: 0.06), .y: T(0, w(0.3), o(1.5, 0.08), o(-2.4, 0.12), sp(0, 0.3))]),
+            part("第一行", seg(8.69, 5.09, 22.77, 5.09), PartStyle.stroke(1.7), [.x: enter(5, 0.1), .opacity: show(after: 0.1)]),
+            part("第二行", seg(8.69, 9.7, 22.77, 9.7), PartStyle.stroke(1.7), [.x: enter(5, 0.16), .opacity: show(after: 0.16)]),
+            part("第三行", seg(8.69, 14.3, 22.77, 14.3), PartStyle.stroke(1.7), [.x: enter(5, 0.22), .opacity: show(after: 0.22)]),
+            part("第四行", seg(8.69, 18.9, 16.48, 18.9), PartStyle.stroke(1.7), [.x: enter(5, 0.28), .opacity: show(after: 0.28)]),
+        ], summary: "左边的上下箭头画出后先下蹲再向上一滑，右边四行文字依次从右侧滑进来"),
+        // 1.3 Beta (38): SF arrow.up.left.and.arrow.down.right — corner heads (arms along the axes) at
+        // (4.35, 4.35) / (19.65, 19.65), arms 5.6 long, diagonal shafts to (10.72, 10.72) / (13.28, 13.28).
         PartIcon(symbol: "arrow.up.left.and.arrow.down.right", parts: [
-            part("左上箭头", arrow(10.8, 10.8, 4.4, 4.4, head: 3.4), line,
+            part("左上箭头", [.move(10.72, 10.72), .line(4.35, 4.35), .move(9.98, 4.35), .line(4.35, 4.35), .line(4.35, 9.97)], line,
                  [.x: T(0, w(0.1), o(2.4, 0.12), o(-1.6, 0.12), sp(0, 0.3)), .y: T(0, w(0.1), o(2.4, 0.12), o(-1.6, 0.12), sp(0, 0.3))]),
-            part("右下箭头", arrow(13.2, 13.2, 19.6, 19.6, head: 3.4), line,
+            part("右下箭头", [.move(13.28, 13.28), .line(19.65, 19.65), .move(14.02, 19.65), .line(19.65, 19.65), .line(19.65, 14.03)], line,
                  [.x: T(0, w(0.16), o(-2.4, 0.12), o(1.6, 0.12), sp(0, 0.3)), .y: T(0, w(0.16), o(-2.4, 0.12), o(1.6, 0.12), sp(0, 0.3))]),
-            part("中心点", [dot(12, 12, 1.1)], .fill, pivot: (12, 12), [.scale: T(0, w(0.18), sp(1, 0.25), w(0.1), o(0, 0.1), sp(1, 0.2))]),
-        ], summary: "两个箭头先向中心收拢，再一前一后向外放大展开，中间的小点一闪"),
+            part("中心点", [dot(12, 12, 1.1)], .fill, pivot: (12, 12), rest: 0,
+                 [.opacity: flash(0.2, hold: 0.12), .scale: T(0, w(0.18), sp(1.4, 0.2), o(0, 0.14), l(1, 0.001))]),
+        ], summary: "两个箭头先向中心收拢，再一前一后向外放大展开，中间闪出一个小点"),
         PartIcon(symbol: "bolt.fill", parts: [
             part("闪电", poly([(13.6, 2.4), (5.6, 13.2), (11, 13.2), (10, 21.6), (18.4, 10.4), (13, 10.4)]), .fill, pivot: (12, 12),
                  [.scale: T(0, sp(1, 0.3), w(0.08), o(0.82, 0.07), sp(1, 0.24)), .rotation: T(0, w(0.3), o(-8, 0.05), e(8, 0.06), e(-5, 0.06), sp(0, 0.2))]),
@@ -544,20 +587,28 @@ enum PartIconLibrary {
             part("对勾", [.move(8.3, 12.3), .line(11, 15), .line(16, 9.4)], line, pivot: (12, 12),
                  [.trim: drawIn(0.2, delay: 0.38), .rotation: T(0, w(0.58), o(-12, 0.08), sp(0, 0.3))]),
         ], summary: "徽章花边反着转一圈画出，对勾打上后像盖章一样一歪再回正"),
+        // 1.3 Beta (38): counter-clockwise ring arrow (no SVG export of this symbol): ring centre (12.4, 12), r 8.6,
+        // gap 150°–200° on the left; the head follows the SF arrow.clockwise rule (axis 16° off the tangent,
+        // 45° wings) at the 200° end. The head rides the arc end while it draws, then the hands run backwards.
         PartIcon(symbol: "clock.arrow.circlepath", parts: [
-            part("环形箭头", arcPath(12, 12, 9, 200, 500), thin, [.trim: drawIn(0.45)]),
-            part("箭头尖", [.move(1.6, 8.4), .line(3.6, 11.4), .line(6.6, 9.6)], thin, [.opacity: show(after: 0.42)]),
-            part("时针", seg(12, 12, 12, 7.4), line, [.rotation: T(0, w(0.2), e(-360, 0.55), l(0, 0.001))]),
-            part("分针", seg(12, 12, 15, 14), line, pivot: (12, 12), [.rotation: T(0, w(0.2), e(-720, 0.55), l(0, 0.001))]),
-            part("轴心", [dot(12, 12, 1.1)], .fill, pivot: (12, 12), [.scale: T(1, w(0.72), o(1.6, 0.08), sp(1, 0.22))]),
-        ], summary: "环形箭头逐笔画出，表针倒着转一圈，轴心最后一弹，像回到过去"),
+            part("环形箭头", [.arc(cx: 12.4, cy: 12, r: 8.6, from: 510, to: 200)],
+                 thin, pivot: (12.4, 12), [.trim: T(0.06, e(1, 0.45)), .rotation: T(0, w(0.45), o(-12, 0.1), sp(0, 0.32))]),
+            part("箭头尖", SFArrows.historyHead, thin, pivot: (12.4, 12),
+                 [.rotation: T(291.4, e(0, 0.45), o(-12, 0.1), sp(0, 0.32))]),
+            part("时针", seg(12.4, 12, 12.4, 7.6), line, pivot: (12.4, 12), [.rotation: T(0, w(0.2), e(-360, 0.55), l(0, 0.001))]),
+            part("分针", seg(12.4, 12, 15.4, 14), line, pivot: (12.4, 12), [.rotation: T(0, w(0.2), e(-720, 0.55), l(0, 0.001))]),
+            part("轴心", [dot(12.4, 12, 1.1)], .fill, pivot: (12.4, 12), [.scale: T(1, w(0.72), o(1.6, 0.08), sp(1, 0.22))]),
+        ], summary: "环形箭头顶着弧线末端逆时针画出一圈，表针倒着转一圈，轴心最后一弹，像回到过去"),
     ]
 
     private static let extraB: [PartIcon] = [
+        // 1.3 Beta (38): SF dock.arrow.down.rectangle skeleton — frame rrect, shaft x 12 (7.44 → 12.88), 45° wings
+        // to (8.93 | 15.07, 10.03), filled dock (5.35…18.68 × 14.57…17.36).
         PartIcon(symbol: "dock.arrow.down.rectangle", parts: [
-            part("外框", [.rrect(x: 3, y: 3.5, w: 18, h: 17, r: 3)], line, [.trim: drawIn(0.4)]),
-            part("向下箭头", arrow(12, 6, 12, 13.2, head: 3), line, [.y: T(0, w(0.2), o(-2, 0.1), e(2.6, 0.12), sp(0, 0.3)), .opacity: show(after: 0.15)]),
-            part("底栏", seg(6.5, 17, 17.5, 17), bold, pivot: (12, 17), [.sx: T(1, w(0.42), o(0.6, 0.08), sp(1, 0.3))]),
+            part("外框", [.rrect(x: 2.28, y: 4.59, w: 19.45, h: 14.83, r: 2.05)], thin, [.trim: drawIn(0.4)]),
+            part("向下箭头", [.move(12, 7.44), .line(12, 12.88), .move(8.93, 10.03), .line(12, 12.88), .line(15.07, 10.03)], line,
+                 [.y: T(0, w(0.2), o(-1.6, 0.1), e(1.2, 0.12), sp(0, 0.3)), .opacity: show(after: 0.15)]),
+            part("底栏", [.rrect(x: 5.35, y: 14.57, w: 13.33, h: 2.79, r: 1)], .fill, pivot: (12, 17.36), [.sx: T(1, w(0.42), o(0.6, 0.08), sp(1, 0.3))]),
         ], summary: "外框画出，箭头先往上一提再猛地压下去，底栏被压得一收再弹开"),
         PartIcon(symbol: "forward.end.fill", parts: [
             part("三角", poly([(4, 5.6), (15, 12), (4, 18.4)]), .fill, [.x: T(-6, sp(0, 0.4)), .opacity: T(0, l(1, 0.08))]),
@@ -710,14 +761,21 @@ enum PartIconLibrary {
             part("竖笔", seg(12, 11, 12, 16.6), PartStyle.stroke(2.4), [.trim: drawIn(0.18, delay: 0.25)]),
             part("圆点", [dot(12, 7.6, 1.4)], .fill, pivot: (12, 7.6), [.y: T(-9, w(0.38), e(0, 0.14), o(-1.6, 0.08), sp(0, 0.2)), .opacity: show(after: 0.38)]),
         ], summary: "方框画出，「i」的竖笔写出，圆点从上方掉下来，把方框砸得一歪再回正"),
+        // 1.3 Beta (38): a true mini iPhone — SF iphone.gen3.radiowaves.left.and.right outlines (body ring,
+        // Dynamic Island capsule top-centre, home indicator bottom-centre, two waves each side), 0.3174 grid / unit.
         PartIcon(symbol: "iphone.radiowaves.left.and.right", parts: [
-            part("手机", [.rrect(x: 8.6, y: 3.5, w: 6.8, h: 17, r: 2)], line, pivot: (12, 12),
-                 [.rotation: T(0, o(-9, 0.06), e(9, 0.08), e(-9, 0.08), e(9, 0.08), sp(0, 0.24)), .scale: squash(0.54, 0.86)]),
-            part("左近波", arcPath(12, 12, 6, 150, 210), thin, [.opacity: T(0, w(0.18), l(1, 0.05), l(0.2, 0.12), l(1, 0.12))]),
-            part("左远波", arcPath(12, 12, 9.5, 150, 210), thin, [.opacity: T(0, w(0.26), l(1, 0.05), l(0.2, 0.12), l(1, 0.12))]),
-            part("右近波", arcPath(12, 12, 6, -30, 30), thin, [.opacity: T(0, w(0.18), l(1, 0.05), l(0.2, 0.12), l(1, 0.12))]),
-            part("右远波", arcPath(12, 12, 9.5, -30, 30), thin, [.opacity: T(0, w(0.26), l(1, 0.05), l(0.2, 0.12), l(1, 0.12))]),
-        ], summary: "手机像来电一样左右震动四下，再一缩一弹，两侧电波由近到远闪两次"),
+            part("机身", SFPhone.phoneBody, .fill, pivot: (12, 21.15),
+                 [.sy: T(1, w(0.5), o(0.9, 0.08), sp(1, 0.34)), .sx: T(1, w(0.5), o(1.06, 0.08), sp(1, 0.34)),
+                  .rotation: T(0, o(-6, 0.07), e(5, 0.09), e(-3, 0.08), sp(0, 0.26))]),
+            part("灵动岛", SFPhone.phoneIsland, .fill, pivot: (12, 5.2),
+                 [.sx: T(1, w(0.08), o(2.2, 0.16), w(0.12), sp(1, 0.4)), .sy: T(1, w(0.08), o(1.9, 0.16), w(0.12), sp(1, 0.4)),
+                  .y: T(0, w(0.08), o(0.5, 0.16), w(0.12), sp(0, 0.4))]),
+            part("小白条", SFPhone.phoneHomeBar, .fill, pivot: (12, 18.95), [.sx: T(1, w(0.3), o(0.3, 0.1), sp(1, 0.4))]),
+            part("近波", SFPhone.waveLeftNear + SFPhone.waveRightNear, .fill, pivot: (12, 12),
+                 [.scale: T(0.82, w(0.18), sp(1, 0.4)), .opacity: T(0, w(0.18), l(1, 0.06), w(0.1), l(0.35, 0.12), l(1, 0.12))]),
+            part("远波", SFPhone.waveLeftFar + SFPhone.waveRightFar, .fill, pivot: (12, 12),
+                 [.scale: T(0.86, w(0.28), sp(1, 0.4)), .opacity: T(0, w(0.28), l(1, 0.06), w(0.1), l(0.35, 0.12), l(1, 0.12))]),
+        ], summary: "手机左右轻摇，顶部灵动岛向两边展开、停一下再缩回，两侧电波由近到远荡出两次，底部小白条一收，机身落地一压一弹"),
     ]
 
     private static let extraC: [PartIcon] = [
@@ -813,7 +871,7 @@ enum PartIconLibrary {
         ], summary: "圆圈和播放键逐笔画出，播放键一压一弹，短暂变成暂停再变回播放"),
     ]
 
-    // ── 1.3 Beta (37): 设置 › 欢迎区与外观 › 「Telegram 式底栏」.
+    // ── 1.3 Beta (37): 设置 › 欢迎区与外观 › 「灵动底栏图标」 (「Telegram 式底栏」 in 37).
     static let b37Symbols: [String] = b37Icons.map(\.symbol)
 
     private static let b37Icons: [PartIcon] = [
@@ -1069,36 +1127,57 @@ struct IconVisibilityGate: Equatable {
     }
 }
 
-// MARK: 1.3 Beta (37) — 「Telegram 式底栏」 tab icons
+// MARK: 1.3 Beta (38) — 「灵动底栏图标」 tab icons
 
 /// Gear outline with `teeth` flat-topped teeth (outer radius `outer`, root radius `inner`), clockwise from
 /// the top tooth.
-private func gear(_ cx: Double, _ cy: Double, outer: Double, inner: Double, teeth: Int) -> [PartPathCmd] {
-    var cmds: [PartPathCmd] = []
-    let step = 360.0 / Double(teeth)
-    let topHalf = step * 0.2, rootHalf = step * 0.33
-    func point(_ r: Double, _ a: Double) -> (Double, Double) {
-        (cx + r * cos(a * Double.pi / 180), cy + r * sin(a * Double.pi / 180))
-    }
-    for i in 0..<teeth {
-        let a = -90 + Double(i) * step
-        let p0 = point(inner, a - rootHalf), p1 = point(outer, a - topHalf), p2 = point(outer, a + topHalf), p3 = point(inner, a + rootHalf)
-        cmds.append(i == 0 ? .move(p0.0, p0.1) : .line(p0.0, p0.1))
-        cmds += [.line(p1.0, p1.1), .line(p2.0, p2.1), .line(p3.0, p3.1),
-                 .arc(cx: cx, cy: cy, r: inner, from: a + rootHalf, to: a + step - rootHalf)]
-    }
-    cmds.append(.close)
-    return cmds
+/// 1.3 Beta (38): arrow heads retraced from the SF Symbols skeletons (b38/geo.py, overlay-checked).
+enum SFArrows {
+    /// arrow.clockwise: arc end (13.96, 6.92) → chevron vertex (15.33, 6.98), wing caps (11.57, 3.17) / (11.58, 10.77).
+    static let clockwiseHead: [PartPathCmd] = [.move(13.96, 6.92), .line(15.33, 6.98), .move(11.57, 3.17), .line(15.33, 6.98), .line(11.58, 10.77)]
+    /// clock.arrow.circlepath: arc end at 200° (4.32, 9.06) → vertex (3.55, 10.11), wings (2.87, 5.78) / (7.88, 9.42).
+    static let historyHead: [PartPathCmd] = [.move(4.32, 9.06), .line(3.55, 10.11), .move(2.87, 5.78), .line(3.55, 10.11), .line(7.88, 9.42)]
+    /// arrow.up.and.down.text.horizontal: the two SF filled heads (rounded triangles).
+    static let textHeads: [PartPathCmd] = [
+        .move(2.48, 4.07), .quad(2.91, 3.5, 3.35, 4.07), .line(5.05, 6.33), .quad(5.4, 7.31, 4.63, 7.31), .line(1.19, 7.31),
+        .quad(0.42, 7.31, 0.78, 6.33), .close,
+        .move(2.48, 19.93), .quad(2.91, 20.5, 3.35, 19.93), .line(5.05, 17.66), .quad(5.4, 16.69, 4.63, 16.69), .line(1.19, 16.69),
+        .quad(0.42, 16.69, 0.78, 17.66), .close,
+    ]
 }
 
-/// The five tab icons of the custom bar: our own 24-grid drawings, played on every tap of their tab
-/// (re-taps included) — bigger and springier than the settings icons (the tab bar is the app's most
-/// touched control), 2–6 parts each, staggered, end frame = the static icon. Kept out of
-/// `PartIconLibrary.icons` (those are the settings / cover rows the icon audit counts separately).
+/// 1.3 Beta (38): SF iphone.gen3 family outlines on the row grid (0.3174 grid / SF unit, generated by b38/emit.py).
+enum SFPhone {
+    /// iphone.gen3 body ring (outer + inner contour)
+    static let phoneBody: [PartPathCmd] = [.move(8.86, 21.15), .quad(8.15, 21.15, 7.63, 20.88), .quad(7.11, 20.6, 6.82, 20.1), .quad(6.54, 19.59, 6.54, 18.9), .line(6.54, 5.1), .quad(6.54, 4.41, 6.82, 3.9), .quad(7.11, 3.4, 7.63, 3.12), .quad(8.15, 2.85, 8.86, 2.85), .line(15.14, 2.85), .quad(15.86, 2.85, 16.38, 3.12), .quad(16.9, 3.4, 17.19, 3.9), .quad(17.48, 4.41, 17.48, 5.1), .line(17.48, 18.9), .quad(17.48, 19.59, 17.19, 20.1), .quad(16.9, 20.6, 16.38, 20.88), .quad(15.86, 21.15, 15.14, 21.15), .close, .move(9.01, 19.95), .line(15.0, 19.95), .quad(15.62, 19.95, 15.94, 19.64), .quad(16.26, 19.33, 16.26, 18.73), .line(16.26, 5.27), .quad(16.26, 4.67, 15.94, 4.36), .quad(15.62, 4.05, 15.0, 4.05), .line(9.01, 4.05), .quad(8.39, 4.05, 8.07, 4.36), .quad(7.74, 4.67, 7.74, 5.27), .line(7.74, 18.73), .quad(7.74, 19.33, 8.07, 19.64), .quad(8.39, 19.95, 9.01, 19.95), .close]
+    /// iphone.gen3 Dynamic Island capsule
+    static let phoneIsland: [PartPathCmd] = [.move(10.97, 5.76), .quad(10.73, 5.76, 10.57, 5.6), .quad(10.4, 5.44, 10.4, 5.2), .quad(10.4, 4.97, 10.57, 4.81), .quad(10.73, 4.65, 10.97, 4.65), .line(13.05, 4.65), .quad(13.28, 4.65, 13.45, 4.81), .quad(13.61, 4.97, 13.61, 5.2), .quad(13.61, 5.44, 13.45, 5.6), .quad(13.28, 5.76, 13.05, 5.76), .close]
+    /// iphone.gen3 home indicator
+    static let phoneHomeBar: [PartPathCmd] = [.move(10.17, 19.31), .quad(10.01, 19.31, 9.9, 19.21), .quad(9.8, 19.11, 9.8, 18.95), .quad(9.8, 18.78, 9.9, 18.68), .quad(10.01, 18.58, 10.17, 18.58), .line(13.85, 18.58), .quad(14.01, 18.58, 14.11, 18.68), .quad(14.22, 18.78, 14.22, 18.95), .quad(14.22, 19.11, 14.11, 19.21), .quad(14.01, 19.31, 13.85, 19.31), .close]
+    /// radiowaves left outer
+    static let waveLeftFar: [PartPathCmd] = [.move(1.63, 17.92), .quad(1.44, 18.13, 1.17, 18.12), .quad(0.89, 18.11, 0.68, 17.87), .quad(-0.41, 16.71, -1.01, 15.2), .quad(-1.61, 13.69, -1.61, 12.0), .quad(-1.61, 10.87, -1.34, 9.82), .quad(-1.07, 8.77, -0.56, 7.84), .quad(-0.05, 6.9, 0.68, 6.13), .quad(0.89, 5.89, 1.17, 5.89), .quad(1.44, 5.88, 1.63, 6.09), .quad(1.81, 6.29, 1.76, 6.54), .quad(1.72, 6.79, 1.52, 7.01), .quad(0.61, 8.01, 0.11, 9.28), .quad(-0.39, 10.56, -0.39, 12.0), .quad(-0.39, 13.45, 0.11, 14.72), .quad(0.61, 16.0, 1.52, 16.99), .quad(1.72, 17.21, 1.76, 17.46), .quad(1.81, 17.71, 1.63, 17.92), .close]
+    /// radiowaves left inner
+    static let waveLeftNear: [PartPathCmd] = [.move(4.06, 15.43), .quad(3.87, 15.64, 3.59, 15.64), .quad(3.3, 15.63, 3.1, 15.38), .quad(2.52, 14.69, 2.2, 13.82), .quad(1.88, 12.96, 1.88, 12.0), .quad(1.88, 11.04, 2.2, 10.18), .quad(2.52, 9.31, 3.1, 8.62), .quad(3.3, 8.37, 3.59, 8.37), .quad(3.87, 8.36, 4.06, 8.57), .quad(4.24, 8.77, 4.19, 9.02), .quad(4.14, 9.26, 3.96, 9.49), .quad(3.53, 9.99, 3.32, 10.64), .quad(3.1, 11.29, 3.1, 12.0), .quad(3.1, 12.72, 3.32, 13.36), .quad(3.53, 14.01, 3.96, 14.51), .quad(4.14, 14.74, 4.19, 14.99), .quad(4.24, 15.23, 4.06, 15.43), .close]
+    /// radiowaves right outer
+    static let waveRightFar: [PartPathCmd] = [.move(22.38, 17.92), .quad(22.19, 17.71, 22.24, 17.46), .quad(22.28, 17.21, 22.48, 16.99), .quad(23.39, 16.0, 23.89, 14.72), .quad(24.39, 13.45, 24.39, 12.0), .quad(24.39, 10.56, 23.89, 9.28), .quad(23.39, 8.01, 22.48, 7.01), .quad(22.28, 6.79, 22.24, 6.54), .quad(22.19, 6.29, 22.38, 6.09), .quad(22.56, 5.88, 22.83, 5.89), .quad(23.11, 5.89, 23.33, 6.13), .quad(24.05, 6.9, 24.56, 7.84), .quad(25.07, 8.77, 25.34, 9.82), .quad(25.61, 10.87, 25.61, 12.0), .quad(25.61, 13.69, 25.01, 15.2), .quad(24.42, 16.71, 23.33, 17.87), .quad(23.11, 18.11, 22.83, 18.12), .quad(22.56, 18.13, 22.38, 17.92), .close]
+    /// radiowaves right inner
+    static let waveRightNear: [PartPathCmd] = [.move(19.94, 15.43), .quad(19.76, 15.23, 19.81, 14.99), .quad(19.86, 14.74, 20.04, 14.51), .quad(20.48, 14.01, 20.69, 13.36), .quad(20.9, 12.72, 20.9, 12.0), .quad(20.9, 11.29, 20.69, 10.64), .quad(20.48, 9.99, 20.04, 9.49), .quad(19.86, 9.26, 19.81, 9.02), .quad(19.76, 8.77, 19.94, 8.57), .quad(20.13, 8.36, 20.41, 8.37), .quad(20.7, 8.37, 20.91, 8.62), .quad(21.49, 9.31, 21.81, 10.18), .quad(22.13, 11.04, 22.13, 12.0), .quad(22.13, 12.96, 21.81, 13.82), .quad(21.49, 14.69, 20.91, 15.38), .quad(20.7, 15.63, 20.41, 15.64), .quad(20.13, 15.64, 19.94, 15.43), .close]
+    /// platter.filled.top.iphone: the expanded island (a Live Activity)
+    static let phonePlatter: [PartPathCmd] = [.move(9.65, 7.79), .quad(9.29, 7.79, 9.08, 7.57), .quad(8.86, 7.35, 8.86, 6.98), .line(8.86, 5.98), .quad(8.86, 5.61, 9.08, 5.4), .quad(9.29, 5.18, 9.65, 5.18), .line(14.35, 5.18), .quad(14.71, 5.18, 14.92, 5.4), .quad(15.14, 5.61, 15.14, 5.98), .line(15.14, 6.98), .quad(15.14, 7.35, 14.92, 7.57), .quad(14.71, 7.79, 14.35, 7.79), .close]
+}
+
+/// 1.3 Beta (38): the five tab icons, drawn in the system tab bar (UI/AnimatedTabIcons.swift renders each
+/// frame into the tab's image). The rest frame IS the SF Symbol the native bar shows for that tab (fill
+/// variant: book.fill / chart.bar.fill / sparkles / gearshape.fill / doc.text.fill) — outlines taken from
+/// the SF Symbols SVG exports (github.com/brendanballon/sfsymbols-svg), scaled to the size the iOS 26 tab bar
+/// draws them (gear 23.7 pt: 0.411 pt per SF unit, measured on a 1.2 (36) screen recording), centred on
+/// (12, 12) of a 24 pt grid (1 grid unit = 1 pt). doc.text.fill has no SVG export: traced from the same
+/// recording at 3×. Every frame starts and ends on that glyph (no jump on tap); parts stay rigid (moves,
+/// turns, whole-part scale / stretch only — never a deformed outline) and inside a 34 pt image.
 enum TabBarIcons {
-    /// Played size / speed of the tab icons (own knobs: snappier than IconMotion's 1.5× pace).
-    static let amplitude = 1.25
-    static let pace = 1.2
+    /// Played size / speed (own knobs; designed at 1 : 1).
+    static let amplitude = 1.0
+    static let pace = 1.1
 
     static func icon(_ key: String) -> PartIcon? { table[key] }
 
@@ -1110,66 +1189,106 @@ enum TabBarIcons {
         return all
     }()
 
-    private static let pageL: [PartPathCmd] = [.move(11.4, 6.4), .curve(8.6, 4.8, 5.6, 4.8, 3.2, 5.8), .line(3.2, 18.6),
-                                               .curve(5.6, 17.6, 8.6, 17.6, 11.4, 19.2)]
-    private static let pageR: [PartPathCmd] = [.move(12.6, 6.4), .curve(15.4, 4.8, 18.4, 4.8, 20.8, 5.8), .line(20.8, 18.6),
-                                               .curve(18.4, 17.6, 15.4, 17.6, 12.6, 19.2)]
+    // MARK: SF glyphs on the tab grid (generated by b38/emit.py)
+    /// book.fill left page
+    static let bookLeft: [PartPathCmd] = [.move(5.53, 1.76), .quad(6.68, 1.76, 7.74, 2.05), .quad(8.79, 2.35, 9.67, 2.91), .quad(10.54, 3.46, 11.13, 4.26), .quad(11.28, 4.46, 11.32, 4.57), .quad(11.36, 4.67, 11.36, 4.89), .line(11.36, 21.49), .quad(11.36, 21.7, 11.23, 21.82), .quad(11.11, 21.94, 10.92, 21.94), .quad(10.72, 21.94, 10.53, 21.78), .quad(9.97, 21.3, 9.25, 20.92), .quad(8.52, 20.54, 7.67, 20.32), .quad(6.83, 20.11, 5.88, 20.11), .quad(4.41, 20.11, 3.02, 20.57), .quad(1.62, 21.04, 0.57, 21.99), .quad(0.41, 22.11, 0.25, 22.18), .quad(0.09, 22.24, -0.11, 22.24), .quad(-0.47, 22.24, -0.68, 22.04), .quad(-0.88, 21.84, -0.88, 21.5), .line(-0.88, 5.58), .quad(-0.88, 5.3, -0.86, 5.16), .quad(-0.84, 5.02, -0.75, 4.85), .quad(-0.16, 3.87, 0.84, 3.18), .quad(1.84, 2.49, 3.06, 2.12), .quad(4.28, 1.76, 5.53, 1.76), .close]
+    /// book.fill right page
+    static let bookRight: [PartPathCmd] = [.move(18.48, 1.76), .quad(19.73, 1.76, 20.94, 2.12), .quad(22.16, 2.49, 23.17, 3.18), .quad(24.17, 3.87, 24.75, 4.85), .quad(24.85, 5.01, 24.87, 5.15), .quad(24.88, 5.3, 24.88, 5.58), .line(24.88, 21.5), .quad(24.88, 21.84, 24.68, 22.04), .quad(24.48, 22.24, 24.11, 22.24), .quad(23.92, 22.24, 23.75, 22.18), .quad(23.59, 22.11, 23.44, 21.99), .quad(22.38, 21.04, 20.99, 20.57), .quad(19.59, 20.11, 18.12, 20.11), .quad(17.18, 20.11, 16.33, 20.32), .quad(15.48, 20.54, 14.75, 20.92), .quad(14.03, 21.3, 13.47, 21.78), .quad(13.29, 21.94, 13.08, 21.94), .quad(12.9, 21.94, 12.78, 21.82), .quad(12.65, 21.7, 12.65, 21.49), .line(12.65, 4.89), .quad(12.65, 4.67, 12.69, 4.57), .quad(12.72, 4.46, 12.87, 4.26), .quad(13.47, 3.46, 14.34, 2.91), .quad(15.21, 2.35, 16.27, 2.05), .quad(17.33, 1.76, 18.48, 1.76), .close]
+    /// chart.bar.fill bar 1
+    static let barLow: [PartPathCmd] = [.move(0.1, 22.63), .quad(-1.01, 22.63, -1.58, 22.08), .quad(-2.14, 21.54, -2.14, 20.45), .line(-2.14, 10.15), .quad(-2.14, 9.06, -1.58, 8.52), .quad(-1.01, 7.98, 0.1, 7.98), .line(3.53, 7.98), .quad(4.65, 7.98, 5.21, 8.52), .quad(5.78, 9.06, 5.78, 10.15), .line(5.78, 20.45), .quad(5.78, 21.54, 5.21, 22.08), .quad(4.65, 22.63, 3.53, 22.63), .close]
+    /// chart.bar.fill bar 2
+    static let barMid: [PartPathCmd] = [.move(10.28, 22.63), .quad(9.17, 22.63, 8.6, 22.08), .quad(8.04, 21.54, 8.04, 20.45), .line(8.04, 6.86), .quad(8.04, 5.78, 8.6, 5.23), .quad(9.17, 4.68, 10.28, 4.68), .line(13.7, 4.68), .quad(14.82, 4.68, 15.39, 5.23), .quad(15.96, 5.78, 15.96, 6.86), .line(15.96, 20.45), .quad(15.96, 21.54, 15.39, 22.08), .quad(14.82, 22.63, 13.7, 22.63), .close]
+    /// chart.bar.fill bar 3
+    static let barHigh: [PartPathCmd] = [.move(20.46, 22.63), .quad(19.35, 22.63, 18.78, 22.08), .quad(18.21, 21.54, 18.21, 20.45), .line(18.21, 3.55), .quad(18.21, 2.46, 18.78, 1.92), .quad(19.35, 1.37, 20.46, 1.37), .line(23.88, 1.37), .quad(25.0, 1.37, 25.57, 1.92), .quad(26.14, 2.46, 26.14, 3.55), .line(26.14, 20.45), .quad(26.14, 21.54, 25.57, 22.08), .quad(25.0, 22.63, 23.88, 22.63), .close]
+    /// sparkles star 1
+    static let sparkleBig: [PartPathCmd] = [.move(13.54, 24.97), .quad(13.34, 24.97, 13.2, 24.84), .quad(13.06, 24.71, 13.03, 24.5), .quad(12.83, 22.9, 12.59, 21.74), .quad(12.35, 20.58, 12.0, 19.77), .quad(11.65, 18.96, 11.12, 18.43), .quad(10.58, 17.9, 9.78, 17.57), .quad(8.98, 17.23, 7.83, 17.0), .quad(6.68, 16.77, 5.11, 16.57), .quad(4.9, 16.55, 4.76, 16.41), .quad(4.62, 16.27, 4.62, 16.07), .quad(4.62, 15.85, 4.76, 15.72), .quad(4.9, 15.58, 5.11, 15.55), .quad(6.69, 15.39, 7.84, 15.18), .quad(8.99, 14.97, 9.8, 14.63), .quad(10.61, 14.29, 11.15, 13.75), .quad(11.69, 13.21, 12.03, 12.39), .quad(12.38, 11.57, 12.6, 10.4), .quad(12.83, 9.23, 13.03, 7.62), .quad(13.06, 7.42, 13.2, 7.29), .quad(13.34, 7.16, 13.54, 7.16), .quad(13.75, 7.16, 13.89, 7.29), .quad(14.03, 7.42, 14.05, 7.62), .quad(14.25, 9.23, 14.48, 10.4), .quad(14.71, 11.57, 15.05, 12.39), .quad(15.4, 13.21, 15.94, 13.75), .quad(16.48, 14.29, 17.29, 14.63), .quad(18.1, 14.97, 19.25, 15.18), .quad(20.39, 15.39, 21.97, 15.55), .quad(22.19, 15.58, 22.33, 15.72), .quad(22.46, 15.85, 22.46, 16.07), .quad(22.46, 16.27, 22.33, 16.41), .quad(22.19, 16.55, 21.97, 16.57), .quad(20.39, 16.74, 19.25, 16.95), .quad(18.1, 17.16, 17.29, 17.5), .quad(16.48, 17.83, 15.94, 18.38), .quad(15.4, 18.92, 15.05, 19.74), .quad(14.71, 20.55, 14.48, 21.72), .quad(14.25, 22.89, 14.05, 24.5), .quad(14.03, 24.71, 13.89, 24.84), .quad(13.75, 24.97, 13.54, 24.97), .close]
+    /// sparkles star 2
+    static let sparkleMid: [PartPathCmd] = [.move(5.81, 12.3), .quad(5.68, 12.3, 5.59, 12.22), .quad(5.5, 12.13, 5.48, 11.99), .quad(5.36, 11.07, 5.25, 10.49), .quad(5.13, 9.9, 4.94, 9.55), .quad(4.74, 9.2, 4.38, 9.0), .quad(4.01, 8.8, 3.41, 8.66), .quad(2.81, 8.53, 1.88, 8.38), .quad(1.54, 8.32, 1.54, 8.04), .quad(1.54, 7.9, 1.63, 7.81), .quad(1.72, 7.73, 1.84, 7.7), .quad(2.78, 7.53, 3.39, 7.39), .quad(4.0, 7.25, 4.36, 7.05), .quad(4.73, 6.86, 4.93, 6.51), .quad(5.13, 6.17, 5.24, 5.58), .quad(5.36, 5.0, 5.48, 4.09), .quad(5.5, 3.94, 5.59, 3.86), .quad(5.68, 3.77, 5.81, 3.77), .quad(5.95, 3.77, 6.04, 3.86), .quad(6.13, 3.94, 6.15, 4.08), .quad(6.27, 5.01, 6.39, 5.61), .quad(6.51, 6.2, 6.71, 6.56), .quad(6.91, 6.91, 7.27, 7.11), .quad(7.63, 7.31, 8.24, 7.43), .quad(8.84, 7.56, 9.79, 7.7), .quad(9.91, 7.72, 10.0, 7.81), .quad(10.09, 7.9, 10.09, 8.04), .quad(10.09, 8.18, 10.0, 8.26), .quad(9.91, 8.35, 9.79, 8.38), .quad(8.84, 8.55, 8.24, 8.69), .quad(7.63, 8.83, 7.27, 9.03), .quad(6.91, 9.23, 6.71, 9.58), .quad(6.51, 9.93, 6.39, 10.51), .quad(6.27, 11.09, 6.15, 12.0), .quad(6.13, 12.14, 6.04, 12.22), .quad(5.95, 12.3, 5.81, 12.3), .close]
+    /// sparkles star 3
+    static let sparkleSmall: [PartPathCmd] = [.move(11.37, 4.53), .quad(11.17, 4.53, 11.13, 4.3), .quad(11.02, 3.62, 10.92, 3.22), .quad(10.82, 2.82, 10.62, 2.6), .quad(10.42, 2.39, 10.01, 2.26), .quad(9.59, 2.14, 8.83, 2.01), .quad(8.62, 1.97, 8.62, 1.78), .quad(8.62, 1.58, 8.83, 1.54), .quad(9.59, 1.42, 10.01, 1.29), .quad(10.42, 1.17, 10.62, 0.95), .quad(10.82, 0.73, 10.92, 0.33), .quad(11.02, -0.08, 11.13, -0.76), .quad(11.17, -0.97, 11.37, -0.97), .quad(11.56, -0.97, 11.61, -0.76), .quad(11.72, -0.08, 11.82, 0.33), .quad(11.92, 0.73, 12.11, 0.95), .quad(12.31, 1.17, 12.73, 1.29), .quad(13.14, 1.42, 13.9, 1.54), .quad(14.11, 1.58, 14.11, 1.78), .quad(14.11, 1.97, 13.9, 2.01), .quad(13.14, 2.14, 12.73, 2.26), .quad(12.31, 2.39, 12.11, 2.6), .quad(11.92, 2.82, 11.82, 3.22), .quad(11.72, 3.62, 11.61, 4.3), .quad(11.56, 4.53, 11.37, 4.53), .close]
+    /// gearshape.fill outline (8 teeth, 45° symmetric); its hole is a separate erase part
+    static let gearOuter: [PartPathCmd] = [.move(10.93, 23.85), .quad(10.47, 23.85, 10.17, 23.59), .quad(9.86, 23.34, 9.76, 22.88), .line(9.17, 20.42), .quad(8.87, 20.31, 8.57, 20.19), .quad(8.27, 20.08, 8.0, 19.95), .line(5.85, 21.28), .quad(5.46, 21.53, 5.06, 21.49), .quad(4.66, 21.45, 4.35, 21.13), .line(2.85, 19.64), .quad(2.53, 19.32, 2.49, 18.92), .quad(2.45, 18.51, 2.71, 18.12), .line(4.04, 15.99), .quad(3.91, 15.7, 3.8, 15.41), .quad(3.68, 15.12, 3.58, 14.83), .line(1.1, 14.25), .quad(0.65, 14.14, 0.41, 13.84), .quad(0.16, 13.53, 0.16, 13.07), .line(0.16, 10.96), .quad(0.16, 10.51, 0.41, 10.21), .quad(0.65, 9.91, 1.1, 9.8), .line(3.57, 9.21), .quad(3.67, 8.89, 3.79, 8.6), .quad(3.91, 8.3, 4.02, 8.05), .line(2.69, 5.88), .quad(2.45, 5.49, 2.48, 5.1), .quad(2.51, 4.71, 2.83, 4.38), .line(4.35, 2.88), .quad(4.66, 2.57, 5.05, 2.52), .quad(5.43, 2.48, 5.82, 2.72), .line(7.99, 4.07), .quad(8.26, 3.92, 8.57, 3.81), .quad(8.87, 3.7, 9.17, 3.59), .line(9.76, 1.12), .quad(9.86, 0.66, 10.17, 0.41), .quad(10.47, 0.15, 10.93, 0.15), .line(13.07, 0.15), .quad(13.53, 0.15, 13.83, 0.41), .quad(14.14, 0.66, 14.24, 1.12), .line(14.83, 3.61), .quad(15.14, 3.71, 15.44, 3.83), .quad(15.74, 3.94, 16.0, 4.08), .line(18.18, 2.72), .quad(18.56, 2.48, 18.94, 2.53), .quad(19.33, 2.58, 19.65, 2.88), .line(21.17, 4.38), .quad(21.49, 4.71, 21.52, 5.1), .quad(21.55, 5.49, 21.31, 5.88), .line(19.98, 8.05), .quad(20.09, 8.3, 20.21, 8.6), .quad(20.33, 8.89, 20.43, 9.21), .line(22.9, 9.8), .quad(23.36, 9.91, 23.6, 10.21), .quad(23.84, 10.51, 23.84, 10.96), .line(23.84, 13.07), .quad(23.84, 13.53, 23.6, 13.84), .quad(23.36, 14.14, 22.9, 14.25), .line(20.42, 14.83), .quad(20.32, 15.12, 20.2, 15.41), .quad(20.09, 15.7, 19.96, 15.99), .line(21.29, 18.12), .quad(21.55, 18.51, 21.51, 18.92), .quad(21.47, 19.32, 21.15, 19.64), .line(19.65, 21.13), .quad(19.33, 21.45, 18.93, 21.49), .quad(18.53, 21.53, 18.15, 21.28), .line(16.0, 19.95), .quad(15.73, 20.08, 15.43, 20.19), .quad(15.13, 20.31, 14.83, 20.42), .line(14.24, 22.88), .quad(14.14, 23.34, 13.83, 23.59), .quad(13.53, 23.85, 13.07, 23.85), .close]
+    /// doc.text.fill (no SVG export): page with the top-right corner cut, traced at 3× from the native bar.
+    static let docPage: [PartPathCmd] = [.move(4.33, 0), .line(10.7, 0), .quad(11.5, 0, 11.5, 0.8), .line(11.5, 9.0),
+                                         .quad(11.5, 10, 12.5, 10), .line(20.87, 10), .quad(21.67, 10, 21.67, 10.8),
+                                         .line(21.67, 22), .quad(21.67, 24, 19.67, 24), .line(4.33, 24),
+                                         .quad(2.33, 24, 2.33, 22), .line(2.33, 2), .quad(2.33, 0, 4.33, 0), .close]
+    /// doc.text.fill folded corner (a rounded right triangle beside the cut).
+    static let docFold: [PartPathCmd] = [.move(12.67, 1.2), .quad(12.67, 0.33, 13.3, 0.93), .line(21.07, 8.26),
+                                         .quad(21.67, 8.83, 20.8, 8.83), .line(13.47, 8.83), .quad(12.67, 8.83, 12.67, 8.03), .close]
+    /// Centre of the gear (and of its hole, r 4.06).
+    static let gearHole: [PartPathCmd] = [.circle(cx: 12, cy: 12.01, r: 4.06)]
+
+    /// 日志 page motion shared by every part of the page (pivot = the page's bottom edge).
+    private static let docSquash = T(1, o(0.86, 0.1), sp(1, 0.4))
+    private static let docWiden = T(1, o(1.06, 0.1), sp(1, 0.4))
+    private static let docLift = T(0, w(0.1), o(-2.2, 0.12), sp(0, 0.4))
 
     static let icons: [PartIcon] = [
-        // 课程
+        // 课程 — the two pages fold in to the spine, spring open like wings with a flap, two sparks fly out.
         PartIcon(symbol: "tab.book", parts: [
-            part("左页", pageL, line, pivot: (12, 12),
-                 [.sx: T(0.08, sp(1, 0.42)), .y: T(0, o(1.4, 0.08), o(-2.4, 0.14), sp(0, 0.36))]),
-            part("右页", pageR, line, pivot: (12, 12),
-                 [.sx: T(0.08, w(0.12), sp(1, 0.42)), .y: T(0, w(0.04), o(1.4, 0.08), o(-2.4, 0.14), sp(0, 0.36))]),
-            part("书脊", seg(12, 6.6, 12, 19.6), thin, alpha: 0.7, [.trim: drawIn(0.2, delay: 0.26)]),
-            part("书签", poly([(15.4, 5.4), (18.2, 5.4), (18.2, 11.6), (16.8, 10.2), (15.4, 11.6)]), .fill, pivot: (16.8, 5.4),
-                 [.y: T(-6, w(0.34), sp(0, 0.42)), .opacity: show(after: 0.34), .rotation: T(0, w(0.5), o(14, 0.1), e(-8, 0.14), sp(0, 0.3))]),
-        ], summary: "书往下一沉再弹起，左右两页先后翻开，书脊画出，书签从上方落下并左右荡两下"),
-        // 进度
+            part("左页", bookLeft, .fill, pivot: (11.36, 12),
+                 [.sx: T(1, o(0.16, 0.1), w(0.04), sp(1, 0.5)),
+                  .y: T(0, o(1.4, 0.1), o(-2.4, 0.14), sp(0, 0.42)),
+                  .rotation: T(0, w(0.22), o(-9, 0.12), sp(0, 0.42))]),
+            part("右页", bookRight, .fill, pivot: (12.65, 12),
+                 [.sx: T(1, o(0.16, 0.1), w(0.1), sp(1, 0.5)),
+                  .y: T(0, o(1.4, 0.1), o(-2.4, 0.14), sp(0, 0.42)),
+                  .rotation: T(0, w(0.28), o(9, 0.12), sp(0, 0.42))]),
+            part("左光点", star(6.4, -1.2, 1.5), .fill, pivot: (6.4, -1.2), rest: 0,
+                 [.opacity: T(0, w(0.2), l(1, 0.04), w(0.22), l(0, 0.16)), .x: T(5.6, w(0.2), o(0, 0.34)),
+                  .y: T(9, w(0.2), o(0, 0.34)), .scale: T(0.3, w(0.2), sp(1, 0.3), w(0.1), o(0.4, 0.12), l(1, 0.001))]),
+            part("右光点", star(17.8, -2, 1.9), .fill, pivot: (17.8, -2), rest: 0,
+                 [.opacity: T(0, w(0.26), l(1, 0.04), w(0.22), l(0, 0.16)), .x: T(-5.8, w(0.26), o(0, 0.34)),
+                  .y: T(9.8, w(0.26), o(0, 0.34)), .rotation: T(-90, w(0.26), o(0, 0.4)),
+                  .scale: T(0.3, w(0.26), sp(1, 0.3), w(0.1), o(0.4, 0.12), l(1, 0.001))]),
+        ], summary: "两页书先往书脊合拢，再像翅膀一样先后弹开、扇一下，书一沉一跳，书脊上方迸出两颗小星"),
+        // 进度 — the bars drop, grow back one after another with a spring, then bounce like an equaliser.
         PartIcon(symbol: "tab.chart", parts: [
-            part("底线", seg(3, 20.6, 21, 20.6), thin, [.trim: drawIn(0.22)]),
-            part("左柱", seg(6.5, 19.2, 6.5, 13.4), PartStyle.stroke(3.2),
-                 [.trim: T(0, w(0.06), o(1, 0.24)), .y: T(0, w(0.34), o(-2, 0.09), sp(0, 0.32))]),
-            part("中柱", seg(12, 19.2, 12, 9.6), PartStyle.stroke(3.2),
-                 [.trim: T(0, w(0.14), o(1, 0.26)), .y: T(0, w(0.44), o(-2, 0.09), sp(0, 0.32))]),
-            part("右柱", seg(17.5, 19.2, 17.5, 6), PartStyle.stroke(3.2),
-                 [.trim: T(0, w(0.22), o(1, 0.28)), .y: T(0, w(0.54), o(-2, 0.09), sp(0, 0.32))]),
-            part("星点", star(20.8, 3.4, 1.9), .fill, pivot: (20.8, 3.4),
-                 [.scale: popIn(0.3, delay: 0.5), .rotation: T(-120, w(0.5), sp(0, 0.4))]),
-        ], summary: "底线画出，三根柱子从左到右依次长高，再像均衡器一样一根接一根跳一下，最高的柱顶转出一颗小星"),
-        // AI 设置
+            part("左柱", barLow, .fill, pivot: (1.82, 22.63),
+                 [.sy: T(1, o(0.3, 0.1), sp(1, 0.42), w(0.12), o(0.8, 0.08), sp(1, 0.3))]),
+            part("中柱", barMid, .fill, pivot: (12, 22.63),
+                 [.sy: T(1, o(0.3, 0.1), w(0.07), sp(1, 0.42), w(0.12), o(0.8, 0.08), sp(1, 0.3))]),
+            part("右柱", barHigh, .fill, pivot: (22.18, 22.63),
+                 [.sy: T(1, o(0.3, 0.1), w(0.14), sp(1, 0.42), w(0.12), o(0.8, 0.08), sp(1, 0.3))]),
+        ], summary: "三根柱子一起往下一缩，再从左到右依次弹着长高，最后像均衡器一样再一根接一根跳一下"),
+        // AI 设置 — the small stars are sucked into the big one, it squashes and turns half a turn (its
+        // four points look the same every quarter turn), then the small stars burst back out spinning.
         PartIcon(symbol: "tab.sparkles", parts: [
-            part("大星", star(9.5, 13.5, 6.6), .fill, pivot: (9.5, 13.5),
-                 [.scale: T(1, o(0.66, 0.1), sp(1.14, 0.2), sp(1, 0.3)),
-                  .rotation: T(0, o(-24, 0.1), e(372, 0.36), sp(360, 0.26), l(0, 0.001))]),
-            part("光圈", [.circle(cx: 9.5, cy: 13.5, r: 3)], PartStyle.stroke(0.7), pivot: (9.5, 13.5), rest: 0,
-                 [.opacity: flash(0.12, hold: 0.06), .scale: T(1, w(0.12), o(3, 0.3), l(1, 0.01))]),
-            part("小星", star(18, 6.2, 3.4), .fill, pivot: (18, 6.2),
-                 [.x: T(-8.5, w(0.12), sp(0, 0.42)), .y: T(7.3, w(0.12), sp(0, 0.42)), .scale: T(0, w(0.12), sp(1, 0.36)),
-                  .rotation: T(120, w(0.12), sp(0, 0.46))]),
-            part("微星", star(18.4, 16.8, 2.2), .fill, pivot: (18.4, 16.8),
-                 [.x: T(-8.9, w(0.22), sp(0, 0.42)), .y: T(-3.3, w(0.22), sp(0, 0.42)), .scale: T(0, w(0.22), sp(1, 0.34))]),
-        ], summary: "大星先一缩、再整整转一圈并放大回弹，中心迸出一圈光，两颗小星从大星里飞出、转着落到各自的位置"),
-        // 设置
+            part("大星", sparkleBig, .fill, pivot: (13.54, 16.07),
+                 [.scale: T(1, o(0.72, 0.12), w(0.04), sp(1, 0.46)),
+                  .rotation: T(0, o(-24, 0.12), e(196, 0.36), sp(180, 0.34), l(0, 0.001))]),
+            part("中星", sparkleMid, .fill, pivot: (5.82, 8.03),
+                 [.x: T(0, o(7.72, 0.1), w(0.08), sp(0, 0.46)), .y: T(0, o(8.04, 0.1), w(0.08), sp(0, 0.46)),
+                  .scale: T(1, o(0, 0.1), w(0.08), sp(1, 0.4)), .rotation: T(0, w(0.18), o(-90, 0.001), sp(0, 0.46))]),
+            part("小星", sparkleSmall, .fill, pivot: (11.36, 1.78),
+                 [.x: T(0, o(2.18, 0.1), w(0.16), sp(0, 0.46)), .y: T(0, o(14.29, 0.1), w(0.16), sp(0, 0.46)),
+                  .scale: T(1, o(0, 0.1), w(0.16), sp(1, 0.4)), .rotation: T(0, w(0.26), o(90, 0.001), sp(0, 0.46))]),
+        ], summary: "两颗小星先被吸进大星，大星一缩、转半圈弹回，两颗小星再一前一后转着飞出落回原位"),
+        // 设置 — gearshape.fill stays rigid: press-squash with a wind-back, one smooth 1¼ turn that overshoots
+        // and springs back (8 teeth: 450° looks the same as 0°), the hole pinches and pops open.
         PartIcon(symbol: "tab.gear", parts: [
-            part("齿轮", gear(12, 12, outer: 9.8, inner: 7.6, teeth: 8), line, pivot: (12, 12),
-                 [.rotation: T(0, o(-28, 0.12), e(384, 0.5), sp(360, 0.3), l(0, 0.001)), .scale: T(1, o(0.84, 0.12), sp(1, 0.46))]),
-            part("轴孔", [.circle(cx: 12, cy: 12, r: 3.1)], line, pivot: (12, 12),
-                 [.scale: T(0, w(0.2), sp(1, 0.36)), .trim: drawIn(0.3, delay: 0.2)]),
-            part("光环", [.circle(cx: 12, cy: 12, r: 10.8)], PartStyle.stroke(1.0), pivot: (12, 12), rest: 0,
-                 [.opacity: flash(0.5, hold: 0.04), .scale: T(0.8, w(0.5), o(1.18, 0.24), l(1, 0.01))]),
-        ], summary: "齿轮往回一拧蓄力，再顺时针整整转一圈、冲过头回弹，轴孔画出弹开，落定时外圈荡出一道光环"),
-        // 日志
+            part("齿轮", gearOuter, .fill, pivot: (12, 12),
+                 [.scale: T(1, o(0.86, 0.12), w(0.06), sp(1, 0.44)),
+                  .rotation: T(0, o(-24, 0.12), e(468, 0.5), sp(450, 0.36), l(0, 0.001))]),
+            part("轴孔", gearHole, .erase, pivot: (12, 12.01),
+                 [.scale: T(1, w(0.04), o(0.6, 0.1), w(0.42), sp(1, 0.4))]),
+        ], summary: "齿轮按下去微微一缩、往回一拧，再顺滑地转一圈又四分之一、冲过头回弹，中心孔先一收再弹开"),
+        // 日志 — the page presses down, the folded corner tucks in and flips back, the two lines are written
+        // again left to right.
         PartIcon(symbol: "tab.doc", parts: [
-            part("纸张", poly([(13.8, 2.8), (6.6, 2.8), (6.6, 21.2), (18.6, 21.2), (18.6, 7.6)]), line, pivot: (12.6, 21.2),
-                 [.trim: drawIn(0.36), .scale: T(1, w(0.36), o(0.9, 0.07), sp(1, 0.3))]),
-            part("折角", [.move(13.8, 2.8), .line(13.8, 7.6), .line(18.6, 7.6), .close], line, pivot: (13.8, 7.6),
-                 [.scale: T(0, w(0.26), sp(1, 0.34)), .rotation: T(-90, w(0.26), sp(0, 0.4))]),
-            part("第一行", seg(9.6, 11.6, 15.6, 11.6), thin, pivot: (9.6, 11.6), [.trim: T(0, w(0.34), o(1, 0.16))]),
-            part("第二行", seg(9.6, 15, 15.6, 15), thin, pivot: (9.6, 15), [.trim: T(0, w(0.42), o(1, 0.16))]),
-            part("第三行", seg(9.6, 18.4, 13.2, 18.4), thin, pivot: (9.6, 18.4),
-                 [.trim: T(0, w(0.5), o(1, 0.14)), .x: T(0, w(0.64), o(1.6, 0.08), sp(0, 0.26))]),
-        ], summary: "纸张沿边画出、轻轻一压，右上角折角翻下来，三行字一行接一行写出，最后一行像光标一样顿一下"),
+            part("纸张", docPage, .fill, pivot: (12, 24), [.sy: docSquash, .sx: docWiden, .y: docLift]),
+            // The corner rides on the squashed page (same sy, plus the page's offset at the corner's pivot),
+            // then tucks in and flips back around its own corner.
+            part("折角", docFold, .fill, pivot: (12.67, 8.83),
+                 [.sy: docSquash, .y: ride(docSquash, docLift, pointY: 8.83, baseY: 24),
+                  .scale: T(1, w(0.06), o(0.25, 0.1), w(0.08), sp(1, 0.42)), .rotation: T(0, w(0.06), o(-40, 0.1), w(0.08), sp(0, 0.42))]),
+            // The lines are cut out of the page, so they share its squash / widen / lift exactly (same pivot).
+            part("第一行", seg(7.67, 14.83, 16.33, 14.83), .eraseStroke(1.33), pivot: (12, 24),
+                 [.sy: docSquash, .sx: docWiden, .y: docLift, .trim: T(1, l(0, 0.08), w(0.14), o(1, 0.24))]),
+            part("第二行", seg(7.67, 18.83, 16.33, 18.83), .eraseStroke(1.33), pivot: (12, 24),
+                 [.sy: docSquash, .sx: docWiden, .y: docLift,
+                  .trim: T(1, l(0, 0.08), w(0.28), o(1, 0.24)), .x: T(0, w(0.6), o(1.2, 0.08), sp(0, 0.28))]),
+        ], summary: "纸张往下一压再弹起，右上角折角跟着纸张走、往里一收又翻回来，两行字先消失，再从左到右一行接一行写出"),
     ]
 }

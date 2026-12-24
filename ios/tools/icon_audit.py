@@ -105,7 +105,7 @@ for wrapper in (settings_icon, tappable):
         problems.append("a row wrapper turns autoPlay off")
 GATE = "AnimatedSymbol(autoPlay) → IconVisibilityGate (GlassPageStack viewport, ≥60 %, after push, once per visit)"
 GATE_COVER = "AnimatedSymbol(autoPlay: false) → plays when the cover appears / on tap (not a page row)"
-GATE_TAB = "PartIconView in GlassTabBar → plays on every tap of its tab (re-taps too); never hit-tested"
+GATE_TAB = "TabIconAnimator → frame images in the system tab bar label; plays on every selection-setter call (re-taps too); no touches"
 
 # ---------- pages ----------
 PAGES = {
@@ -248,20 +248,21 @@ for f, src in SOURCES.items():
 if "ForEach(FeatureCatalog.entries(in: .ai)" in SOURCES["FeatureSettings.swift"]:
     feature_group_rows("AnswerCacheSection", "ai", "UI/FeatureSettings.swift · AnswerCacheSection")
 
-# 1.3 Beta (37): 「Telegram 式底栏」 tabs.
-bar_src = SOURCES.get("GlassTabBar.swift", "")
+# 1.3 Beta (38): 「灵动底栏图标」 tabs (system TabView; images rendered by UI/AnimatedTabIcons.swift).
+tab_src = read("UI/AnimatedTabIcons.swift")
+app_src = read("App/UXSApp.swift")
 if TAB_ITEMS:
-    if "PartIconView(icon: icon" not in bar_src or "TabBarIcons.played[item.icon]" not in bar_src:
-        problems.append("GlassTabBar does not draw the tab icons as part icons")
-    if "symbolEffect" in bar_src:
-        problems.append("GlassTabBar uses a symbol effect")
+    if "TabBarIcons.played[key]" not in tab_src or "Image(uiImage: tabIcons.image(item.icon))" not in app_src:
+        problems.append("the tab bar does not draw the tab icons as part icons")
+    if "symbolEffect" in "".join(l for l in (tab_src + app_src).splitlines() if not l.strip().startswith("//")):
+        problems.append("the tab icons use a symbol effect")
     for tid, title, key in TAB_ITEMS:
-        rows.append(("底栏（Telegram 式）", title, key, False, "UI/GlassTabBar.swift · TabBarLayout.items"))
+        rows.append(("底栏（灵动图标）", title, key, False, "UI/AnimatedTabIcons.swift · TabBarLayout.items"))
 
 # ---------- every row has a choreography ----------
 out = []
 for page, title, symbol, badge, where in rows:
-    if page == "底栏（Telegram 式）":
+    if page == "底栏（灵动图标）":
         if symbol in TAB_ICONS:
             kind, choreo, gate = "part icon", TAB_ICONS[symbol], GATE_TAB
         else:
@@ -302,7 +303,7 @@ counts = {}
 for r in out:
     counts[r[0]] = counts.get(r[0], 0) + 1
 REQUIRED = ["设置（首页）", "账号", "运行", "AI", "动画", "实时活动", "欢迎区与外观", "隐私与数据", "关于", "关于 uXueScript", "使用说明",
-            "进度（学习总览卡片）", "AI 设置（标签页）", "底栏（Telegram 式）"]
+            "进度（学习总览卡片）", "AI 设置（标签页）", "底栏（灵动图标）"]
 for p in REQUIRED:
     if not counts.get(p):
         problems.append(f"no icon rows found on {p}")
@@ -348,7 +349,7 @@ def swift_catalog():
             "    struct Row { let page: String; let title: String; let symbol: String; let badge: Bool }",
             "    static let rows: [Row] = ["]
     for page, title, symbol, badge, where in rows:
-        if page in ("课程封面", "底栏（Telegram 式）"):
+        if page in ("课程封面", "底栏（灵动图标）"):
             continue
         body.append(f"        Row(page: {q(page)}, title: {q(title)}, symbol: {q(symbol)}, badge: {'true' if badge else 'false'}),")
     body += ["    ]", "}", ""]

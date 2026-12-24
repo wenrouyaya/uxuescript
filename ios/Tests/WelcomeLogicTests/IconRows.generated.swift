@@ -63,7 +63,7 @@ enum IconRowCatalog {
         Row(page: "实时活动", title: "后台中断提示", symbol: "pause.circle.fill", badge: true),
         Row(page: "实时活动", title: "视频实时进度", symbol: "film.fill", badge: true),
         Row(page: "欢迎区与外观", title: "称呼", symbol: "person.fill", badge: true),
-        Row(page: "欢迎区与外观", title: "Telegram 式底栏", symbol: "dock.rectangle", badge: true),
+        Row(page: "欢迎区与外观", title: "灵动底栏图标", symbol: "dock.rectangle", badge: true),
         Row(page: "欢迎区与外观", title: "滑动收纳底栏", symbol: "dock.arrow.down.rectangle", badge: true),
         Row(page: "欢迎区与外观", title: "回到前台时显示欢迎", symbol: "hand.wave.fill", badge: true),
         Row(page: "欢迎区与外观", title: "背景配色", symbol: "paintpalette.fill", badge: true),

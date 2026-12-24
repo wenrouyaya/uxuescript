@@ -329,7 +329,7 @@ private struct ReleaseDetail: View {
                 .textSelection(.enabled)
             ForEach(release.sections, id: \.kind) { section in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(section.kind.title)
+                    Text(section.title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(section.kind == .known ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                     ReleaseNotes(notes: section.items)

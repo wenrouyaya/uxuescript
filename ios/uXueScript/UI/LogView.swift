@@ -52,8 +52,6 @@ struct LogView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 32)
             }
-            // 1.3 Beta (37): 「滑动收纳底栏」 of the custom tab bar.
-            .reportsTabBarScroll()
             .workspacePage(.logs)
             .searchable(text: $filter, prompt: "筛选日志")
             .navigationTitle("日志")

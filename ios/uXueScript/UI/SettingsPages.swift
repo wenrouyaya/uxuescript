@@ -405,8 +405,8 @@ struct WelcomeSettingsPage: View {
                     SettingsIcon("称呼", symbol: SettingsSymbols.symbol("nickname"), color: .blue)
                 }
                 .iconRow()
-                // 1.3 Beta (37): 「Telegram 式底栏」 (default on) — our own Liquid Glass tab bar; off = native bar.
-                BoolSettingRow(title: "Telegram 式底栏", id: "telegramTabBar", color: .indigo,
+                // 1.3 Beta (38): 「灵动底栏图标」 (default on) — animated tab images in the system bar; off = SF Symbols.
+                BoolSettingRow(title: "灵动底栏图标", id: "telegramTabBar", color: .indigo,
                                value: Binding(get: { app.config.welcome.telegramTabBar }, set: { value in
                                    var welcome = app.config.welcome
                                    welcome.telegramTabBar = value

@@ -56,19 +56,17 @@ struct PartIconCanvas: View {
 
     var body: some View {
         let box = size * PartIconMetrics.canvasScale
-        Canvas { context, _ in
+        let canvas = Canvas { context, _ in
             let unit = size / 24
             context.translateBy(x: (box - size) / 2, y: (box - size) / 2)
             context.scaleBy(x: unit, y: unit)
             for part in icon.parts {
-                let pose = part.pose(at: t)
-                let opacity = min(1, max(0, pose.opacity)) * part.alpha
-                guard opacity > 0.001, pose.trim > 0.001, pose.scale > 0.001, pose.sx > 0.001 else { continue }
+                guard let pose = PartIconPose.visible(part, at: t) else { continue }
                 var ctx = context
-                ctx.opacity = opacity
+                ctx.opacity = min(1, max(0, pose.opacity)) * part.alpha
                 ctx.translateBy(x: pose.x + part.ax, y: pose.y + part.ay)
                 ctx.rotate(by: .degrees(pose.rotation))
-                ctx.scaleBy(x: pose.scale * pose.sx, y: pose.scale)
+                ctx.scaleBy(x: pose.scale * pose.sx, y: pose.scale * pose.sy)
                 ctx.translateBy(x: -part.ax, y: -part.ay)
                 var path = PartIconPath.make(part.path)
                 if pose.trim < 0.999 { path = path.trimmedPath(from: 0, to: min(1, pose.trim)) }
@@ -81,12 +79,37 @@ struct PartIconCanvas: View {
                 case .dashed(let width, let dash):
                     ctx.stroke(path, with: .foreground,
                                style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round, dash: dash.map { CGFloat($0) }))
+                case .erase:
+                    // 1.3 Beta (38): knock-out inside the icon's own layer (compositingGroup below).
+                    ctx.blendMode = .destinationOut
+                    ctx.fill(path, with: .color(.black))
+                case .eraseStroke(let width):
+                    ctx.blendMode = .destinationOut
+                    ctx.stroke(path, with: .color(.black),
+                               style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
                 }
             }
         }
         .frame(width: box, height: box)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        if icon.parts.contains(where: { $0.style.erases }) {
+            canvas.compositingGroup()
+        } else {
+            canvas
+        }
+    }
+}
+
+/// 1.3 Beta (38): shared pose rules of the two part-icon renderers (SwiftUI Canvas above, CoreGraphics in
+/// UI/AnimatedTabIcons.swift): nil when the part is invisible at t (fully transparent, untrimmed, or
+/// scaled to nothing).
+enum PartIconPose {
+    static func visible(_ part: IconPart, at t: Double) -> PartPose? {
+        let pose = part.pose(at: t)
+        let opacity = min(1, max(0, pose.opacity)) * part.alpha
+        guard opacity > 0.001, pose.trim > 0.001, pose.scale > 0.001, pose.sx > 0.001, pose.sy > 0.001 else { return nil }
+        return pose
     }
 }
 
