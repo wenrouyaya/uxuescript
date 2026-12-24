@@ -265,7 +265,10 @@ struct WorkspaceView: View {
             ProgressTabView()
                 .tabItem { tabLabel(.progress) }
                 .tag(AppTab.progress)
+            // 1.3 (46): the page-visit scope sits above AISettingsView so its drawer toggle can read
+            // the same visit object the row icons use (before, it read the parent's nil).
             AISettingsView()
+                .pageVisitScope()
                 .tabItem { tabLabel(.ai) }
                 .tag(AppTab.ai)
             SettingsView()
@@ -281,6 +284,8 @@ struct WorkspaceView: View {
         // whether the 课程 web page's own scroll view triggers it is up to the system. If the system does
         // not apply it to the WKWebView, it is left as is (no custom gesture that could steal taps).
         .tabBarMinimizeBehavior((app.selectedTab == .course ? app.config.welcome.courseWebTabBarMinimize : app.config.welcome.tabBarMinimize) ? .onScrollDown : .automatic)
+        // 1.3 (46): lightest tap when the bottom tab changes (Telegram-style selection tick).
+        .uxsHaptic(.selection, trigger: app.selectedTab)
         // 1.3 Beta (38): switch off / motion off → resting images at once.
         .onChange(of: iconsPlay) { _, plays in
             if !plays { tabIcons.stopAll() }

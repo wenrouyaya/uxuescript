@@ -90,6 +90,8 @@ struct SubmitReviewView: View {
     private func finish(_ value: Bool) {
         guard !answered else { return }
         answered = true
+        // 1.3 (46): confirming a submission is a firm action; cancelling is softer.
+        UXSHaptic.play(value ? .heavy : .soft)
         onAnswer(value)
     }
 }

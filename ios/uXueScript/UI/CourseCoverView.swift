@@ -152,6 +152,8 @@ private struct CourseCoverContent: View {
 
     private func tap(_ action: CourseWebAction) {
         if CourseCoverRules.needsConfirm(action, running: session.liveSnapshot.running) {
+            // 1.3 (46): warning before an action that would interrupt the running task.
+            UXSHaptic.play(.warning)
             pending = action
         } else {
             perform(action)
@@ -161,22 +163,28 @@ private struct CourseCoverContent: View {
     private func perform(_ action: CourseWebAction) {
         switch action {
         case .enter:
+            UXSHaptic.play(.medium)
             // Only the cover changes (fades out, then leaves the hierarchy). Nothing is sent to
             // the web page.
             withAnimation(reduceMotion ? .linear(duration: 0.15) : .easeOut(duration: CourseCoverTiming.fadeOut)) {
                 cover.enter()
             }
         case .home:
+            UXSHaptic.play(session.liveSnapshot.running ? .heavy : .medium)
             session.goHome(app.homeURL)
             hideCover(after: action)
         case .reload:
+            UXSHaptic.play(session.liveSnapshot.running ? .heavy : .medium)
             session.reload()
             hideCover(after: action)
         case .back:
+            UXSHaptic.play(.light)
             session.goBack()
         case .forward:
+            UXSHaptic.play(.light)
             session.goForward()
         case .speed:
+            UXSHaptic.play(.light)
             choosingSpeed = true
         }
     }
@@ -704,10 +712,9 @@ private struct QuickTile<Icon: View>: View {
             .frame(maxWidth: .infinity, minHeight: 92)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
-        // 1.2 Beta (30): 「按压回弹」 + 「触感反馈」.
+        // 1.2 Beta (30): 「按压回弹」. 1.3 (46): the haptic is now chosen by the action in `perform`.
         .buttonStyle(BounceButtonStyle())
         .glassCard(cornerRadius: 22)
-        .uxsHaptic(.impact(weight: .light), trigger: taps)
         .accessibilityLabel(accessibility)
     }
 }

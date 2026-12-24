@@ -154,6 +154,9 @@ enum IconChoreography {
         "speaker.slash.fill": IconChoreo(scale: squash(0.88, 1.1), swap: IconSwap(symbol: "speaker.wave.3.fill", at: 0.1, back: 0.75),
                                          summary: "斜线抹去、声波一圈圈冒出，再收回成静音"),
         "house.fill": IconChoreo(steps: [fx(0.2, .bounceUp)], y: dropIn(6), summary: "房子从上方落下，屋顶和门按层先后弹一下"),
+        // 1.3 (46): the part drawing lives in PartIcons.swift (sunrise.fill); this entry describes it.
+        "sunrise.fill": IconChoreo(steps: [fx(0.1, .bounceUp), fx(0.25, .breathe)], scale: squash(0.8, 1.15),
+                                   summary: "太阳从圆头拱形地平线后弹起，五根光芒由左到右错开向外展开、回弹稳住"),
         "arrow.clockwise": IconChoreo(rotation: [k(0, 0.06), k(210, 0.34), k(360, 0.42), k(0, 0.001)],
                                       scale: squash(0.82, 1.08, delay: 0.06),
                                       summary: "刷新箭头先往下一缩蓄力，再顺时针快速转一整圈，停下时轻轻一弹"),
@@ -343,7 +346,7 @@ enum SettingsSymbols {
         "promptOnDetectedQuestions": "questionmark.circle", "answerUnmarkedQuiz": "questionmark.square.dashed", "answerOtherTasks": "questionmark.circle",
         "pageAnimations": "sparkles", "animationSpeed": "hare.fill", "backgroundFlow": "water.waves",
         "nickname": "person.fill", "tabBarMinimize": "dock.arrow.down.rectangle", "courseWebTabBarMinimize": "dock.arrow.down.rectangle",
-        "telegramTabBar": "dock.rectangle", "showWelcomeOnLaunch": "house.fill", "showWelcomeIntro": "text.bubble.fill",
+        "telegramTabBar": "dock.rectangle", "showWelcomeOnLaunch": "sunrise.fill", "showWelcomeIntro": "text.bubble.fill",
         "welcomeReturn": "hand.wave.fill",
         "background": "paintpalette.fill", "logLevel": "list.bullet.rectangle",
         "guide": "book.fill", "releaseHistory": "clock.arrow.circlepath", "disclaimer": "hand.raised.fill",

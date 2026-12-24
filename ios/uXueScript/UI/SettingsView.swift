@@ -40,6 +40,8 @@ struct SettingsView: View {
                 SettingsPageView(page: page)
             }
         }
+        // 1.3 (46): entering a sub-page is a light tap; going back is softer (no gesture on the row).
+        .uxsHaptic(trigger: navigation.path.count) { old, new in new > old ? .light : .soft }
     }
 
     /// Small trailing value of a root row (only where it says something useful at a glance).
@@ -169,6 +171,7 @@ struct ExpandValueRow<Accessory: View>: View {
             }
         }
         .cellButton()
+        .uxsHaptic(trigger: open) { _, new in new ? .light : .soft }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(title)

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import CoreMotion
 
 // 1.2 Beta (30): the motion pieces of 「动效与触感」 (each behind its own switch in FeaturesConfig, off
@@ -213,6 +214,66 @@ struct BounceButtonStyle: ButtonStyle {
 
 // MARK: 触感反馈
 
+/// 1.3 (46): one vocabulary of haptic strengths, used everywhere so the same kind of control feels
+/// the same (Telegram-style graded feedback). Stronger actions get a firmer tap; closing / cancelling
+/// is softer than opening; results use the system success / warning / error patterns.
+enum UXSHapticStyle {
+    /// 最轻：标签切换、分段菜单、滚轮与选择器换项。
+    case selection
+    /// 轻：普通行、进入二级页、打开分组、开关开启。
+    case light
+    /// 更软：收起分组、取消、开关关闭。
+    case soft
+    /// 中等：保存、刷新、测试连接、添加、开始运行、进去看看。
+    case medium
+    /// 硬：删除、清空、停止运行、提交考试等重要操作。
+    case rigid
+    /// 最重：确认后的危险操作。
+    case heavy
+    case success, warning, error
+
+    var sensoryFeedback: SensoryFeedback {
+        switch self {
+        case .selection: return .selection
+        case .light: return .impact(weight: .light, intensity: 0.65)
+        case .soft: return .impact(weight: .soft, intensity: 0.45)
+        case .medium: return .impact(weight: .medium, intensity: 0.8)
+        case .rigid: return .impact(weight: .rigid, intensity: 0.85)
+        case .heavy: return .impact(weight: .heavy, intensity: 0.95)
+        case .success: return .success
+        case .warning: return .warning
+        case .error: return .error
+        }
+    }
+}
+
+/// Direct (imperative) haptic for button actions: same switch, same strengths, no sound or notification.
+enum UXSHaptic {
+    static func play(_ style: UXSHapticStyle) {
+        guard AppModel.shared.config.features.haptics else { return }
+        switch style {
+        case .selection:
+            UISelectionFeedbackGenerator().selectionChanged()
+        case .light:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.65)
+        case .soft:
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.45)
+        case .medium:
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.8)
+        case .rigid:
+            UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.85)
+        case .heavy:
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred(intensity: 0.95)
+        case .success:
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        case .warning:
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        case .error:
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+    }
+}
+
 private struct Haptic<T: Equatable>: ViewModifier {
     var feedback: SensoryFeedback
     var trigger: T
@@ -223,10 +284,28 @@ private struct Haptic<T: Equatable>: ViewModifier {
     }
 }
 
+private struct DynamicHaptic<T: Equatable>: ViewModifier {
+    var trigger: T
+    var style: (T, T) -> UXSHapticStyle?
+    @Environment(\.features) private var features
+
+    func body(content: Content) -> some View {
+        content.sensoryFeedback(trigger: trigger) { old, new in
+            guard features.haptics, let style = style(old, new) else { return nil }
+            return style.sensoryFeedback
+        }
+    }
+}
+
 extension View {
-    /// 「触感反馈」: a light haptic when `trigger` changes (never a sound or a notification).
+    /// 「触感反馈」: a haptic when `trigger` changes (never a sound or a notification).
     func uxsHaptic<T: Equatable>(_ feedback: SensoryFeedback, trigger: T) -> some View {
         modifier(Haptic(feedback: feedback, trigger: trigger))
+    }
+
+    /// 1.3 (46): graded haptic whose strength can depend on the new state (e.g. switch on / off).
+    func uxsHaptic<T: Equatable>(trigger: T, style: @escaping (T, T) -> UXSHapticStyle?) -> some View {
+        modifier(DynamicHaptic(trigger: trigger, style: style))
     }
 }
 

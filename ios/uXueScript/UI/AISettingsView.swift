@@ -9,6 +9,9 @@ struct AISettingsView: View {
     @Environment(\.pageVisit) private var visit
     /// 1.3 Beta (39): open drawers (SettingsDrawer.swift); every group starts folded.
     @State private var openDrawers: Set<AIDrawer> = []
+    /// 1.3 (46): per-drawer open counter. It is bumped only on fold → open, so the drawer title icon
+    /// and every row icon replay on each new open (and never on close).
+    @State private var drawerReplay: [AIDrawer: Int] = [:]
     @State private var keyDraft = ""
     /// Provider id the key draft belongs to; a draft is only ever saved under this id.
     @State private var keyDraftOwner = ""
@@ -87,14 +90,14 @@ struct AISettingsView: View {
             }
             .alert("新建自定义服务商", isPresented: $showingNewProvider) {
                 TextField("名称", text: $newProviderName)
-                Button("取消", role: .cancel) {}
+                Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
                 Button("新建") { addProvider() }
             } message: {
                 Text("自定义接口需要兼容 OpenAI Chat Completions 格式（也可以在下面切换协议），建好后在「模型」里添加它支持的模型。")
             }
             .alert("重命名服务商", isPresented: $showingRename) {
                 TextField("名称", text: $renameDraft)
-                Button("取消", role: .cancel) {}
+                Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
                 Button("保存") {
                     // Save a pending key draft under the old id first; the rename moves it.
                     saveKeyDraft(explicit: false, showAlert: true)
@@ -103,21 +106,21 @@ struct AISettingsView: View {
             }
             .alert("添加模型", isPresented: $showingNewModel) {
                 TextField("模型 ID，例如 glm-4.7-flash", text: $newModelName)
-                Button("取消", role: .cancel) {}
+                Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
                 Button("添加") { addModel() }
             } message: {
                 Text("填服务商控制台里的模型 ID，要一字不差。")
             }
             .alert(pendingDelete?.title ?? "", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                    presenting: pendingDelete) { item in
-                Button("取消", role: .cancel) {}
+                Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
                 Button("删除", role: .destructive) { performDelete(item) }
             } message: { item in
                 Text(item.message)
             }
             .alert("重命名模型", isPresented: Binding(get: { editingModel != nil }, set: { if !$0 { editingModel = nil } })) {
                 TextField("模型 ID", text: $modelDraft)
-                Button("取消", role: .cancel) {}
+                Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
                 Button("保存") { renameModel() }
             }
         }
@@ -129,15 +132,23 @@ struct AISettingsView: View {
         GlassPageStack {
             // 1.2 Beta (27): 「答题方式」 API / DeepSeek 网页版（实验）, default API.
             // 1.3 Beta (39): each group is a drawer (title row + summary; tap to open / fold).
-            SolverModeSection(order: 0, open: isOpen(.solver), toggle: { toggleDrawer(.solver) })
+            SolverModeSection(order: 0, open: isOpen(.solver), replay: replay(.solver), toggle: { toggleDrawer(.solver) })
+                .environment(\.drawerReplay, replay(.solver))
             providerSection
             connectionSection
             globalSection
             // 1.2 Beta (30): 本地答案缓存 (default on; clear asks first).
-            AnswerCacheSection(order: 5, open: isOpen(.cache), toggle: { toggleDrawer(.cache) })
+            AnswerCacheSection(order: 5, open: isOpen(.cache), replay: replay(.cache), toggle: { toggleDrawer(.cache) })
+                .environment(\.drawerReplay, replay(.cache))
         }
         .workspacePage(.ai)
-        .pageVisitScope()
+        // 1.3 (46): result feedback — success / error / warning, only when a result message changes.
+        .uxsHaptic(trigger: message?.title) { _, new in
+            guard let new else { return nil }
+            if new.contains("成功") || new.contains("已保存") { return .success }
+            if new.contains("失败") || new.contains("未保存") || new.contains("未配置") { return .error }
+            return .warning
+        }
         .navigationTitle("AI 设置")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
@@ -168,15 +179,22 @@ struct AISettingsView: View {
     // MARK: Drawers (1.3 Beta (39))
 
     private func isOpen(_ drawer: AIDrawer) -> Bool { openDrawers.contains(drawer) }
+    private func replay(_ drawer: AIDrawer) -> Int { drawerReplay[drawer] ?? 0 }
 
     /// Opens / folds one group with the system spring (none under 减弱动态效果 / 「全部动画」 off).
+    /// 1.3 (46): rewritten trigger — every fold → open bumps this drawer's replay token and clears
+    /// only its own page-visit marks (the page-level `visit` is now really provided by UXSApp), so
+    /// both the mounted title row and the rebuilt content rows replay; closing only folds.
     private func toggleDrawer(_ drawer: AIDrawer) {
+        let wasOpen = openDrawers.contains(drawer)
+        if !wasOpen {
+            drawerReplay[drawer, default: 0] += 1
+            visit?.reset(keysMatching: drawer.iconNamespace)
+        }
+        UXSHaptic.play(wasOpen ? .soft : .light)
         let reduce = !app.config.features.animates(reduceMotion: systemReduceMotion)
-        // 1.3 Beta (44): forget this drawer's once-per-visit marks on every open / close; each newly
-        // shown row still waits for the viewport gate before it plays.
-        visit?.reset(keysMatching: drawer.iconNamespace)
         withAnimation(AIDrawer.animation(reduceMotion: reduce)) {
-            if openDrawers.contains(drawer) {
+            if wasOpen {
                 openDrawers.remove(drawer)
             } else {
                 openDrawers.insert(drawer)
@@ -209,13 +227,15 @@ struct AISettingsView: View {
         let open = isOpen(.provider)
         return GlassSection(nil, footer: open ? providerFooter : nil, order: 1) {
             DrawerHeaderRow(title: AIDrawer.provider.title, summary: providerSummary, open: open,
-                            symbol: "square.grid.2x2.fill", color: .purple) { toggleDrawer(.provider) }
+                            symbol: "square.grid.2x2.fill", color: .purple, replay: replay(.provider)) { toggleDrawer(.provider) }
             if open {
                 providerRows
                 modelRows
             }
         }
         .environment(\.rowIconNamespace, AIDrawer.provider.iconNamespace)
+        .environment(\.drawerReplay, replay(.provider))
+        .uxsHaptic(.selection, trigger: providerID)
     }
 
     @ViewBuilder
@@ -250,6 +270,7 @@ struct AISettingsView: View {
                 .iconRow()
                 Button("删除服务商", role: .destructive) {
                     // Build 18: asks first (`performDelete` does the removal on 删除).
+                    UXSHaptic.play(.rigid)
                     pendingDelete = .provider(id: providerID, name: provider.name)
                 }
                 .cellButton()
@@ -272,6 +293,7 @@ struct AISettingsView: View {
                 }
                 ForEach(Array(provider.models.enumerated()), id: \.offset) { index, model in
                     Button {
+                        UXSHaptic.play(.selection)
                         app.switchModel(index)
                     } label: {
                         HStack {
@@ -325,7 +347,10 @@ struct AISettingsView: View {
     /// Swipe actions of a custom model row: 删除 at the trailing edge, then 重命名.
     private func modelActions(index: Int, model: String) -> [RowSwipeAction] {
         [
-            RowSwipeAction("删除", role: .destructive) { pendingDelete = .model(index: index, name: model) },
+            RowSwipeAction("删除", role: .destructive) {
+                UXSHaptic.play(.rigid)
+                pendingDelete = .model(index: index, name: model)
+            },
             RowSwipeAction("重命名") {
                 modelDraft = model
                 editingModel = index
@@ -337,7 +362,7 @@ struct AISettingsView: View {
         let open = isOpen(.connection)
         return GlassSection(nil, footer: open ? "\(SettingsFooters.connection)\n\(RunNotices.aiFooter)" : nil, order: 3) {
             DrawerHeaderRow(title: AIDrawer.connection.title, summary: connectionSummary, open: open,
-                            symbol: "checkmark.seal.fill", color: .green) { toggleDrawer(.connection) }
+                            symbol: "checkmark.seal.fill", color: .green, replay: replay(.connection)) { toggleDrawer(.connection) }
             if open, let provider {
                 let editable = provider.isCustom || providerID == "ollama"
                 LabeledContent {
@@ -382,6 +407,7 @@ struct AISettingsView: View {
                     keyStatus
                 }
                 Button {
+                    UXSHaptic.play(.medium)
                     // Typing a key and tapping 测试连接 directly must test with that key.
                     guard saveKeyDraft(explicit: false, showAlert: true) else { return }
                     testing = true
@@ -405,16 +431,18 @@ struct AISettingsView: View {
             }
         }
         .environment(\.rowIconNamespace, AIDrawer.connection.iconNamespace)
+        .environment(\.drawerReplay, replay(.connection))
     }
 
     private var globalSection: some View {
         let open = isOpen(.global)
         return GlassSection(nil, footer: open ? SettingsFooters.global : nil, order: 4) {
             DrawerHeaderRow(title: AIDrawer.global.title, summary: globalSummary, open: open,
-                            symbol: "timer", color: .teal) { toggleDrawer(.global) }
+                            symbol: "timer", color: .teal, replay: replay(.global)) { toggleDrawer(.global) }
             if open { globalRows }
         }
         .environment(\.rowIconNamespace, AIDrawer.global.iconNamespace)
+        .environment(\.drawerReplay, replay(.global))
     }
 
     @ViewBuilder
@@ -524,6 +552,7 @@ struct AISettingsView: View {
         let id = keyDraftOwner
         // Build 18: an empty field over a saved key deletes it — ask first.
         if keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, app.apiKey(for: id) != nil {
+            UXSHaptic.play(.rigid)
             pendingDelete = .apiKey(providerID: id)
             return
         }
@@ -551,12 +580,14 @@ struct AISettingsView: View {
         guard let provider else { return }
         if providerID == "ollama" && !provider.isCustom {
             app.setOllamaEndpoint(endpointDraft)
+            UXSHaptic.play(.medium)
             reloadDrafts()
             return
         }
         let id = providerID
         let url = endpointDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         run { try app.updateCustomProvider(id) { $0.baseUrl = url } }
+        if app.config.providers[id]?.baseUrl == url { UXSHaptic.play(.medium) }
     }
 
     /// Non-zero u32, like the desktop `nonZeroU32` schema.
@@ -571,6 +602,7 @@ struct AISettingsView: View {
         general.concurrency = Int(concurrency)
         general.batchSize = Int(batch)
         app.setGeneral(general)
+        UXSHaptic.play(.medium)
         reloadDrafts()
     }
 
@@ -594,6 +626,7 @@ struct AISettingsView: View {
     }
 
     private func addProvider() {
+        UXSHaptic.play(.medium)
         let name = newProviderName.trimmingCharacters(in: .whitespaces)
         let provider = LLMProvider(name: name, isCustom: true, proto: .openAIChatCompletions,
                                    baseUrl: "https://api.example.com/v1", models: [], chosenModel: nil, extraBody: nil)
@@ -604,6 +637,7 @@ struct AISettingsView: View {
     }
 
     private func addModel() {
+        UXSHaptic.play(.medium)
         guard let current = provider else { return }
         let name = newModelName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
@@ -616,6 +650,7 @@ struct AISettingsView: View {
     }
 
     private func renameModel() {
+        UXSHaptic.play(.medium)
         guard let current = provider, let index = editingModel, index < current.models.count else { return }
         let id = providerID
         let name = modelDraft.trimmingCharacters(in: .whitespaces)
@@ -629,6 +664,7 @@ struct AISettingsView: View {
 
     /// Runs a destructive action after its confirmation.
     private func performDelete(_ item: PendingDelete) {
+        UXSHaptic.play(.heavy)
         switch item {
         case .provider(let id, _):
             // Remove by id (the dictionary key the API key is stored under), not by name.

@@ -16,6 +16,9 @@ struct SettingsIcon: View {
     /// their own once-per-visit marks (without replaying every other icon on the page).
     var iconKey: String? = nil
     @Environment(\.rowIconNamespace) private var namespace
+    /// 1.3 (46): bumped by the enclosing AI drawer on every open; combined with `replay` so every row
+    /// inside replays on the next open (the drawer content is rebuilt or kept with a new token).
+    @Environment(\.drawerReplay) private var drawerReplay
 
     init(_ title: String, symbol: String, color: Color = .blue, replay: Int = 0, iconKey: String? = nil) {
         self.title = title
@@ -31,7 +34,7 @@ struct SettingsIcon: View {
         HStack(alignment: .center, spacing: RowMetrics.iconSpacing) {
             // 1.2 (32): the badge never takes touches — the whole row's tap is the row's action.
             AnimatedSymbol(symbol: symbol, id: namespace + (iconKey.map { $0 + "." } ?? "") + title,
-                           replay: replay, size: RowMetrics.partIconSize)
+                           replay: replay + drawerReplay, size: RowMetrics.partIconSize)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: RowMetrics.iconColumn, height: RowMetrics.iconColumn)
@@ -110,6 +113,10 @@ private struct RowIconNamespaceKey: EnvironmentKey {
     static let defaultValue = ""
 }
 
+private struct DrawerReplayKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+
 private struct ScrollMovingKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -129,6 +136,12 @@ extension EnvironmentValues {
     var rowIconNamespace: String {
         get { self[RowIconNamespaceKey.self] }
         set { self[RowIconNamespaceKey.self] = newValue }
+    }
+
+    /// 1.3 (46): the enclosing AI drawer's open counter; each open bumps it so row icons replay.
+    var drawerReplay: Int {
+        get { self[DrawerReplayKey.self] }
+        set { self[DrawerReplayKey.self] = newValue }
     }
 
     /// 1.2 (31): the page's scroll view is moving (finger or deceleration). Icons that come into view

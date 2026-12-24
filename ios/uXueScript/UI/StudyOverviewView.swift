@@ -122,8 +122,11 @@ struct StudyOverviewView: View {
                 if reading {
                     ProgressView()
                 } else {
-                    Button("刷新") { refresh() }
-                        .disabled(accountID == nil)
+                    Button("刷新") {
+                        UXSHaptic.play(.medium)
+                        refresh()
+                    }
+                    .disabled(accountID == nil)
                 }
             }
         }

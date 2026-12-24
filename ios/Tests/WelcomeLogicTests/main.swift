@@ -681,19 +681,21 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...45).reversed()), "every build 45 → 1, newest first")
+    expect(all.map(\.build) == Array((1...46).reversed()), "every build 46 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 45 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.3 Beta (45)")
+    expect(ReleaseHistory.current.build == 46 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.3 (46)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
-        // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta from build 37.
+        // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45, 1.3 from 46.
         let expectedVersion: String
-        if release.build >= 37 {
+        if release.build >= 46 {
+            expectedVersion = "1.3"
+        } else if release.build >= 37 {
             expectedVersion = "1.3 Beta"
         } else if release.build >= 31 {
             expectedVersion = "1.2"
@@ -813,7 +815,7 @@ do {
     let b40Release = all.first { $0.build == 40 }!
     expect(b40Release.build == 40 && b40Release.title == "1.3 Beta (40)" && b40Release.commit == "ffec4ab", "b40 is 1.3 Beta (40) (stores its parent)")
     let b40 = (b40Release.notes + b40Release.sections.flatMap(\.items)).joined()
-    for phrase in ["齿轮", "齿尖", "内圈", "中心轴", "魔法棒", "星点", "1.3 Beta (40)", "还没在真机上测过"] {
+    for phrase in ["齿轮", "齿尖", "内圈", "中心轴", "魔法棒", "星点", "1.3 Beta (40)", "已在真机实测", "1.3 Beta (43)"] {
         expect(b40.contains(phrase), "b40 describes \(phrase)")
     }
     expect(!b40.contains("你") && !b40.contains("我们"), "b40 wording")
@@ -823,7 +825,7 @@ do {
     let b41 = (b41Release.notes + b41Release.sections.flatMap(\.items)).joined()
     for phrase in ["考试自动交卷", "是否提交？", "整卷预览", "逐题模式", "检测到题目先提示", "是否开始作答？", "识别本页题目并作答", "是否询问我提交",
                    "只读取网页内容，不截图", "图片地址", "学习总览", "错开入场", "上滑课程网页时底栏自动收起", "系统原生", "不添加任何会抢点击的手势",
-                   "挥手", "左右各摇两下", "每个新提示", "原生弹入动画", "1.3 Beta (41)", "已在真机实测", "42 修复"] {
+                   "挥手", "左右各摇两下", "每个新提示", "原生弹入动画", "1.3 Beta (41)", "已在真机实测", "1.3 Beta (42)", "1.3 Beta (43)", "1.3 Beta (45)"] {
         expect(b41.contains(phrase), "b41 describes \(phrase)")
     }
     expect(!b41.contains("你") && !b41.contains("我们") && !b41.contains("正式版"), "b41 wording")
@@ -832,7 +834,7 @@ do {
     expect(b42Release.build == 42 && b42Release.title == "1.3 Beta (42)" && b42Release.commit == "fae77e0", "b42 is 1.3 Beta (42) (stores its parent)")
     expect(b42Release.notes.count == 2, "b42 has two summary lines")
     let b42 = (b42Release.notes + b42Release.sections.flatMap(\.items)).joined()
-    for phrase in ["学习总览", "过渡动画", "零帧", "分段指示器", "挥手", "Apple", "Telegram", "扁平剪影", "左右各摇两下", "回弹", "相同的动画管线", "1.3 Beta (42)", "还没在真机上复测"] {
+    for phrase in ["学习总览", "过渡动画", "零帧", "分段指示器", "挥手", "Apple", "Telegram", "扁平剪影", "左右各摇两下", "回弹", "相同的动画管线", "1.3 Beta (42)", "已在真机复测", "1.3 Beta (45)"] {
         expect(b42.contains(phrase), "b42 describes \(phrase)")
     }
     expect(!b42.contains("你") && !b42.contains("我们") && !b42.contains("正式版"), "b42 wording")
@@ -841,7 +843,7 @@ do {
     expect(b43Release.build == 43 && b43Release.title == "1.3 Beta (43)" && b43Release.commit == "3624e0b", "b43 is 1.3 Beta (43) (stores its parent)")
     expect(b43Release.notes.count == 3, "b43 has three summary lines")
     let b43 = (b43Release.notes + b43Release.sections.flatMap(\.items)).joined()
-    for phrase in ["学习总览", "逐帧", "零帧", "120 Hz", "弹窗高度", "三辐内轮", "12 个圆润柔齿", "iOS「隐私与安全性」", "AI 设置", "五个分区", "动画管线", "1.3 Beta (43)", "未在真机实测"] {
+    for phrase in ["学习总览", "逐帧", "零帧", "120 Hz", "弹窗高度", "三辐内轮", "12 个圆润柔齿", "iOS「隐私与安全性」", "AI 设置", "五个分区", "动画管线", "1.3 Beta (43)", "已在真机实测", "1.3 Beta (44)", "1.3 Beta (45)"] {
         expect(b43.contains(phrase), "b43 describes \(phrase)")
     }
     expect(!b43.contains("你") && !b43.contains("我们") && !b43.contains("正式版"), "b43 wording")
@@ -851,19 +853,31 @@ do {
     expect(b44Release.build == 44 && b44Release.title == "1.3 Beta (44)" && b44Release.commit == "0b3e3b4", "b44 is 1.3 Beta (44) (stores its parent)")
     expect(b44Release.notes.count == 4, "b44 has four summary lines")
     let b44 = (b44Release.notes + b44Release.sections.flatMap(\.items)).joined()
-    for phrase in ["学习总览", "系统原生分段控件", "淡出", "淡入", "卡顿", "答题方式", "checklist", "play.circle.fill", "全页图标去重", "模型列表", "轮换颜色", "60%", "收起后再次展开", "wenrouyaya", "1.3 Beta (44)", "未在真机实测"] {
+    for phrase in ["学习总览", "系统原生分段控件", "淡出", "淡入", "卡顿", "答题方式", "checklist", "play.circle.fill", "全页图标去重", "模型列表", "轮换颜色", "60%", "收起后再次展开", "wenrouyaya", "1.3 Beta (44)", "已在真机实测", "1.3 Beta (45)", "1.3 (46)"] {
         expect(b44.contains(phrase), "b44 describes \(phrase)")
     }
     expect(!b44.contains("你") && !b44.contains("我们") && !b44.contains("正式版"), "b44 wording")
     // 1.3 Beta (45): study overview native push + committed-layer crossfade, two launch welcome switches.
-    let b45Release = ReleaseHistory.current
+    let b45Release = all.first { $0.build == 45 }!
     expect(b45Release.build == 45 && b45Release.title == "1.3 Beta (45)" && b45Release.commit == "49d5d0d", "b45 is 1.3 Beta (45) (stores its parent)")
     expect(b45Release.notes.count == 4, "b45 has four summary lines")
     let b45 = (b45Release.notes + b45Release.sections.flatMap(\.items)).joined()
-    for phrase in ["学习总览", "原生导航", "双图层", "淡出", "淡入", "进入应用时显示欢迎页", "显示「欢迎回来」提示", "依赖", "置灰", "iOS 26+ SDK", "1.3 Beta (45)", "未在真机实测"] {
+    for phrase in ["学习总览", "原生导航", "双图层", "淡出", "淡入", "进入应用时显示欢迎页", "显示「欢迎回来」提示", "依赖", "置灰", "iOS 26+ SDK", "1.3 Beta (45)", "已在真机实测", "1.3 (46)"] {
         expect(b45.contains(phrase), "b45 describes \(phrase)")
     }
     expect(!b45.contains("你") && !b45.contains("我们") && !b45.contains("正式版"), "b45 wording")
+    // 1.3 (46): final 1.3 version, old known-issue backfill, drawer replay rewrite, sunrise icon, graded haptics.
+    let b46Release = ReleaseHistory.current
+    expect(b46Release.build == 46 && b46Release.title == "1.3 (46)" && b46Release.version == "1.3" && b46Release.commit == "1861253", "b46 is 1.3 (46) (stores its parent)")
+    expect(!b46Release.title.contains("Beta") && b46Release.notes.allSatisfy { !$0.contains("Beta") }, "b46 title / summary carries no Beta")
+    expect(b46Release.notes.count == 4, "b46 has four summary lines")
+    let b46 = (b46Release.notes + b46Release.sections.flatMap(\.items)).joined()
+    for phrase in ["分级触感反馈", "Telegram", "最轻的选择触感", "轻触", "更柔的轻触", "中等力度", "更硬的重触", "成功触感", "错误触感", "警告触感", "触感反馈", "AI 设置", "展开令牌", "日出", "晨光", "圆头", "60%", "已知问题", "1.3 (46)", "未在真机实测"] {
+        expect(b46.contains(phrase), "b46 describes \(phrase)")
+    }
+    expect(!b46.contains("你") && !b46.contains("我们") && !b46.contains("正式版"), "b46 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "46") == "1.3 (46)", "display 1.3 (46)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "45") == "1.3 Beta (45)", "45 stays 1.3 Beta (45)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
     let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()
     for phrase in ["重绘免责声明图标（更圆润的举手手势）", "系统自带", "拇指", "绕手腕", "1.2 (36)"] {
@@ -2009,9 +2023,9 @@ do {
     // 1.2 (33) — part-drawn icons (Telegram-like: separate parts, staggered, overshoot, soft settle).
     // 1.2 (35): every icon is part-drawn (20 of 1.2 (33) + 65 more).
     let partSymbols = PartIconLibrary.icons.map(\.symbol)
-    expect(Set(partSymbols).count == 86 && PartIconLibrary.icons.count == 86, "86 part icons (\(PartIconLibrary.icons.count))")
+    expect(Set(partSymbols).count == 87 && PartIconLibrary.icons.count == 87, "87 part icons (\(PartIconLibrary.icons.count))")
     expect(PartIconLibrary.b37Symbols == ["dock.rectangle"], "1.3 Beta (37): 「Telegram 式底栏」 row icon")
-    expect(PartIconLibrary.extraSymbols.count == 65, "65 new part icons in 1.2 (35)")
+    expect(PartIconLibrary.extraSymbols.count == 66, "66 new part icons (65 in 1.2 (35) + sunrise.fill in 1.3 (46))")
     for symbol in IconChoreography.usedSymbols {
         expect(PartIconLibrary.icon(symbol) != nil, "\(symbol): drawn as a part icon (no whole-glyph shake left)")
     }

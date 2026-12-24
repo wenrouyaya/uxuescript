@@ -700,6 +700,8 @@ struct BoolSettingRow: View {
             SettingsIcon(title, symbol: SettingsSymbols.symbol(id), color: color, replay: value ? 1 : 0)
         }
         .iconRow()
+        // 1.3 (46): graded haptic — opening a switch is a firmer light tap, closing a softer one.
+        .uxsHaptic(trigger: value) { _, new in new ? .light : .soft }
     }
 }
 

@@ -447,7 +447,10 @@ struct WelcomeView: View {
             .font(.headline)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
-        return Button { layer.enterWorkspace() } label: { label }
+        return Button {
+            UXSHaptic.play(.medium)
+            layer.enterWorkspace()
+        } label: { label }
             .buttonStyle(.glass)
             .buttonBorderShape(.capsule)
             .controlSize(.large)

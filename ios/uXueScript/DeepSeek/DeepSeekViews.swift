@@ -7,6 +7,8 @@ struct SolverModeSection: View {
     var order: Int
     /// 1.3 Beta (39) AI 设置 drawer: folded = the title row with the current mode only (the parent animates).
     var open: Bool = true
+    /// 1.3 (46): the parent's open counter; passed to the title icon so each open replays it.
+    var replay: Int = 0
     var toggle: (() -> Void)?
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var web = DeepSeekWeb.shared
@@ -16,7 +18,7 @@ struct SolverModeSection: View {
         GlassSection(toggle == nil ? "答题方式" : nil, footer: open ? footer : nil, order: order) {
             if let toggle {
                 DrawerHeaderRow(title: AIDrawer.solver.title, summary: web.mode.title, open: open,
-                                symbol: "checklist", color: .blue, toggle: toggle)
+                                symbol: "checklist", color: .blue, replay: replay, toggle: toggle)
             }
             if open {
             MenuPickerRow("答题方式", selection: Binding(get: { web.mode }, set: { mode in
@@ -57,6 +59,7 @@ struct SolverModeSection: View {
             }
         }
         .environment(\.rowIconNamespace, AIDrawer.solver.iconNamespace)
+        .uxsHaptic(.selection, trigger: web.mode)
         .fullScreenCover(isPresented: $showingPage) {
             DeepSeekWebSheet()
                 .environmentObject(app)

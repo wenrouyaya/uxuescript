@@ -4,7 +4,8 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (45: current) (the upstream script
+/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
+/// build 46 on: 1.3 (n) (46: current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -42,7 +43,7 @@ struct BuildRelease: Equatable {
     /// Detailed items, in the order 新增 / 改进 / 修复 / 已知问题 (empty kinds left out).
     let sections: [ReleaseSection]
 
-    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta from build 37.
+    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45, 1.3 from build 46.
     var version: String { ReleaseHistory.version(ofBuild: build) }
 
     var title: String { "\(version) (\(build))" }
@@ -63,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (build 37 on; Info.plist CFBundleShortVersionString "1.3").
+    /// 1.3 Beta (builds 37–45), 1.3 (build 46 on; Info.plist CFBundleShortVersionString "1.3").
     static func version(ofBuild build: Int) -> String {
+        if build >= 46 { return "1.3" }
         if build >= 37 { return "1.3 Beta" }
         if build >= 31 { return "1.2" }
         if build >= 27 { return "1.2 Beta" }
@@ -91,6 +93,27 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 46, date: "2026-12-24", commit: "1861253", notes: [
+            "版本号转为 1.3 (46)，并回改旧版本更新日志的已知问题",
+            "AI 设置抽屉重写展开与图标重播，收起后再次展开会重新播放",
+            "「进入应用时显示欢迎页」图标改为日出剪影，动画更灵动",
+            "新增 Telegram 式分级触感反馈，沿用「触感反馈」开关",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "分级触感反馈（设置 › 动画 › 触感反馈，沿用现有总开关，默认开启）：按控件类型和当时场景区分震动力度，一次操作只触发一次，不出声、不发通知、不改变任何布局。底部标签切换、分段菜单、选择器与滚轮换项用最轻的选择触感；普通设置行、进入二级页、展开 AI 设置分组用轻触；收起分组、取消操作和关闭开关用更柔的轻触；设置开关开启略实、关闭更轻；保存、刷新、测试连接、添加服务商或模型、欢迎页「进去看看」、开始运行等主操作用中等力度；删除服务商或模型、清空答案缓存、停止运行、提交考试等重要操作用更硬的重触，确认执行时再加重；连接测试、保存、刷新等结果用成功触感，失败用错误触感，需要人工处理或中断用警告触感。触感独立于「全部动画」和系统「减弱动态效果」。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "AI 设置五个折叠分组（答题方式、服务商与模型、接口与 API Key、并发与批量、本地答案缓存）重写展开与图标重播：展开状态仍由系统弹簧驱动，保持现有卡片、摘要、行高、顺序和内容不变；每次从收起变为展开时递增该分组的展开令牌，标题图标和分组内图标都会重新播放，收起时不播放。修复 1.3 Beta (44) 页面访问对象实际为 nil、以及标题行收起后仍在视图树中导致图标只播一次的问题；仍遵守至少 60% 可见才播放、滚动中不抢帧、关闭「全部动画」或开启「减弱动态效果」时不动。",
+                "「进入应用时显示欢迎页」图标由方块感强的小屋改为日出/晨光剪影：圆形半太阳从圆头拱形地平线后升起，五根圆头光芒由左到右错开向外展开并回弹稳住，不再有方形墙体和屋顶折线；保留橙色圆角底块、28 pt 图标位、标题、行高和顺序，动画继续使用现有部件图标管线、帧率和全部动效开关。",
+                "版本号为 1.3 (46)；「使用说明」里的欢迎页图标描述同步更新。",
+            ]),
+            ReleaseSection(kind: .fixed, items: [
+                "回改历史版本更新日志中的「已知问题」：按真机实测结果补上结论和后续修复版本——1.3 Beta (40) 齿轮动画不够灵动已在 1.3 Beta (43) 重做；1.3 Beta (41) 学习总览无过渡、挥手不自然分别在 1.3 Beta (45)、1.3 Beta (42) 与 (43) 处理；1.3 Beta (42) 复测学习总览仍为零帧、挥手仍不自然已在 1.3 Beta (45)、1.3 Beta (43) 修复；1.3 Beta (43) AI 设置图标重复已在 1.3 Beta (44) 改进、学习总览已在 1.3 Beta (45) 改为原生导航页面；1.3 Beta (44) 学习总览仍零帧已在 1.3 Beta (45) 修复、AI 设置抽屉图标再次展开不播放在本版重写；1.3 Beta (45) AI 设置抽屉图标再次展开不播放和欢迎页图标像方块在本版修复。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版未在真机实测：只跑了编译、出包自检和逻辑自测；AI 设置抽屉重复展开、日出图标观感和分级触感力度待真机确认。",
+            ]),
+        ]),
         BuildRelease(build: 45, date: "2026-12-24", commit: "49d5d0d", notes: [
             "学习总览改为原生导航页面，列表切换重写为双图层过渡",
             "新增「进入应用时显示欢迎页」和「显示「欢迎回来」提示」两个开关",
@@ -113,7 +136,7 @@ enum ReleaseHistory {
                 "修复「欢迎回来」提示与欢迎页无法分别控制的问题。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "本版未在真机实测：只跑了编译、出包自检和逻辑自测；学习总览过渡手感与启动欢迎开关待实测。",
+                "已在真机实测：AI 设置抽屉图标收起后再次展开不会播放（1.3 (46) 重写图标重播）；「进入应用时显示欢迎页」图标像方块、动画不理想（1.3 (46) 改为日出图标）。",
             ]),
         ]),
         BuildRelease(build: 44, date: "2026-12-24", commit: "0b3e3b4", notes: [
@@ -134,7 +157,7 @@ enum ReleaseHistory {
                 "修复 AI 设置抽屉里的图标只播一次、再次展开不播放，以及未按屏幕可见性触发的问题。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "本版未在真机实测：只跑了编译、出包自检和逻辑自测；学习总览的过渡手感待实测。",
+                "已在真机实测：学习总览切换仍为零帧，1.3 Beta (45) 改为原生导航页面；AI 设置抽屉图标收起后再次展开不会播放，1.3 (46) 重写图标重播。",
             ]),
         ]),
         BuildRelease(build: 43, date: "2026-12-24", commit: "3624e0b", notes: [
@@ -154,7 +177,7 @@ enum ReleaseHistory {
                 "修复学习总览切换「课程 / 作业 / 考试」仍然零帧跳变的问题：不再依赖 SwiftUI 隐式事务，改用 120 Hz 时间线逐帧推进：旧列表先淡出，新列表按行错开淡入并上移，分段指示器胶囊同步滑到新位置；切换期间弹窗高度暂时锁住，动画结束后再更新，避免系统重排打断过渡。开启「减弱动态效果」或关闭「全部动画」时不播放动画，节奏跟随「动画速度」。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "本版未在真机实测：只跑了编译、出包自检和改过的脚本逻辑自测，实际动画手感待实测。",
+                "已在真机实测：底栏设置齿轮可用；AI 设置图标有重复，1.3 Beta (44) 已去重；学习总览切换仍为零帧，1.3 Beta (45) 改为原生导航页面。",
             ]),
         ]),
         BuildRelease(build: 42, date: "2026-12-24", commit: "fae77e0", notes: [
@@ -170,7 +193,7 @@ enum ReleaseHistory {
                 "修复「回到前台时显示欢迎」图标形状不自然的问题：按 Apple / Telegram 的扁平剪影风格重绘为整只自然倾斜的手掌（圆润手腕、自然张开的手指、侧边拇指），不再用分块手形拼接。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "本版两处修复还没在真机上复测：只跑了编译、出包自检和逻辑自测，实际动画效果待实测。",
+                "已在真机复测：学习总览切换仍为零帧，1.3 Beta (45) 改为原生导航页面；挥手图标仍不够自然，1.3 Beta (43) 再次重做。",
             ]),
         ]),
         BuildRelease(build: 41, date: "2026-12-24", commit: "a0cf858", notes: [
@@ -192,7 +215,7 @@ enum ReleaseHistory {
                 "版本号为 1.3 Beta (41)；「使用说明」里「任务点与提交」「欢迎区与外观」两组已更新。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "本版其余功能已在真机实测，可正常使用；学习总览切换没有过渡动画和挥手图标不自然的问题已在 42 修复。",
+                "已在真机实测：本版其余功能可正常使用；学习总览切换没有过渡动画、挥手图标不自然仍然存在，挥手图标在 1.3 Beta (42)、1.3 Beta (43) 重做，学习总览过渡在 1.3 Beta (45) 改为原生导航页面。",
             ]),
         ]),
         BuildRelease(build: 40, date: "2026-12-24", commit: "ffec4ab", notes: [
@@ -206,7 +229,7 @@ enum ReleaseHistory {
                 "版本号为 1.3 Beta (40)；「使用说明」里「灵动底栏图标」一段已更新。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "本版新内容还没在真机上测过：两个新图标的大小、粗细和动画观感按模拟渲染调整，真机上可能略有差异。",
+                "已在真机实测：两个新图标都能正常显示；设置齿轮动画不够灵动，已在 1.3 Beta (43) 重做。",
             ]),
         ]),
         BuildRelease(build: 39, date: "2026-12-24", commit: "98d88a2", notes: [

@@ -14,6 +14,8 @@ struct DrawerHeaderRow: View {
     /// 1.3 Beta (43): every AI 设置 drawer title carries an animated part icon like the other settings rows.
     var symbol: String = ""
     var color: Color = .blue
+    /// 1.3 (46): bumped on every fold → open, so the title icon replays even though the row stays mounted.
+    var replay: Int = 0
     let toggle: () -> Void
 
     var body: some View {
@@ -25,7 +27,7 @@ struct DrawerHeaderRow: View {
                         .foregroundStyle(.primary)
                         .layoutPriority(1)
                 } else {
-                    SettingsIcon(title, symbol: symbol, color: color, iconKey: "header")
+                    SettingsIcon(title, symbol: symbol, color: color, replay: replay, iconKey: "header")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.primary)
                         .layoutPriority(1)
@@ -47,6 +49,8 @@ struct DrawerHeaderRow: View {
         }
         .cellButton()
         .iconRow()
+        // 1.3 (46): opening is a light tap, folding back is softer.
+        .uxsHaptic(trigger: open) { _, new in new ? .light : .soft }
         .accessibilityValue(open ? "已展开" : "已收起")
         .accessibilityHint(open ? "轻点收起" : "轻点展开")
     }
@@ -66,8 +70,8 @@ enum AIDrawer: String, CaseIterable {
         }
     }
 
-    /// 1.3 Beta (44): key prefix of this drawer's row icons; cleared when the drawer is toggled so
-    /// its icons play again on the next open (and never before they are actually on screen).
+    /// 1.3 Beta (44): key prefix of this drawer's row icons; cleared when the drawer opens so
+    /// its icons can be claimed again on the next open (and never before they are actually on screen).
     var iconNamespace: String { "ai.\(rawValue)." }
 
     /// The system spring for opening / closing; nil = no animation (减弱动态效果 / 「全部动画」 off).

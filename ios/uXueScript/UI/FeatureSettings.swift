@@ -40,7 +40,7 @@ struct FeatureToggleRow: View {
         // 1.2 (31): while 「全部动画」 is off its sub-switches are greyed out; their values are kept.
         .disabled(!app.config.features.subSwitchEnabled(entry.key))
         .opacity(app.config.features.subSwitchEnabled(entry.key) ? 1 : 0.5)
-        .uxsHaptic(.selection, trigger: app.config.features[keyPath: entry.key])
+        .uxsHaptic(trigger: app.config.features[keyPath: entry.key]) { _, new in new ? .light : .soft }
         .accessibilityIdentifier("feature.\(entry.id)")
     }
 }
@@ -51,6 +51,8 @@ struct AnswerCacheSection: View {
     let order: Int
     /// 1.3 Beta (39) AI 设置 drawer: folded = the title row with on/off + count (the parent animates).
     var open: Bool = true
+    /// 1.3 (46): the parent's open counter; passed to the title icon so each open replays it.
+    var replay: Int = 0
     var toggle: (() -> Void)?
     @State private var count = 0
     @State private var confirming = false
@@ -60,7 +62,7 @@ struct AnswerCacheSection: View {
             if let toggle {
                 DrawerHeaderRow(title: AIDrawer.cache.title,
                                 summary: app.config.features.answerCache ? "开 · \(count) 题" : "关",
-                                open: open, symbol: "clock.arrow.circlepath", color: .brown, toggle: toggle)
+                                open: open, symbol: "clock.arrow.circlepath", color: .brown, replay: replay, toggle: toggle)
             }
             if open {
             ForEach(FeatureCatalog.entries(in: .ai), id: \.id) { entry in
@@ -74,7 +76,10 @@ struct AnswerCacheSection: View {
                 SettingsIcon("已缓存", symbol: "tray.full.fill", color: .gray)
             }
             .iconRow()
-            Button("清空答案缓存", role: .destructive) { confirming = true }
+            Button("清空答案缓存", role: .destructive) {
+                UXSHaptic.play(.rigid)
+                confirming = true
+            }
                 .disabled(count == 0)
                 .cellButton()
             }
@@ -83,8 +88,9 @@ struct AnswerCacheSection: View {
         .onAppear(perform: reload)
         .onChange(of: app.config.features.answerCache) { _, _ in reload() }
         .alert("清空答案缓存？", isPresented: $confirming) {
-            Button("取消", role: .cancel) {}
+            Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
             Button("清空", role: .destructive) {
+                UXSHaptic.play(.heavy)
                 AnswerCache.shared.clear()
                 logInfo("[答案缓存] 用户已清空本机答案缓存")
                 reload()

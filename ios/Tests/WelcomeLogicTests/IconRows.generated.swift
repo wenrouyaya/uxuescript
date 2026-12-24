@@ -80,7 +80,7 @@ enum IconRowCatalog {
         Row(page: "欢迎区与外观", title: "灵动底栏图标", symbol: "dock.rectangle", badge: true),
         Row(page: "欢迎区与外观", title: "滑动收纳底栏", symbol: "dock.arrow.down.rectangle", badge: true),
         Row(page: "欢迎区与外观", title: "上滑课程网页时底栏自动收起", symbol: "dock.arrow.down.rectangle", badge: true),
-        Row(page: "欢迎区与外观", title: "进入应用时显示欢迎页", symbol: "house.fill", badge: true),
+        Row(page: "欢迎区与外观", title: "进入应用时显示欢迎页", symbol: "sunrise.fill", badge: true),
         Row(page: "欢迎区与外观", title: "显示「欢迎回来」提示", symbol: "text.bubble.fill", badge: true),
         Row(page: "欢迎区与外观", title: "回到前台时显示欢迎", symbol: "hand.wave.fill", badge: true),
         Row(page: "欢迎区与外观", title: "背景配色", symbol: "paintpalette.fill", badge: true),
