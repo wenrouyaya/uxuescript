@@ -4,7 +4,7 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (39: current) (the upstream script
+/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (40: current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -91,6 +91,20 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 40, date: "2026-12-24", commit: "ffec4ab", notes: [
+            "设置图标换成新齿轮，动画重做得更灵动",
+            "AI 设置图标换成魔法棒，带挥动和迸出星点的动画",
+        ], sections: [
+            ReleaseSection(kind: .improved, items: [
+                "设置图标重新设计：12 齿外齿轮 + 带 6 根辐条的内圈 + 中心轴，单色、和系统图标同样大小。轻点时整个齿轮往下一压（约 0.86），齿尖同时往外「吐」一下再缩回；外齿轮顺时针冲到约 100° 再弹落到正好转过三个齿，带一两次小回摆；内圈晚约 40 毫秒起步、反向以约 2.5 倍的速度跟转，比外圈更晚落定；中心轴弹出约 1.5 倍后再小弹一次。约 0.9 秒，结束时和静止时一模一样，齿轮轮廓始终不变形。",
+                "AI 设置图标重新设计为魔法棒：斜放的棒身、尖端一颗四芒星、旁边两颗小星点。轻点时棒身先往后蓄力一转，再快速一挥、过头回弹；尖端星星跟着棒尖走，放大闪一下；两颗小星点先缩走，再一前一后从棒尖迸出、沿弧线飞出淡去，最后回到原位弹出。约 0.8 秒，结束时和静止时一模一样。",
+                "两个新图标沿用 1.3 Beta (39) 的播放方式：每一帧提前画好（120 帧/秒），只刷新底栏图标本身；图标不接收触摸。开启「减弱动态效果」或关闭「全部动画」时不动。关闭「灵动底栏图标」时底栏仍是系统原生图标。",
+                "版本号为 1.3 Beta (40)；「使用说明」里「灵动底栏图标」一段已更新。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版新内容还没在真机上测过：两个新图标的大小、粗细和动画观感按模拟渲染调整，真机上可能略有差异。",
+            ]),
+        ]),
         BuildRelease(build: 39, date: "2026-12-24", commit: "98d88a2", notes: [
             "底栏图标改为预渲染、最高 120 Hz 播放，更流畅",
             "设置齿轮和 AI 星星动画重做，干脆利落",
@@ -111,7 +125,8 @@ enum ReleaseHistory {
                 "版本号为 1.3 Beta (39)；「使用说明」里「任务点与提交」一组已更新。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "本版新内容还没在真机上测过：其他任务点的题目识别按超星常见题目结构编写，可能有漏识别；底栏 120 Hz 播放和折叠分组的观感待实测。",
+                "已在真机实测：底栏图标会动；设置、AI 设置两个图标的动画不够灵动（1.3 Beta (40) 已重做）。",
+                "其他新内容还没在真机上测过：其他任务点的题目识别按超星常见题目结构编写，可能有漏识别；折叠分组和「是否询问我提交」的实际效果待实测。",
             ]),
         ]),
         BuildRelease(build: 38, date: "2026-12-24", commit: "cc8c20c", notes: [

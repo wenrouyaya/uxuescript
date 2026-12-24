@@ -21,7 +21,7 @@ enum TabBarLayout {
     static let items: [TabBarItem] = [
         TabBarItem(id: "course", title: "课程", icon: "tab.book"),
         TabBarItem(id: "progress", title: "进度", icon: "tab.chart"),
-        TabBarItem(id: "ai", title: "AI 设置", icon: "tab.sparkles"),
+        TabBarItem(id: "ai", title: "AI 设置", icon: "tab.wand"),
         TabBarItem(id: "settings", title: "设置", icon: "tab.gear"),
         TabBarItem(id: "logs", title: "日志", icon: "tab.doc"),
     ]

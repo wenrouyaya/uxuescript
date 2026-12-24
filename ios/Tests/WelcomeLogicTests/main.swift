@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...39).reversed()), "every build 39 → 1, newest first")
+    expect(all.map(\.build) == Array((1...40).reversed()), "every build 40 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 39 && ReleaseHistory.current.notes.count == 5, "本次更新 = 1.3 Beta (39)")
+    expect(ReleaseHistory.current.build == 40 && ReleaseHistory.current.notes.count == 2, "本次更新 = 1.3 Beta (40)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
@@ -786,7 +786,7 @@ do {
     expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "38") == "1.3 Beta (38)", "later builds stay 1.3 Beta")
     expect(b38Release.items(.known).joined().contains("已在真机实测"), "b38 known issue: device-tested")
     // 1.3 Beta (39): 5 items (other task points, ask before submit, frame rate, gear, sparkles) + AI drawers.
-    let b39Release = ReleaseHistory.current
+    let b39Release = ReleaseHistory.all.first { $0.build == 39 }!
     expect(b39Release.build == 39 && b39Release.title == "1.3 Beta (39)" && b39Release.commit == "98d88a2", "b39 is 1.3 Beta (39) (stores its parent)")
     let b39 = (b39Release.notes + b39Release.sections.flatMap(\.items)).joined()
     for phrase in ["其他任务点里的题也作答（实验）", "识别本页题目并作答", "是否询问我提交", "默认开启", "章节任务点", "从不自动交卷",
@@ -794,6 +794,15 @@ do {
         expect(b39.contains(phrase), "b39 describes \(phrase)")
     }
     expect(!b39.contains("你") && !b39.contains("我们"), "b39 wording")
+    expect(b39Release.items(.known).joined().contains("已在真机实测"), "b39 known issue: device-tested (tab icons)")
+    // 1.3 Beta (40): new 设置 gear + AI 设置 magic wand (icons and animations).
+    let b40Release = ReleaseHistory.current
+    expect(b40Release.build == 40 && b40Release.title == "1.3 Beta (40)" && b40Release.commit == "ffec4ab", "b40 is 1.3 Beta (40) (stores its parent)")
+    let b40 = (b40Release.notes + b40Release.sections.flatMap(\.items)).joined()
+    for phrase in ["齿轮", "齿尖", "内圈", "中心轴", "魔法棒", "星点", "1.3 Beta (40)", "还没在真机上测过"] {
+        expect(b40.contains(phrase), "b40 describes \(phrase)")
+    }
+    expect(!b40.contains("你") && !b40.contains("我们"), "b40 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
     let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()
     for phrase in ["重绘免责声明图标（更圆润的举手手势）", "系统自带", "拇指", "绕手腕", "1.2 (36)"] {
@@ -1987,11 +1996,16 @@ do {
     }
     expect(Set(PartIconLibrary.icons.map(\.summary)).count == PartIconLibrary.icons.count, "every drawing moves its own way")
     // Curves and tracks.
-    for curve in [PartCurve.linear, .easeOut, .easeInOut, .spring] {
+    for curve in [PartCurve.linear, .easeOut, .easeInOut, .spring, .bounce] {
         expect(curve.ease(0) == 0 && abs(curve.ease(1) - 1) < 1e-12, "\(curve) 0 → 1")
     }
     let overshoot = stride(from: 0.0, through: 1.0, by: 0.01).map { PartCurve.spring.ease($0) }.max() ?? 0
     expect(overshoot > 1.05 && overshoot < 1.2, "spring overshoots softly (\(overshoot))")
+    // 1.3 Beta (40): bounce overshoots more and swings back below 1 once (visible), continuous at 1.
+    let bounceCurve = stride(from: 0.0, through: 1.0, by: 0.005).map { PartCurve.bounce.ease($0) }
+    expect((bounceCurve.max() ?? 0) > 1.15 && (bounceCurve.max() ?? 0) < 1.3, "bounce overshoots ~24 %")
+    expect(bounceCurve.dropFirst(100).contains { $0 < 0.97 }, "bounce swings back once")
+    expect(abs(PartCurve.bounce.ease(0.9999) - 1) < 0.01, "bounce lands continuously")
     let segs: [PartSeg] = [PartSeg(to: nil, duration: 0.2, curve: .linear), PartSeg(to: 10, duration: 0.2, curve: .linear),
                            PartSeg(to: 0, duration: 0.2, curve: .spring)]
     let track = PartTrack(start: 0, segs: segs)
@@ -2209,14 +2223,10 @@ do {
             expect(false, "\(item.title): has a tab icon"); continue
         }
         expect(PartIconLibrary.icon(item.icon) == nil, "\(item.title): kept apart from the settings rows")
-        expect(icon.parts.count >= 2 && icon.parts.count <= 6 && icon.movingParts >= 2, "\(item.title): 2–6 parts (\(icon.parts.count))")
+        expect(icon.parts.count >= 2 && icon.parts.count <= 7 && icon.movingParts >= 2, "\(item.title): 2–7 parts (\(icon.parts.count))")
         expect(Set(icon.parts.map(\.name)).count == icon.parts.count, "\(item.title): named parts")
-        // 1.3 Beta (39): 设置 / AI 设置 are short Telegram-style clips (≤ 0.6 s); the others stay ~1 s.
-        if item.icon == "tab.gear" || item.icon == "tab.sparkles" {
-            expect(played.duration >= 0.4 && played.duration <= 0.61, "\(item.title): ≤ 0.6 s (\(played.duration))")
-        } else {
-            expect(played.duration >= 0.8 && played.duration <= 1.4, "\(item.title): ~1 s (\(played.duration))")
-        }
+        // 1.3 Beta (40): every tab clip ~0.8–1.4 s again (设置 ≈ 0.93 s, AI 设置 ≈ 0.83 s).
+        expect(played.duration >= 0.8 && played.duration <= 1.4, "\(item.title): ~1 s (\(played.duration))")
         expect(!icon.summary.isEmpty && !icon.summary.contains("你"), "\(item.title): described")
         for part in played.parts {
             // Frame 0 = the resting glyph (no jump on tap); parts hidden at rest may start anywhere.
@@ -2232,19 +2242,45 @@ do {
             }
         }
     }
-    // 1.3 Beta (39): the gear turns 135° counter-clockwise (3 teeth) with a small overshoot; it and its hole
-    // never squash or pinch (uniform scale only, same track); the big star never turns.
-    func trough(_ key: String, _ name: String) -> Double {
-        let track = TabBarIcons.played[key]!.parts.first { $0.name == name }!.tracks[.rotation]!
-        return stride(from: 0.0, through: track.duration, by: 0.005).map { track.value(at: $0) }.min() ?? 0
+    // 1.3 Beta (40): gear A — the outer gear overshoots to ~+102° and settles on a whole tooth pitch (30°), the
+    // spoked wheel turns the other way, faster, starts later and settles later on a whole spoke pitch (60°);
+    // every gear part shares the press scale; the teeth "spit" only as a uniform scale of a layer hidden at rest.
+    let gearIcon = TabBarIcons.played["tab.gear"]!
+    func gearPart(_ name: String) -> IconPart { gearIcon.parts.first { $0.name == name }! }
+    func samples(_ track: PartTrack) -> [Double] { stride(from: 0.0, through: track.duration, by: 0.002).map { track.value(at: $0) } }
+    func settled(_ track: PartTrack) -> Double { track.segs.dropLast().compactMap(\.to).last ?? 0 }
+    let outerTurn = gearPart("外齿轮").tracks[.rotation]!, wheelTurn = gearPart("内圈").tracks[.rotation]!
+    let outerPeak = samples(outerTurn).max() ?? 0, wheelPeak = samples(wheelTurn).min() ?? 0
+    expect(outerPeak >= 98 && outerPeak <= 108, "outer gear overshoots to ~+100° (\(outerPeak)°)")
+    expect(settled(outerTurn) == 90 && settled(outerTurn).truncatingRemainder(dividingBy: 30) == 0, "outer gear settles on 3 teeth")
+    expect(settled(wheelTurn) == -240 && settled(wheelTurn).truncatingRemainder(dividingBy: 60) == 0, "wheel settles on whole spokes")
+    expect(wheelPeak < -240 && abs(wheelPeak) / outerPeak > 2, "wheel turns back, faster (\(wheelPeak)°)")
+    expect(outerTurn.segs.last?.to == 0 && wheelTurn.segs.last?.to == 0 && (outerTurn.segs.last?.duration ?? 1) <= 0.002, "1 ms snap to the rest angle")
+    let outerStart = outerTurn.segs.first!.duration, wheelStart = wheelTurn.segs.first!.duration
+    expect(wheelStart - outerStart >= 0.03 && wheelStart - outerStart <= 0.06 && wheelTurn.duration > outerTurn.duration, "wheel follows (later start, later settle)")
+    // The back-swing below 90° after the overshoot is visible.
+    expect(samples(outerTurn).filter { $0 > 0 }.dropFirst(60).contains { $0 < 88.5 }, "outer gear swings back")
+    let press = gearPart("外齿轮").tracks[.scale]!
+    expect((samples(press).min() ?? 1) <= 0.87, "deeper press")
+    for name in ["外圈镂空", "齿尖", "内圈", "辐条间隙", "轴承间隙"] { expect(gearPart(name).tracks[.scale] == press, "\(name) shares the press") }
+    expect(gearIcon.parts.allSatisfy { $0.tracks[.sx] == $0.tracks[.sy] }, "gear never squashes (uniform scales only)")
+    let teeth = gearPart("齿尖")
+    expect(teeth.restOpacity == 0 && (samples(teeth.tracks[.sx]!).max() ?? 1) > 1.02 && teeth.tracks[.rotation] == outerTurn, "teeth spit out with the gear")
+    expect((samples(gearPart("中心轴").tracks[.scale]!).max() ?? 1) >= 1.45, "axle pops ~1.5×")
+    // 1.3 Beta (40): magic wand — wind-up then flick, the tip star rides the stick and spins a whole 90° (same
+    // look), the two small stars burst out, fade and come home.
+    let wand = TabBarIcons.played["tab.wand"]!
+    func wandPart(_ name: String) -> IconPart { wand.parts.first { $0.name == name }! }
+    let swing = wandPart("棒身").tracks[.rotation]!
+    expect((samples(swing).min() ?? 0) <= -8 && (samples(swing).max() ?? 0) >= 14, "wand winds back, then flicks")
+    let tipStar = wandPart("尖端星")
+    expect(tipStar.tracks[.x] != nil && tipStar.tracks[.y] != nil, "tip star rides the stick")
+    expect(settled(tipStar.tracks[.rotation]!) == 90 && (samples(tipStar.tracks[.scale]!).max() ?? 1) > 1.2, "tip star flashes, spins 90°")
+    for name in ["星点甲", "星点乙"] {
+        let dot = wandPart(name)
+        expect(dot.restOpacity == 1 && (samples(dot.tracks[.opacity]!).min() ?? 1) < 0.05, "\(name) fades out in flight")
+        expect(abs(samples(dot.tracks[.x]!).map(abs).max() ?? 0) > 4, "\(name) flies out")
     }
-    let gear = trough("tab.gear", "齿轮")
-    expect(gear <= -135 && gear >= -150, "gear turns 135° with a small overshoot (\(gear)°)")
-    let gearParts = TabBarIcons.played["tab.gear"]!.parts
-    expect(gearParts.allSatisfy { $0.tracks[.sx] == nil && $0.tracks[.sy] == nil }, "gear never squashes")
-    expect(gearParts[0].tracks[.scale] == gearParts[1].tracks[.scale], "hole scales with the gear")
-    let star = TabBarIcons.played["tab.sparkles"]!.parts
-    expect(star.allSatisfy { $0.tracks[.rotation] == nil && $0.tracks[.sx] == nil && $0.tracks[.sy] == nil }, "sparkles never turn or squash")
     // Settings switch (default on: CI guard on Config.swift): row, part icon, guide topic.
     expect(SettingsLayout.items.contains { $0.id == "telegramTabBar" && $0.page == .welcome && $0.title == "灵动底栏图标" }, "row on 欢迎区与外观")
     expect(SettingsSymbols.fixedRows["telegramTabBar"] == "dock.rectangle" && PartIconLibrary.icon("dock.rectangle") != nil, "row icon is a part icon")
