@@ -4,7 +4,7 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (40: current) (the upstream script
+/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (41: current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -91,6 +91,28 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 41, date: "2026-12-24", commit: "a0cf858", notes: [
+            "考试答完可选择自动交卷或先询问是否提交",
+            "其他任务点认题前可先提示，手动识别填完也能提交",
+            "学习总览切换更顺，底栏可随课程网页上滑收起",
+            "回到前台时显示欢迎改为挥手图标，新提示都有动画",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "「考试自动交卷」（设置 › AI › 任务点与提交，默认关闭，独立开关）：整卷预览和逐题模式都生效。关闭时答完弹出「是否提交？」：选「是，提交」由本软件交卷；选「否，我自己提交」就停在页面，已填的答案保留，核对后自己交卷。开启后答完直接交卷；仍有题目需要人工处理时不自动交卷，只提示用户处理。",
+                "「检测到题目先提示」（设置 › AI › 任务点与提交，默认开启，独立开关）：其他类型任务点里识别到题目时先问「检测到题目，是否开始作答？」；选「开始作答」继续，选「跳过」保留任务点不动。关闭后识别到题目直接开始作答。",
+                "「上滑课程网页时底栏自动收起」（设置 › 欢迎区与外观，默认开启，独立开关）：只在「课程」标签选中时用系统原生底栏收纳行为，不添加任何会抢点击的手势，也不监听网页滚动；系统对网页不生效时保持原样，其他标签仍由「滑动收纳底栏」控制。",
+                "「识别本页题目并作答」按钮和自动认题做完后都接上「是否询问我提交」：开启时先复核，选是提交、选否保留答案；关闭时直接提交，不再只填不交。其他任务点仍只读取网页内容，不截图；能读到图片地址的图片题照常发给 AI。",
+                "每个新行为都有独立开关；每个新提示都沿用原生弹入动画。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "学习总览切换不再闪：切换类型时旧内容先留着，等内容淡入；列表逐行错开入场，分段指示器滑到新位置。开启「减弱动态效果」或关闭「全部动画」时不播放动画，动画节奏跟随「动画速度」。",
+                "「回到前台时显示欢迎」的图标从举手换成挥手：点开这一行时手掌绕手腕左右各摇两下，两侧动线一左一右闪现；静止时保持正常挥手图标。",
+                "版本号为 1.3 Beta (41)；「使用说明」里「任务点与提交」「欢迎区与外观」两组已更新。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版新内容还没在真机上测过：只跑了编译、出包自检和改过的脚本自测，实际效果待实测。",
+            ]),
+        ]),
         BuildRelease(build: 40, date: "2026-12-24", commit: "ffec4ab", notes: [
             "设置图标换成新齿轮，动画重做得更灵动",
             "AI 设置图标换成魔法棒，带挥动和迸出星点的动画",

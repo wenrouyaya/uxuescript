@@ -287,6 +287,9 @@ struct AutomationSettingsPage: View {
                 optionToggle("作业全部作答后自动提交", id: "autoSubmitWork", color: .orange, value: \.autoSubmitWork)
                 // 1.3 Beta (39): 「是否询问我提交」 (key reviewBeforeSubmit kept; default on; never for chapter quizzes).
                 optionToggle("是否询问我提交", id: "reviewBeforeSubmit", color: .green, value: \.reviewBeforeSubmit)
+                // 1.3 Beta (41): exam auto-submit (default off; off asks 「是否提交？」 first) and detection prompt (default on).
+                optionToggle("考试自动交卷", id: "autoSubmitExam", color: .mint, value: \.autoSubmitExam)
+                optionToggle("检测到题目先提示", id: "promptOnDetectedQuestions", color: .yellow, value: \.promptOnDetectedQuestions)
                 // 1.2 Beta (29): upstream issue #72, default off.
                 optionToggle("无任务点标记的测验也作答", id: "answerUnmarkedQuiz", color: .purple, value: \.answerUnmarkedQuiz)
                 // 1.3 Beta (39): experimental, default off; also shows the 课程 toolbar's 「识别本页题目并作答」.
@@ -393,6 +396,7 @@ struct WelcomeSettingsPage: View {
     @EnvironmentObject private var app: AppModel
     @State private var nicknameDraft = ""
     @State private var paletteOpen = false
+    @State private var waveReplay = 0
     @FocusState private var nicknameFocused: Bool
 
     var body: some View {
@@ -422,19 +426,43 @@ struct WelcomeSettingsPage: View {
                                    welcome.tabBarMinimize = value
                                    app.setWelcome(welcome)
                                }))
+                // 1.3 Beta (41): 「上滑课程网页时底栏自动收起」 (default on). System `.tabBarMinimizeBehavior`
+                // only, while the 课程 tab is selected; no custom gesture and no web-view scroll observation.
+                BoolSettingRow(title: "上滑课程网页时底栏自动收起", id: "courseWebTabBarMinimize", color: .teal,
+                               value: Binding(get: { app.config.welcome.courseWebTabBarMinimize }, set: { value in
+                                   var welcome = app.config.welcome
+                                   welcome.courseWebTabBarMinimize = value
+                                   app.setWelcome(welcome)
+                               }))
                 // 1.2 Beta (30): 「回到前台时显示欢迎」 (default 3 分钟 = the earlier rule).
-                MenuPickerRow("回到前台时显示欢迎", selection: Binding(get: { app.config.welcome.welcomeReturn }, set: { value in
-                    var welcome = app.config.welcome
-                    guard welcome.welcomeReturn != value else { return }
-                    welcome.welcomeReturn = value
-                    app.setWelcome(welcome)
-                })) {
-                    ForEach(WelcomeReturn.allCases) { option in
-                        Text(option.title).tag(option)
+                // 1.3 Beta (41): tapping open replays the wave icon (palm shakes left and right twice).
+                Menu {
+                    Picker("回到前台时显示欢迎", selection: Binding(get: { app.config.welcome.welcomeReturn }, set: { value in
+                        var welcome = app.config.welcome
+                        guard welcome.welcomeReturn != value else { return }
+                        welcome.welcomeReturn = value
+                        app.setWelcome(welcome)
+                    })) {
+                        ForEach(WelcomeReturn.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
                     }
                 } label: {
-                    SettingsIcon("回到前台时显示欢迎", symbol: SettingsSymbols.symbol("welcomeReturn"), color: .orange)
+                    HStack(spacing: 12) {
+                        SettingsIcon("回到前台时显示欢迎", symbol: SettingsSymbols.symbol("welcomeReturn"), color: .orange,
+                                     replay: waveReplay)
+                        Spacer(minLength: 8)
+                        Text(app.config.welcome.welcomeReturn.title)
+                            .foregroundStyle(.secondary)
+                        Text("⌄")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .simultaneousGesture(TapGesture().onEnded { waveReplay &+= 1 })
                 .iconRow()
                 // Build 19: one row (name + small swatch); tap → the grouped theme previews open inline.
                 ExpandValueRow(title: "背景配色", symbol: SettingsSymbols.symbol("background"), color: .pink,

@@ -1,12 +1,16 @@
 // uXueScript iOS 1.3 Beta (39)「识别本页题目并作答」（课程工具栏手动按钮，随「其他任务点里的题也作答（实验）」出现）：
-// 由应用在当前课程页主框架里执行一次。在本页及同源框架里找超星题目结构，按现有作答链路求解并填写；
-// 只填写、不提交，填完提示用户自己检查后提交。DOM 读不出的图片/canvas 题不处理。
+// 1.3 Beta (41): after filling, follows 「是否询问我提交」 — on = native review asks first; off = submit directly.
+// 「是，提交」 submits now; 「否，我自己提交」 leaves the filled answers on the page. No screenshots; image URLs
+// in the DOM are sent to the AI through the normal solver. Nothing here changes the web view / navigation.
 import { config } from "@injected/chaoxing/runtime.js";
 import { confirm } from "@injected/utils/backend.js";
 import { answerPage } from "@injected/chaoxing/questions/page.js";
+import { reviewBeforeSubmit } from "@injected/chaoxing/questions/review.js";
 import {
+  findFilledSubmitButton,
   probeQuestions,
   sameOriginDocs,
+  submitFilledPage,
 } from "@injected/chaoxing/course/chapter/tasks/other.js";
 
 const RUNNING = "__uxsManualAnswerRunning";
@@ -61,17 +65,59 @@ export const main = async () => {
         console.error("「识别本页题目并作答」作答失败", error);
       }
     }
-    await confirm(
-      [
-        `识别到 ${total} 道题，已按本软件的答案填写${failed ? "（部分失败）" : ""}。`,
-        "本软件不会替你提交，请逐题核对后自己提交。",
-        skipped.length ? `需人工处理的题号：${skipped.join("、")}` : "",
-        failed ? `失败原因：${failed}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
-      { title: "识别本页题目", confirmLabel: "知道了", cancelLabel: "关闭" },
-    );
+    if (skipped.length || failed) {
+      await confirm(
+        [
+          `识别到 ${total} 道题，已按本软件的答案填写${failed ? "（部分失败）" : ""}。`,
+          "有题目未能作答，未自动提交，请逐题核对后自己提交。",
+          skipped.length ? `需人工处理的题号：${skipped.join("、")}` : "",
+          failed ? `失败原因：${failed}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+        { title: "识别本页题目", confirmLabel: "知道了", cancelLabel: "关闭" },
+      );
+      return;
+    }
+    // 1.3 Beta (41): 与自动认题一样接上「是否询问我提交」。
+    const approved = await reviewBeforeSubmit("本页题目");
+    if (!approved) {
+      await confirm("已填写的答案保留在页面上，请逐题核对后自行提交。", {
+        title: "已保留答案",
+        confirmLabel: "知道了",
+        cancelLabel: "关闭",
+      });
+      return;
+    }
+    /** @type {HTMLElement[]} */
+    const buttons = [];
+    for (const each of found) {
+      const button = findFilledSubmitButton(each.doc);
+      if (button && !buttons.includes(button)) buttons.push(button);
+    }
+    const topButton = findFilledSubmitButton(document);
+    if (topButton && !buttons.includes(topButton)) buttons.push(topButton);
+    if (!buttons.length) {
+      await confirm("题目已填写，但没找到提交按钮，请检查后自行提交。", {
+        title: "已填写",
+        confirmLabel: "知道了",
+        cancelLabel: "关闭",
+      });
+      return;
+    }
+    for (const each of found) {
+      const button = findFilledSubmitButton(each.doc);
+      if (!button) continue;
+      await submitFilledPage(each.doc, button);
+    }
+    if (topButton && !found.some((each) => findFilledSubmitButton(each.doc))) {
+      await submitFilledPage(document, topButton);
+    }
+    await confirm("已填写并提交本页题目，请留意页面结果。", {
+      title: "已提交",
+      confirmLabel: "知道了",
+      cancelLabel: "关闭",
+    });
   } catch (error) {
     console.error("「识别本页题目并作答」失败", error);
   } finally {

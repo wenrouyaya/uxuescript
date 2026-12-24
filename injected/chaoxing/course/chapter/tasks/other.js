@@ -3,8 +3,10 @@
 // 认得出题目就按章节测验同样的方式作答并提交，认不出就照旧跳过并记日志。
 // 另有「识别本页题目并作答」手动按钮（injected/chaoxing/manual-answer.js）复用同一套识别。
 import { cooldown } from "@injected/chaoxing/runtime.js";
-import { wait, assert } from "@injected/utils/async.js";
-import { invoke } from "@injected/utils/backend.js";
+import { wait } from "@injected/utils/async.js";
+import { confirm } from "@injected/utils/backend.js";
+import { readPageFlags, readPageSwitches } from "@injected/chaoxing/page-flags.js";
+import { reviewBeforeSubmit } from "@injected/chaoxing/questions/review.js";
 import { answerPage } from "@injected/chaoxing/questions/page.js";
 import { parseFolio, questions } from "@injected/chaoxing/questions/folio.js";
 import { classifyQuestion } from "@injected/chaoxing/questions/extract.js";
@@ -85,21 +87,8 @@ export const probeQuestions = (root) => {
  * @returns {Promise<boolean>}
  */
 export const otherTasksEnabled = async () => {
-  const page = /** @type {Window & {__uxsFlags?: {answerOtherTasks?: boolean}}} */ (
-    window
-  );
-  page.__uxsFlags = undefined;
-  try {
-    const sent = invoke?.("plugin:log|log", {
-      level: 3,
-      message: "[uxs:flags?] 读取「其他任务点里的题也作答」开关",
-    });
-    if (sent && typeof sent.catch === "function") sent.catch(() => {});
-  } catch {
-    return false;
-  }
-  const flags = await wait.until(() => page.__uxsFlags ?? null, 3000, 100);
-  return flags?.answerOtherTasks === true;
+  const flags = await readPageFlags();
+  return flags.answerOtherTasks === true;
 };
 
 /**
@@ -107,7 +96,7 @@ export const otherTasksEnabled = async () => {
  * @param {Document} doc
  * @returns {boolean}
  */
-const clickConfirm = (doc) => {
+export const clickConfirm = (doc) => {
   /** @type {Document[]} */
   const docs = [];
   try {
@@ -140,14 +129,70 @@ const clickConfirm = (doc) => {
 };
 
 /**
- * 处理 "Other" 任务点：认出题目就作答并提交，否则返回 "none"（调用方照旧跳过）。
+ * 点击一份已填好页面的提交按钮并在出现确认弹窗时点确定。
+ * @param {Document} doc 包含提交按钮的文档。
+ * @param {HTMLElement | null} [provided] 已找到的提交按钮（可选）。
+ * @returns {Promise<"submitted" | "missing">}
+ */
+export const findFilledSubmitButton = (doc) => {
+  const known = /** @type {HTMLElement | null} */ (
+    doc.querySelector(
+      `${SELECTORS.quiz.btnSubmitClass}, ${SELECTORS.workExam.submit.button}`,
+    )
+  );
+  if (known) return known;
+  // 兼容其他题目页常见的文字提交按钮；只认可见、文字明确、且不在确认弹窗里的按钮。
+  const candidates = /** @type {HTMLElement[]} */ (
+    Array.from(doc.querySelectorAll("a, button, input[type='button'], input[type='submit']"))
+  );
+  return (
+    candidates.find((el) => {
+      if (!/^(提交|提交试卷|交卷|确定提交)$/.test((el.textContent || "").trim()))
+        return false;
+      if (el.closest(SELECTORS.quiz.modalId)) return false;
+      const view = doc.defaultView ?? window;
+      const style = view.getComputedStyle(el);
+      return style.display !== "none" && style.visibility !== "hidden";
+    }) ?? null
+  );
+};
+
+export const submitFilledPage = async (doc, provided = null) => {
+  const button = provided ?? findFilledSubmitButton(doc);
+  if (!button) return "missing";
+  await cooldown();
+  button.click();
+  const confirmed = await wait.until(
+    () => clickConfirm(doc),
+    10000,
+    250,
+  );
+  if (!confirmed)
+    console.warn("未等到提交确认弹窗，可能已直接提交成功，请检查页面状态");
+  return "submitted";
+};
+
+/**
+ * 处理 "Other" 任务点：认出题目后先询问（可由「检测到题目先提示」关闭），再作答；
+ * 按「是否询问我提交」决定是否直接提交，填完保留答案。认不出返回 "none"。
  * @param {Document} taskDoc 任务点文档。
  * @param {Element} container 任务点外层容器。
- * @returns {Promise<"none" | "quiz" | "submitted" | "filled">}
+ * @returns {Promise<"none" | "skipped" | "quiz" | "submitted" | "filled">}
  */
 export const handleOtherQuestions = async (taskDoc, container) => {
   const found = await wait.until(() => probeQuestions(taskDoc), 8000, 500);
   if (!found) return "none";
+  const switches = await readPageSwitches();
+  if (switches.promptOnDetectedQuestions) {
+    const start = await confirm(
+      `检测到题目，是否开始作答？\n\n识别到 ${found.count} 道题（${found.name}结构）。`,
+      { title: "检测到题目", confirmLabel: "开始作答", cancelLabel: "跳过" },
+    );
+    if (!start) {
+      console.info("用户选择跳过检测到的题目");
+      return "skipped";
+    }
+  }
   console.info(
     `「其他」类型任务点里识别到 ${found.count} 道题（${found.name}结构），开始作答`,
   );
@@ -157,22 +202,35 @@ export const handleOtherQuestions = async (taskDoc, container) => {
     return "quiz";
   }
   const skipped = await answerPage(found.doc, found.selectors, false);
-  assert(
-    skipped.length === 0,
-    `存在未作答的题目（未支持题型、答案未通过自查或图片无法读取），停止提交：${skipped.join("、")}`,
-  );
-  const button = /** @type {HTMLElement | null} */ (
-    found.doc.querySelector(
-      `${SELECTORS.quiz.btnSubmitClass}, ${SELECTORS.workExam.submit.button}`,
-    )
-  );
-  if (!button) {
-    console.warn("题目已填写，但没找到提交按钮，请手动检查并提交");
+  if (skipped.length) {
+    console.warn(
+      `存在未作答的题目，停止提交：${skipped.join("、")}`,
+    );
+    await confirm(
+      `已填写本页能作答的题目，以下题目需要人工处理，未自动提交：${skipped.join("、")}`,
+      { title: "题目未全部作答", confirmLabel: "知道了", cancelLabel: "关闭" },
+    );
     return "filled";
   }
-  await cooldown();
-  button.click();
-  await wait.until(() => clickConfirm(found.doc), 10000, 250);
+  const approved = await reviewBeforeSubmit("本页题目");
+  if (!approved) {
+    await confirm("已填写的答案保留在页面上，请逐题核对后自行提交。", {
+      title: "已保留答案",
+      confirmLabel: "知道了",
+      cancelLabel: "关闭",
+    });
+    return "filled";
+  }
+  const result = await submitFilledPage(found.doc);
+  if (result === "missing") {
+    console.warn("题目已填写，但没找到提交按钮，请手动检查并提交");
+    await confirm("题目已填写，但没找到提交按钮，请检查后自行提交。", {
+      title: "已填写",
+      confirmLabel: "知道了",
+      cancelLabel: "关闭",
+    });
+    return "filled";
+  }
   console.info("「其他」类型任务点的题目已提交");
   return "submitted";
 };

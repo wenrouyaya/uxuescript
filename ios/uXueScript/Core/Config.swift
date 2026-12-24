@@ -96,6 +96,13 @@ struct OptionsConfig: Codable, Equatable {
     /// layer is unchanged): the page asks through its log line `[uxs:flags?]` and the app writes
     /// `window.__uxsFlags` back (App/PageFlags.swift). Also shows the 课程 toolbar's 「识别本页题目并作答」.
     var answerOtherTasks: Bool = false
+    /// 1.3 Beta (41) 「考试自动交卷」, default OFF. On = submit right after the paper has been filled; off =
+    /// ask 「是否提交？」 first (yes submits, no leaves the filled answers on the page). Both the whole-paper
+    /// preview and the paged exam flow honour it. Sent to the page through `window.__uxsFlags`.
+    var autoSubmitExam: Bool = false
+    /// 1.3 Beta (41) 「检测到题目先提示」, default ON. When an Other task point is recognised, ask
+    /// 「检测到题目，是否开始作答？」 first; off skips the question and starts right away. Sent through `__uxsFlags`.
+    var promptOnDetectedQuestions: Bool = true
     /// 1.2 Beta (29), default OFF: 无任务点标记的章节测验也作答 (upstream issue #72) — tasks.js answers
     /// and submits a chapter quiz that has no task-point marker once, after the marked task points.
     var answerUnmarkedQuiz: Bool = false
@@ -120,6 +127,8 @@ struct OptionsConfig: Codable, Equatable {
         submitAskVersion = 39
         answerUnmarkedQuiz = (try? c.decodeIfPresent(Bool.self, forKey: .answerUnmarkedQuiz)) ?? false
         answerOtherTasks = (try? c.decodeIfPresent(Bool.self, forKey: .answerOtherTasks)) ?? false
+        autoSubmitExam = (try? c.decodeIfPresent(Bool.self, forKey: .autoSubmitExam)) ?? false
+        promptOnDetectedQuestions = (try? c.decodeIfPresent(Bool.self, forKey: .promptOnDetectedQuestions)) ?? true
     }
 }
 
@@ -171,6 +180,10 @@ struct WelcomeConfig: Codable, Equatable {
     /// 1.2 Beta (29): 「滑动收纳底栏」 — the workspace tab bar minimises on scroll down (iOS 26
     /// `tabBarMinimizeBehavior(.onScrollDown)` on the outer TabView only; default on).
     var tabBarMinimize: Bool = true
+    /// 1.3 Beta (41) 「上滑课程网页时底栏自动收起」 — default on; applies the system
+    /// `tabBarMinimizeBehavior(.onScrollDown)` while the 课程 tab is selected. No custom gesture or web-view
+    /// scroll observation is added; if the system does not apply it to the WKWebView, it is left as is.
+    var courseWebTabBarMinimize: Bool = true
     /// 1.3 Beta (38): 「灵动底栏图标」 (was 「Telegram 式底栏」 in 1.3 Beta (37); key kept) — the system tab bar's
     /// images are our part icons and play a clip on every tap (UI/AnimatedTabIcons.swift). Default on; off =
     /// the native SF Symbol images exactly as in 1.2 (36).
@@ -190,6 +203,7 @@ struct WelcomeConfig: Codable, Equatable {
         customTheme = (try? c.decodeIfPresent(CustomTheme.self, forKey: .customTheme)) ?? CustomTheme()
         backgroundFlow = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundFlow)) ?? true
         tabBarMinimize = (try? c.decodeIfPresent(Bool.self, forKey: .tabBarMinimize)) ?? true
+        courseWebTabBarMinimize = (try? c.decodeIfPresent(Bool.self, forKey: .courseWebTabBarMinimize)) ?? true
         telegramTabBar = (try? c.decodeIfPresent(Bool.self, forKey: .telegramTabBar)) ?? true
         welcomeReturn = (try? c.decodeIfPresent(WelcomeReturn.self, forKey: .welcomeReturn)) ?? .standard
     }

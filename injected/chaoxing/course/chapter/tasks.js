@@ -148,6 +148,11 @@ export const handleTab = async (chapterDoc) => {
           );
           return;
         }
+        // 1.3 Beta (41): user chose 「跳过」 at the detection prompt — leave the task point as is.
+        if (result === "skipped") {
+          console.info(`${taskInfo} 检测到题目，用户选择跳过`);
+          return;
+        }
         if (result === "quiz") return;
         const done = await Promise.race([
           taskPointComplete(container),

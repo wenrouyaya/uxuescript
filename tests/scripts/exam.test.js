@@ -92,6 +92,13 @@ function storedRun() {
  * @returns {Promise<null|undefined|import("@injected/chaoxing/exam/paged.js").ExamRun|{switchingCd: number|null}|typeof answers>}
  */
 const invokeTask = async (command, args) => {
+  if (command === "plugin:log|log") {
+    /** @type {any} */ (window).__uxsFlags = {
+      autoSubmitExam: false,
+      promptOnDetectedQuestions: true,
+    };
+    return;
+  }
   if (command === "read_exam_state") {
     expect(args?.key).toBe(key);
     return taskState ? structuredClone(taskState) : null;
@@ -112,7 +119,10 @@ const invokeTask = async (command, args) => {
 beforeEach(() => {
   vi.stubGlobal("getTheQuestionByStart", navigate);
   vi.stubGlobal("submitForm", save);
-  backend.confirm.mockResolvedValue(true);
+  backend.confirm.mockImplementation(
+    async (/** @type {string} */ _message, /** @type {{title?: string}} */ options) =>
+      options?.title === "是否提交" ? false : true,
+  );
   backend.invoke.mockImplementation(invokeTask);
 });
 
@@ -323,19 +333,19 @@ it("runs both passes from storage and fetches configuration only once", async ()
     false,
     expect.any(Function),
   );
-  expect(backend.confirm).toHaveBeenCalledTimes(2);
+  expect(backend.confirm).toHaveBeenCalledTimes(3);
   expect(backend.confirm.mock.calls[0][0]).toContain("当前模型支持视觉输入");
   expect(backend.confirm.mock.calls[0][1]).toEqual({
     title: "考试开始",
     readSeconds: 5,
   });
-  expect(backend.confirm.mock.calls[1][0]).toContain(
-    "如有图片题，请确认当前模型具备视觉能力。",
-  );
-  expect(backend.confirm.mock.calls[1][0]).toContain("调长等待时间（Delay）");
-  expect(backend.confirm.mock.calls[1][1]).toEqual({
-    title: "考试答题已完成",
-    readSeconds: 5,
+  expect(backend.confirm.mock.calls[1][1]).toMatchObject({
+    title: "是否提交",
+    confirmLabel: "是，提交",
+    cancelLabel: "否，我自己提交",
+  });
+  expect(backend.confirm.mock.calls[2][1]).toMatchObject({
+    title: "已保留答案",
   });
   expect(taskState).toBeNull();
 });

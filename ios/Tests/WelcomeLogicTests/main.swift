@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...40).reversed()), "every build 40 → 1, newest first")
+    expect(all.map(\.build) == Array((1...41).reversed()), "every build 41 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 40 && ReleaseHistory.current.notes.count == 2, "本次更新 = 1.3 Beta (40)")
+    expect(ReleaseHistory.current.build == 41 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.3 Beta (41)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
@@ -796,13 +796,23 @@ do {
     expect(!b39.contains("你") && !b39.contains("我们"), "b39 wording")
     expect(b39Release.items(.known).joined().contains("已在真机实测"), "b39 known issue: device-tested (tab icons)")
     // 1.3 Beta (40): new 设置 gear + AI 设置 magic wand (icons and animations).
-    let b40Release = ReleaseHistory.current
+    let b40Release = all.first { $0.build == 40 }!
     expect(b40Release.build == 40 && b40Release.title == "1.3 Beta (40)" && b40Release.commit == "ffec4ab", "b40 is 1.3 Beta (40) (stores its parent)")
     let b40 = (b40Release.notes + b40Release.sections.flatMap(\.items)).joined()
     for phrase in ["齿轮", "齿尖", "内圈", "中心轴", "魔法棒", "星点", "1.3 Beta (40)", "还没在真机上测过"] {
         expect(b40.contains(phrase), "b40 describes \(phrase)")
     }
     expect(!b40.contains("你") && !b40.contains("我们"), "b40 wording")
+    // 1.3 Beta (41): exam auto-submit / ask before submit, detection prompt, manual answer submits, overview motion, course web tab bar, wave icon.
+    let b41Release = ReleaseHistory.current
+    expect(b41Release.build == 41 && b41Release.title == "1.3 Beta (41)" && b41Release.commit == "a0cf858", "b41 is 1.3 Beta (41) (stores its parent)")
+    let b41 = (b41Release.notes + b41Release.sections.flatMap(\.items)).joined()
+    for phrase in ["考试自动交卷", "是否提交？", "整卷预览", "逐题模式", "检测到题目先提示", "是否开始作答？", "识别本页题目并作答", "是否询问我提交",
+                   "只读取网页内容，不截图", "图片地址", "学习总览", "错开入场", "上滑课程网页时底栏自动收起", "系统原生", "不添加任何会抢点击的手势",
+                   "挥手", "左右各摇两下", "每个新提示", "原生弹入动画", "1.3 Beta (41)", "还没在真机上测过"] {
+        expect(b41.contains(phrase), "b41 describes \(phrase)")
+    }
+    expect(!b41.contains("你") && !b41.contains("我们") && !b41.contains("正式版"), "b41 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
     let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()
     for phrase in ["重绘免责声明图标（更圆润的举手手势）", "系统自带", "拇指", "绕手腕", "1.2 (36)"] {
@@ -1415,7 +1425,7 @@ do {
         expect(!footer.contains("你") && !footer.contains("正式版") && !footer.contains("\n"), "footer wording: \(footer)")
     }
     expect(SettingsFooters.accounts(limit: 10).contains("最多 10 个"), "account limit filled in")
-    expect(SettingsFooters.automation.hasPrefix("六项开关"), "automation footer counts six switches")
+    expect(SettingsFooters.automation.hasPrefix("八项开关"), "automation footer counts eight switches")
     expect(SettingsFooters.automation.contains("默认关闭") && SettingsFooters.solverMode.contains("默认关闭")
            && SettingsFooters.solverMode.contains("考试始终使用 API") && SettingsFooters.solverMode.contains("由用户自行承担"), "key defaults / risks kept")
     expect(SettingsFooters.course.contains("重启后生效") && SettingsFooters.device.contains("不保证有效"), "restart / keep-alive risk kept")
@@ -1433,7 +1443,7 @@ do {
         // 课程
         "0–10 秒", "默认 1 秒", "上下浮动 25%", "「不调整」", "1% 音量", "下次点主页或重启后生效", "网页可滚动修复", "下次打开课程页面时生效",
         // 任务点与提交 (1.1)
-        "讨论任务点自动回帖", "观看时长任务保留倍速", "不可倍速", "作业全部作答后自动提交", "只暂存、不提交", "是否询问我提交", "提交前复核", "是，提交", "否，我自己提交", "没人选择时会一直等待", "从不自动交卷",
+        "讨论任务点自动回帖", "观看时长任务保留倍速", "不可倍速", "作业全部作答后自动提交", "只暂存、不提交", "是否询问我提交", "提交前复核", "是，提交", "否，我自己提交", "没人选择时会一直等待", "考试自动交卷", "检测到题目先提示", "是否提交？",
         // 账号 / 欢迎
         "最多 10 个", "左滑（或长按）",
         // AI / DeepSeek
@@ -1446,7 +1456,8 @@ do {
         // 常见问题
         "跳过读秒", "只留一个新账号", "确认两次", "无法撤销", "重新阅读并同意",
         // 1.2 Beta (29)
-        "无任务点标记的测验也作答", "共六个开关", "其他任务点里的题也作答（实验）", "识别本页题目并作答", "只填写、不提交", "滑动收纳底栏", "再点一次底栏的「课程」就回到封面", "运行中再点不会切换",
+        "无任务点标记的测验也作答", "共八个开关", "其他任务点里的题也作答（实验）", "识别本页题目并作答", "选是提交、选否保留答案", "滑动收纳底栏",
+        "上滑课程网页时底栏自动收起", "左右各摇两下", "再点一次底栏的「课程」就回到封面", "运行中再点不会切换",
         "按文件内容识别格式", "只跳过它所在的那道题", "视频停在最后一秒", "只尝试一次", "改回用户设置的倍速", "不再写出答案",
     ] {
         expect(text.contains(phrase), "guide explains \(phrase)")

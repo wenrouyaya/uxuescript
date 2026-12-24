@@ -269,10 +269,12 @@ struct WorkspaceView: View {
                 .tabItem { tabLabel(.logs) }
                 .tag(AppTab.logs)
         }
-        // 1.2 Beta (29): 「滑动收纳底栏」 (设置 › 欢迎区与外观, default on). iOS 26 system behaviour on
-        // this outer TabView only — no gesture recognizer, overlay or scroll observation of our own;
-        // whether the 课程 web page's own scroll view triggers it is up to the system.
-        .tabBarMinimizeBehavior(app.config.welcome.tabBarMinimize ? .onScrollDown : .automatic)
+        // 1.2 Beta (29): 「滑动收纳底栏」 (设置 › 欢迎区与外观, default on). 1.3 Beta (41): while the 课程 tab
+        // is selected, 「上滑课程网页时底栏自动收起」 (default on) decides instead. iOS 26 system behaviour
+        // on this outer TabView only — no gesture recognizer, overlay or scroll observation of our own;
+        // whether the 课程 web page's own scroll view triggers it is up to the system. If the system does
+        // not apply it to the WKWebView, it is left as is (no custom gesture that could steal taps).
+        .tabBarMinimizeBehavior((app.selectedTab == .course ? app.config.welcome.courseWebTabBarMinimize : app.config.welcome.tabBarMinimize) ? .onScrollDown : .automatic)
         // 1.3 Beta (38): switch off / motion off → resting images at once.
         .onChange(of: iconsPlay) { _, plays in
             if !plays { tabIcons.stopAll() }

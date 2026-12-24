@@ -47,12 +47,18 @@ struct StudyOverviewView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var store = StudyOverviewStore.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.motionClock) private var clock
+    @Namespace private var segmentNS
     @State private var kind: StudyOverviewKind = .course
     @State private var reading = false
     @State private var failed = false
     @State private var readToken = 0
 
     private var accountID: UUID? { app.activeSession?.id }
+    /// 1.3 Beta (41): animations follow 「全部动画」 / 减弱动态效果 and 「动画速度」.
+    private var animates: Bool { app.config.features.animates(reduceMotion: systemReduceMotion) }
+    private var duration: TimeInterval { clock.duration(0.32) }
     /// 1.2 (31): measured list height → content-sized sheet (can still be pulled to full height).
     @State private var contentHeight: CGFloat = 0
 
@@ -60,17 +66,48 @@ struct StudyOverviewView: View {
         NavigationStack {
             GlassPageStack {
                 GlassSection(StudyOverviewText.unfinished, footer: StudyOverviewText.footer, order: 0) {
-                    Picker("类型", selection: $kind) {
-                        ForEach(StudyOverviewKind.allCases) { Text($0.title).tag($0) }
+                    // 1.3 Beta (41): custom segmented control so the indicator slides (matched geometry)
+                    // instead of the system Picker redrawing the whole row; contents fade/stagger in below.
+                    HStack(spacing: 4) {
+                        ForEach(StudyOverviewKind.allCases) { option in
+                            Button {
+                                select(option)
+                            } label: {
+                                Text(option.title)
+                                    .font(.subheadline.weight(option == kind ? .semibold : .regular))
+                                    .foregroundStyle(option == kind ? Color.primary : Color.secondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 7)
+                                    .background {
+                                        if option == kind {
+                                            Capsule()
+                                                .fill(.ultraThinMaterial)
+                                                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.6))
+                                                .matchedGeometryEffect(id: "studyOverviewSegment", in: segmentNS)
+                                        }
+                                    }
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(option == kind ? [.isSelected] : [])
+                        }
                     }
-                    .pickerStyle(.segmented)
+                    .padding(3)
+                    .background(Capsule().fill(Color.primary.opacity(0.07)))
+                    .animation(animates ? .snappy(duration: duration) : nil, value: kind)
+                    .accessibilityElement(children: .contain)
                     if let snapshot = accountID.flatMap({ store.snapshot($0) }) {
                         let items = snapshot.items(kind)
                         if items.isEmpty {
-                            Text(StudyOverviewText.nothingOpen).foregroundStyle(.secondary)
+                            Text(StudyOverviewText.nothingOpen)
+                                .foregroundStyle(.secondary)
+                                .transition(.opacity)
                         } else {
-                            ForEach(items) { item in
-                                OverviewRow(item: item)
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                                OverviewRow(item: item, animates: animates, duration: duration,
+                                            delay: clock.stagger(0.045 * Double(min(index, 8))))
+                                    .id("\(kind.rawValue)|\(item.id)")
+                                    .transition(.opacity)
                             }
                         }
                         Text(StudyOverviewText.updated(snapshot.updatedAt) + (snapshot.skippedCourses > 0 ? "，\(snapshot.skippedCourses) 个列表未读到" : ""))
@@ -116,6 +153,17 @@ struct StudyOverviewView: View {
         .presentationDetents([.height(CGFloat(SheetFit.height(content: Double(contentHeight), chrome: 72, fallback: 360))), .large])
     }
 
+    /// 1.3 Beta (41): keep the old rows in the hierarchy until the new ones fade in (SwiftUI's opacity
+    /// transition), and let the segmented indicator slide via matchedGeometryEffect.
+    private func select(_ option: StudyOverviewKind) {
+        guard option != kind else { return }
+        if animates {
+            withAnimation(.snappy(duration: duration)) { kind = option }
+        } else {
+            kind = option
+        }
+    }
+
     private func refresh() {
         guard let id = accountID, !reading else { return }
         reading = true
@@ -138,8 +186,22 @@ struct StudyOverviewView: View {
 
 private struct OverviewRow: View {
     let item: StudyOverviewItem
+    var animates = false
+    var duration: TimeInterval = 0.3
+    var delay: TimeInterval = 0
+    @State private var shown = false
 
     var body: some View {
+        content
+            .opacity(animates && !shown ? 0 : 1)
+            .offset(y: animates && !shown ? 10 : 0)
+            .onAppear {
+                guard animates else { shown = true; return }
+                withAnimation(.easeOut(duration: duration).delay(delay)) { shown = true }
+            }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(item.name)
