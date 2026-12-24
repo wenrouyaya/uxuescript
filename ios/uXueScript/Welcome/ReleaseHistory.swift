@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (47: current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (build 46 on; Info.plist CFBundleShortVersionString "1.3").
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48 on; Info.plist CFBundleShortVersionString).
     static func version(ofBuild build: Int) -> String {
+        if build >= 48 { return "1.3.1" }
         if build >= 46 { return "1.3" }
         if build >= 37 { return "1.3 Beta" }
         if build >= 31 { return "1.2" }
@@ -93,6 +94,19 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 48, date: "2026-12-24", commit: "4906b21", notes: [
+            "深色模式下所有图标都提亮、加了一点饱和度和淡描边，看起来更清楚",
+            "深色模式的应用图标改成透明背景，系统可以正常切到深色版了",
+            "版本号升到 1.3.1 (48)，顺手补全 1.3 (47) 的真机已知问题",
+        ], sections: [
+            ReleaseSection(kind: .improved, items: [
+                "全应用图标深色模式优化：所有使用彩色圆角徽章的图标（设置根页与八个二级页、动画和实时活动设置项、AI 设置抽屉与各行、DeepSeek 页、学习总览卡片、关于入口）在深色模式下提亮约 6%、饱和度提高约 12%，加 0.5pt、约 16% 不透明度的浅色内描边；白色图形改为粗体并加一层很轻的暗影。没有底色的主题色图标也轻微提亮。浅色模式、28pt 徽章尺寸、行高、间距、图标动画管线、60% 可见门控、全部动画和减弱动态效果开关都不变。",
+                "深色与着色应用图标改为透明背景的 RGBA PNG：只保留 U 形与渡鸦图案，让 iOS 提供深色背景并正确显示深色版；浅色主图标保持原来的不透明 RGB 图，三套图标槽位和文件名不变。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版还没上真机试：已跑逻辑测试、图标审计和 CI 编译；深色图标是否明显更清楚、主屏应用图标能否随系统切到深色，待真机确认。",
+            ]),
+        ]),
         BuildRelease(build: 47, date: "2026-12-24", commit: "2f1c9f5", notes: [
             "全应用界面文案重新顺了一遍，读起来更像人话，少一点模板腔",
             "版本更新历史从摘要到详细记录都换了轻松一点的写法，信息一条没删",
@@ -107,7 +121,7 @@ enum ReleaseHistory {
                 "设置页图标动画偶发不播放：根页和八个二级页改用显式进入令牌，选中设置标签、推入二级页或返回根页时清掉本页上次播放记录，不再靠 onAppear 是否恰好再次触发。进入时已在屏内的图标按原有节奏播放，屏幕外的图标等滚到至少 60% 可见时再播，不会提前在屏外播完；原有图标管线、帧率、时长、开关、页面入场与模糊动画都不改。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "本版还没上真机试：已跑逻辑测试、图标审计和 CI 编译；设置页图标是否每次进入都按可见范围播放，以及改写后的文案读起来是否顺，待真机确认。",
+                "已在真机使用：深色模式下部分图标对比度偏低，主屏应用图标未随系统切到深色；两项已在 1.3.1 处理。其余界面和改写文案的观感仍待确认。",
             ]),
         ]),
         BuildRelease(build: 46, date: "2026-12-24", commit: "1861253", notes: [
