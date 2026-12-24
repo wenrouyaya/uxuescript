@@ -818,26 +818,44 @@ enum PartIconLibrary {
             part("波纹", arcPath(12, 8, 4.2, 200, 340), thin, pivot: (12, 8), rest: 0,
                  [.opacity: flash(0.22, hold: 0.12), .scale: T(0.5, w(0.22), o(1.5, 0.3), l(1, 0.001))]),
         ], summary: "手指先抬起蓄力，再用力点下去，指尖上方的波纹扩散一次"),
-        // 1.3 Beta (42): redrawn as ONE clean Apple / Telegram-style flat silhouette (tilted open hand, rounded
-        // wrist, splayed fingers, side thumb) instead of separate palm + finger strokes. The whole hand rocks
-        // around the lower palm; the arcs only flash on the side the hand is swinging towards.
+        // 1.3 Beta (43): exact iOS 「隐私与安全性」 hand geometry (SF Symbols hand.raised.fill: palm, right thumb,
+        // four tight round-tipped fingers) as ONE fill part — no split capsules, no traced screenshot corners.
+        // It waves around the wrist at the same PartIcon pace as every settings row; arcs flash on the swing side.
         PartIcon(symbol: "hand.wave.fill", parts: [
-            part("手掌", waveHand, .fill, pivot: (12, 16),
+            part("手掌", [.move(5.14, 15.19), .line(5.14, 13.4), .quad(5.14, 12.45, 6.04, 12.36),
+                 .quad(6.61, 12.29, 6.94, 12.22), .quad(7.12, 12.09, 7.33, 11.97), .quad(7.53, 11.85, 7.76, 11.74),
+                 .quad(8.67, 11.34, 9.56, 11.16), .quad(9.78, 11.12, 10.01, 11.09), .quad(10.24, 11.06, 10.46, 11.04),
+                 .quad(11.37, 10.97, 12.26, 11.15), .quad(12.48, 11.19, 12.69, 11.25), .quad(12.89, 11.31, 13.07, 11.38),
+                 .quad(14.19, 11.63, 14.87, 12.26), .line(14.87, 13.98), .quad(14.87, 14.25, 14.98, 14.35),
+                 .quad(15.08, 14.46, 15.23, 14.46), .quad(15.35, 14.46, 15.47, 14.37), .quad(15.59, 14.28, 15.69, 14.04),
+                 .line(16, 13.36), .quad(17.18, 12.96, 17.64, 15.33), .quad(17.44, 15.9, 17.24, 16.43),
+                 .quad(17.03, 16.97, 16.8, 17.46), .quad(16.24, 18.76, 15.43, 19.61), .quad(14.63, 20.47, 13.55, 20.88),
+                 .quad(12.47, 21.3, 11.08, 21.3), .quad(9.8, 21.3, 8.72, 20.89), .quad(7.63, 20.49, 6.83, 19.71),
+                 .quad(6.02, 18.92, 5.58, 17.79), .quad(5.14, 16.66, 5.14, 15.19), .close,
+                 .move(15.69, 14.04), .line(16.88, 11.43), .quad(17.14, 10.87, 17.41, 10.62),
+                 .quad(17.67, 10.38, 18.05, 10.38), .quad(18.4, 10.38, 18.63, 10.59), .quad(18.86, 10.79, 18.86, 11.14),
+                 .quad(18.86, 11.32, 18.79, 11.61), .quad(18.71, 11.9, 18.61, 12.24), .quad(18.5, 12.58, 18.4, 12.89),
+                 .quad(18.21, 13.54, 18.03, 14.15), .quad(17.84, 14.75, 17.64, 15.33), .quad(17.44, 15.9, 17.24, 16.43),
+                 .line(16.22, 15.81), .line(15.49, 14.61), .close,
+                 .rrect(x: 13.07, y: 4.05, w: 1.8, h: 9.48, r: 0.9),
+                 .rrect(x: 10.46, y: 2.7, w: 1.8, h: 10.83, r: 0.9),
+                 .rrect(x: 7.76, y: 3.51, w: 1.8, h: 10.34, r: 0.9),
+                 .rrect(x: 5.14, y: 6.22, w: 1.8, h: 8.26, r: 0.9)], .fill, pivot: (11.08, 21.3),
                  [.rotation: T(0, o(18, 0.12), e(-16, 0.14), e(18, 0.14), e(-16, 0.14), sp(0, 0.24)),
-                  .scale: T(0.86, sp(1, 0.32))]),
-            part("右动线近", [.move(19.2, 6.6), .curve(20.1, 7.24, 20.55, 8.18, 20.55, 9.3)], PartStyle.stroke(1.5),
-                 alpha: 0.95, pivot: (12, 16), rest: 0,
+                  .scale: T(0.88, sp(1, 0.32))]),
+            part("右动线近", [.move(21.1, 7.4), .curve(21.8, 8.0, 22.15, 8.85, 22.15, 9.9)], PartStyle.stroke(1.4),
+                 alpha: 0.95, pivot: (11.08, 21.3), rest: 0,
                  [.opacity: T(0, w(0.06), l(1, 0.05), w(0.07), l(0, 0.12), w(0.04), l(1, 0.05), w(0.08), l(0, 0.13))]),
-            part("右动线远", [.move(20.63, 5.33), .curve(21.83, 6.23, 22.43, 7.46, 22.43, 8.93)], PartStyle.stroke(1.25),
-                 alpha: 0.65, pivot: (12, 16), rest: 0,
+            part("右动线远", [.move(22.25, 6.2), .curve(22.85, 6.85, 23.15, 7.75, 23.15, 8.95)], PartStyle.stroke(1.15),
+                 alpha: 0.65, pivot: (11.08, 21.3), rest: 0,
                  [.opacity: T(0, w(0.08), l(1, 0.05), w(0.07), l(0, 0.12), w(0.04), l(1, 0.05), w(0.08), l(0, 0.13))]),
-            part("左动线近", [.move(4.8, 6.98), .curve(4.2, 7.54, 3.86, 8.33, 3.79, 9.26)], PartStyle.stroke(1.45),
-                 alpha: 0.95, pivot: (12, 16), rest: 0,
+            part("左动线近", [.move(3.0, 7.4), .curve(2.3, 8.0, 1.95, 8.85, 1.95, 9.9)], PartStyle.stroke(1.4),
+                 alpha: 0.95, pivot: (11.08, 21.3), rest: 0,
                  [.opacity: T(0, w(0.2), l(1, 0.05), w(0.06), l(0, 0.11), w(0.07), l(1, 0.05), w(0.07), l(0, 0.14))]),
-            part("左动线远", [.move(3.38, 5.93), .curve(2.63, 6.64, 2.25, 7.61, 2.25, 8.78)], PartStyle.stroke(1.2),
-                 alpha: 0.65, pivot: (12, 16), rest: 0,
+            part("左动线远", [.move(1.75, 6.2), .curve(1.15, 6.85, 0.85, 7.75, 0.85, 8.95)], PartStyle.stroke(1.15),
+                 alpha: 0.65, pivot: (11.08, 21.3), rest: 0,
                  [.opacity: T(0, w(0.22), l(1, 0.05), w(0.06), l(0, 0.11), w(0.07), l(1, 0.05), w(0.07), l(0, 0.14))]),
-        ], summary: "整只手掌绕手腕左右各摇两下，摆向哪边就闪哪边的两道弧线，最后回弹稳住，像挥手打招呼"),
+        ], summary: "和 iOS 隐私手势同款的长手指手掌绕手腕左右各摇两下，摆向哪边就闪哪边的两道圆头弧线，最后回弹稳住"),
         PartIcon(symbol: "hare.fill", parts: [
             part("身体", [.move(4.5, 17), .curve(4.5, 12, 13, 10.8, 16, 13), .curve(18.4, 15, 16.6, 19, 11, 19), .curve(7.6, 19, 4.5, 19, 4.5, 17), .close],
                  .fill, pivot: (11, 19), [.y: T(0, o(-3, 0.14), sp(0, 0.24), w(0.04), o(-2, 0.12), sp(0, 0.26)), .rotation: T(0, o(-8, 0.14), sp(0, 0.24), w(0.04), o(-6, 0.12), sp(0, 0.26))]),
@@ -1307,21 +1325,14 @@ enum TabBarIcons {
     static let docFold: [PartPathCmd] = [.move(12.67, 1.2), .quad(12.67, 0.33, 13.3, 0.93), .line(21.07, 8.26),
                                          .quad(21.67, 8.83, 20.8, 8.83), .line(13.47, 8.83), .quad(12.67, 8.83, 12.67, 8.03), .close]
 
-    // MARK: 1.3 Beta (40) 设置 gear (design A) + AI 设置 wand — generated by b40/emit40v2.py from b40/design.py
-    /// Outer gear, 12 rounded trapezoid teeth, first tooth at 12 o'clock (pitch 30°).
-    static let gearAOuter: [PartPathCmd] = [.move(10.06, 2.65), .quad(10.33, 2.6, 10.48, 2.02), .line(10.79, 0.83), .quad(10.93, 0.3, 11.48, 0.3), .line(12.52, 0.3), .quad(13.07, 0.3, 13.21, 0.83), .line(13.52, 2.02), .quad(13.67, 2.6, 13.94, 2.65), .line(14.21, 2.71), .line(14.74, 2.85), .line(15.0, 2.94), .quad(15.26, 3.02, 15.68, 2.59), .line(16.54, 1.72), .quad(16.92, 1.33, 17.4, 1.61), .line(18.3, 2.13), .quad(18.78, 2.4, 18.63, 2.93), .line(18.31, 4.11), .quad(18.14, 4.69, 18.35, 4.87), .line(18.56, 5.06), .line(18.94, 5.44), .line(19.13, 5.65), .quad(19.31, 5.86, 19.89, 5.69), .line(21.07, 5.37), .quad(21.6, 5.22, 21.87, 5.7), .line(22.39, 6.6), .quad(22.67, 7.08, 22.28, 7.46), .line(21.41, 8.32), .quad(20.98, 8.74, 21.06, 9.0), .line(21.15, 9.26), .line(21.29, 9.79), .line(21.35, 10.06), .quad(21.4, 10.33, 21.98, 10.48), .line(23.17, 10.79), .quad(23.7, 10.93, 23.7, 11.48), .line(23.7, 12.52), .quad(23.7, 13.07, 23.17, 13.21), .line(21.98, 13.52), .quad(21.4, 13.67, 21.35, 13.94), .line(21.29, 14.21), .line(21.15, 14.74), .line(21.06, 15.0), .quad(20.98, 15.26, 21.41, 15.68), .line(22.28, 16.54), .quad(22.67, 16.92, 22.39, 17.4), .line(21.87, 18.3), .quad(21.6, 18.78, 21.07, 18.63), .line(19.89, 18.31), .quad(19.31, 18.14, 19.13, 18.35), .line(18.94, 18.56), .line(18.56, 18.94), .line(18.35, 19.13), .quad(18.14, 19.31, 18.31, 19.89), .line(18.63, 21.07), .quad(18.78, 21.6, 18.3, 21.87), .line(17.4, 22.39), .quad(16.92, 22.67, 16.54, 22.28), .line(15.68, 21.41), .quad(15.26, 20.98, 15.0, 21.06), .line(14.74, 21.15), .line(14.21, 21.29), .line(13.94, 21.35), .quad(13.67, 21.4, 13.52, 21.98), .line(13.21, 23.17), .quad(13.07, 23.7, 12.52, 23.7), .line(11.48, 23.7), .quad(10.93, 23.7, 10.79, 23.17), .line(10.48, 21.98), .quad(10.33, 21.4, 10.06, 21.35), .line(9.79, 21.29), .line(9.26, 21.15), .line(9.0, 21.06), .quad(8.74, 20.98, 8.32, 21.41), .line(7.46, 22.28), .quad(7.08, 22.67, 6.6, 22.39), .line(5.7, 21.87), .quad(5.22, 21.6, 5.37, 21.07), .line(5.69, 19.89), .quad(5.86, 19.31, 5.65, 19.13), .line(5.44, 18.94), .line(5.06, 18.56), .line(4.87, 18.35), .quad(4.69, 18.14, 4.11, 18.31), .line(2.93, 18.63), .quad(2.4, 18.78, 2.13, 18.3), .line(1.61, 17.4), .quad(1.33, 16.92, 1.72, 16.54), .line(2.59, 15.68), .quad(3.02, 15.26, 2.94, 15.0), .line(2.85, 14.74), .line(2.71, 14.21), .line(2.65, 13.94), .quad(2.6, 13.67, 2.02, 13.52), .line(0.83, 13.21), .quad(0.3, 13.07, 0.3, 12.52), .line(0.3, 11.48), .quad(0.3, 10.93, 0.83, 10.79), .line(2.02, 10.48), .quad(2.6, 10.33, 2.65, 10.06), .line(2.71, 9.79), .line(2.85, 9.26), .line(2.94, 9.0), .quad(3.02, 8.74, 2.59, 8.32), .line(1.72, 7.46), .quad(1.33, 7.08, 1.61, 6.6), .line(2.13, 5.7), .quad(2.4, 5.22, 2.93, 5.37), .line(4.11, 5.69), .quad(4.69, 5.86, 4.87, 5.65), .line(5.06, 5.44), .line(5.44, 5.06), .line(5.65, 4.87), .quad(5.86, 4.69, 5.69, 4.11), .line(5.37, 2.93), .quad(5.22, 2.4, 5.7, 2.13), .line(6.6, 1.61), .quad(7.08, 1.33, 7.46, 1.72), .line(8.32, 2.59), .quad(8.74, 3.02, 9.0, 2.94), .line(9.26, 2.85), .line(9.79, 2.71), .close]
-    /// Erase: the outer gear's bore (leaves a 1.8 pt ring under the teeth).
-    static let gearABore: [PartPathCmd] = [.circle(cx: 12.0, cy: 12.0, r: 7.75)]
-    /// Just the 12 teeth (flanks run on under the ring to r 9): shown only while they 'spit' out (scaled > 1).
-    static let gearATeeth: [PartPathCmd] = [.move(10.19, 3.17), .line(10.79, 0.83), .quad(10.93, 0.3, 11.48, 0.3), .line(12.52, 0.3), .quad(13.07, 0.3, 13.21, 0.83), .line(13.81, 3.17), .close, .move(14.84, 3.45), .line(16.54, 1.72), .quad(16.92, 1.33, 17.4, 1.61), .line(18.3, 2.13), .quad(18.78, 2.4, 18.63, 2.93), .line(17.99, 5.26), .close, .move(18.74, 6.01), .line(21.07, 5.37), .quad(21.6, 5.22, 21.87, 5.7), .line(22.39, 6.6), .quad(22.67, 7.08, 22.28, 7.46), .line(20.55, 9.16), .close, .move(20.83, 10.19), .line(23.17, 10.79), .quad(23.7, 10.93, 23.7, 11.48), .line(23.7, 12.52), .quad(23.7, 13.07, 23.17, 13.21), .line(20.83, 13.81), .close, .move(20.55, 14.84), .line(22.28, 16.54), .quad(22.67, 16.92, 22.39, 17.4), .line(21.87, 18.3), .quad(21.6, 18.78, 21.07, 18.63), .line(18.74, 17.99), .close, .move(17.99, 18.74), .line(18.63, 21.07), .quad(18.78, 21.6, 18.3, 21.87), .line(17.4, 22.39), .quad(16.92, 22.67, 16.54, 22.28), .line(14.84, 20.55), .close, .move(13.81, 20.83), .line(13.21, 23.17), .quad(13.07, 23.7, 12.52, 23.7), .line(11.48, 23.7), .quad(10.93, 23.7, 10.79, 23.17), .line(10.19, 20.83), .close, .move(9.16, 20.55), .line(7.46, 22.28), .quad(7.08, 22.67, 6.6, 22.39), .line(5.7, 21.87), .quad(5.22, 21.6, 5.37, 21.07), .line(6.01, 18.74), .close, .move(5.26, 17.99), .line(2.93, 18.63), .quad(2.4, 18.78, 2.13, 18.3), .line(1.61, 17.4), .quad(1.33, 16.92, 1.72, 16.54), .line(3.45, 14.84), .close, .move(3.17, 13.81), .line(0.83, 13.21), .quad(0.3, 13.07, 0.3, 12.52), .line(0.3, 11.48), .quad(0.3, 10.93, 0.83, 10.79), .line(3.17, 10.19), .close, .move(3.45, 9.16), .line(1.72, 7.46), .quad(1.33, 7.08, 1.61, 6.6), .line(2.13, 5.7), .quad(2.4, 5.22, 2.93, 5.37), .line(5.26, 6.01), .close, .move(6.01, 5.26), .line(5.37, 2.93), .quad(5.22, 2.4, 5.7, 2.13), .line(6.6, 1.61), .quad(7.08, 1.33, 7.46, 1.72), .line(9.16, 3.45), .close]
-    /// Inner wheel disc (rim + spokes once the windows are erased).
-    static let gearAWheel: [PartPathCmd] = [.circle(cx: 12.0, cy: 12.0, r: 6.55)]
-    /// Erase: the 6 windows between the spokes (spokes at 12 o'clock + 60° steps).
-    static let gearAWindows: [PartPathCmd] = [.move(12.68, 10.83), .line(12.68, 7.55), .quad(12.68, 7.0, 13.06, 7.08), .line(13.44, 7.16), .line(14.18, 7.44), .line(14.86, 7.84), .line(15.47, 8.33), .line(15.73, 8.62), .quad(16.0, 8.91, 15.52, 9.19), .close, .move(13.35, 12.0), .line(16.2, 10.36), .quad(16.67, 10.08, 16.79, 10.46), .line(16.91, 10.83), .line(17.03, 11.61), .line(17.03, 12.39), .line(16.91, 13.17), .line(16.79, 13.54), .quad(16.67, 13.92, 16.2, 13.64), .close, .move(12.68, 13.17), .line(15.52, 14.81), .quad(16.0, 15.09, 15.73, 15.38), .line(15.47, 15.67), .line(14.86, 16.16), .line(14.18, 16.56), .line(13.44, 16.84), .line(13.06, 16.92), .quad(12.68, 17.0, 12.68, 16.45), .close, .move(11.32, 13.17), .line(11.32, 16.45), .quad(11.32, 17.0, 10.94, 16.92), .line(10.56, 16.84), .line(9.82, 16.56), .line(9.14, 16.16), .line(8.53, 15.67), .line(8.27, 15.38), .quad(8.0, 15.09, 8.48, 14.81), .close, .move(10.65, 12.0), .line(7.8, 13.64), .quad(7.33, 13.92, 7.21, 13.54), .line(7.09, 13.17), .line(6.97, 12.39), .line(6.97, 11.61), .line(7.09, 10.83), .line(7.21, 10.46), .quad(7.33, 10.08, 7.8, 10.36), .close, .move(11.32, 10.83), .line(8.48, 9.19), .quad(8.0, 8.91, 8.27, 8.62), .line(8.53, 8.33), .line(9.14, 7.84), .line(9.82, 7.44), .line(10.56, 7.16), .line(10.94, 7.08), .quad(11.32, 7.0, 11.32, 7.55), .close]
-    /// Erase: bearing gap between the spoke ends and the axle.
-    static let gearAHubGap: [PartPathCmd] = [.circle(cx: 12.0, cy: 12.0, r: 2.7)]
-    /// Centre axle.
-    static let gearAAxle: [PartPathCmd] = [.circle(cx: 12.0, cy: 12.0, r: 1.8)]
+    // MARK: 1.3 Beta (43) Apple 设置式「三辐轮 + 柔齿圈」— generated for the 24 pt tab grid
+    /// Outer 12-tooth gear: soft, round-topped teeth.
+    static let gearBOuter: [PartPathCmd] = [.move(12.00, 2.93), .line(12.16, 2.93), .line(12.32, 2.93), .line(12.47, 2.94), .line(12.63, 2.95), .line(12.80, 2.86), .line(12.99, 2.54), .line(13.22, 2.09), .line(13.46, 1.62), .line(13.70, 1.24), .line(13.93, 1.08), .line(14.12, 1.10), .line(14.31, 1.14), .line(14.50, 1.18), .line(14.69, 1.23), .line(14.87, 1.28), .line(15.06, 1.33), .line(15.25, 1.39), .line(15.43, 1.44), .line(15.61, 1.50), .line(15.79, 1.58), .line(15.90, 1.83), .line(15.93, 2.28), .line(15.90, 2.81), .line(15.87, 3.31), .line(15.88, 3.69), .line(15.98, 3.84), .line(16.12, 3.91), .line(16.26, 3.99), .line(16.40, 4.06), .line(16.54, 4.14), .line(16.67, 4.22), .line(16.81, 4.30), .line(16.94, 4.39), .line(17.07, 4.48), .line(17.26, 4.49), .line(17.59, 4.30), .line(18.01, 4.02), .line(18.45, 3.74), .line(18.85, 3.54), .line(19.13, 3.50), .line(19.28, 3.62), .line(19.43, 3.75), .line(19.57, 3.88), .line(19.71, 4.02), .line(19.85, 4.15), .line(19.98, 4.29), .line(20.12, 4.43), .line(20.25, 4.57), .line(20.38, 4.72), .line(20.50, 4.87), .line(20.46, 5.15), .line(20.26, 5.55), .line(19.98, 5.99), .line(19.70, 6.41), .line(19.51, 6.74), .line(19.52, 6.93), .line(19.61, 7.06), .line(19.70, 7.19), .line(19.78, 7.33), .line(19.86, 7.46), .line(19.94, 7.60), .line(20.01, 7.74), .line(20.09, 7.88), .line(20.16, 8.02), .line(20.31, 8.12), .line(20.69, 8.13), .line(21.19, 8.10), .line(21.72, 8.07), .line(22.17, 8.10), .line(22.42, 8.21), .line(22.50, 8.39), .line(22.56, 8.57), .line(22.61, 8.75), .line(22.67, 8.94), .line(22.72, 9.13), .line(22.77, 9.31), .line(22.82, 9.50), .line(22.86, 9.69), .line(22.90, 9.88), .line(22.92, 10.07), .line(22.76, 10.30), .line(22.38, 10.54), .line(21.91, 10.78), .line(21.46, 11.01), .line(21.14, 11.20), .line(21.05, 11.37), .line(21.06, 11.53), .line(21.07, 11.68), .line(21.07, 11.84), .line(21.07, 12.00), .line(21.07, 12.16), .line(21.07, 12.32), .line(21.06, 12.47), .line(21.05, 12.63), .line(21.14, 12.80), .line(21.46, 12.99), .line(21.91, 13.22), .line(22.38, 13.46), .line(22.76, 13.70), .line(22.92, 13.93), .line(22.90, 14.12), .line(22.86, 14.31), .line(22.82, 14.50), .line(22.77, 14.69), .line(22.72, 14.87), .line(22.67, 15.06), .line(22.61, 15.25), .line(22.56, 15.43), .line(22.50, 15.61), .line(22.42, 15.79), .line(22.17, 15.90), .line(21.72, 15.93), .line(21.19, 15.90), .line(20.69, 15.87), .line(20.31, 15.88), .line(20.16, 15.98), .line(20.09, 16.12), .line(20.01, 16.26), .line(19.94, 16.40), .line(19.86, 16.54), .line(19.78, 16.67), .line(19.70, 16.81), .line(19.61, 16.94), .line(19.52, 17.07), .line(19.51, 17.26), .line(19.70, 17.59), .line(19.98, 18.01), .line(20.26, 18.45), .line(20.46, 18.85), .line(20.50, 19.13), .line(20.38, 19.28), .line(20.25, 19.43), .line(20.12, 19.57), .line(19.98, 19.71), .line(19.85, 19.85), .line(19.71, 19.98), .line(19.57, 20.12), .line(19.43, 20.25), .line(19.28, 20.38), .line(19.13, 20.50), .line(18.85, 20.46), .line(18.45, 20.26), .line(18.01, 19.98), .line(17.59, 19.70), .line(17.26, 19.51), .line(17.07, 19.52), .line(16.94, 19.61), .line(16.81, 19.70), .line(16.67, 19.78), .line(16.54, 19.86), .line(16.40, 19.94), .line(16.26, 20.01), .line(16.12, 20.09), .line(15.98, 20.16), .line(15.88, 20.31), .line(15.87, 20.69), .line(15.90, 21.19), .line(15.93, 21.72), .line(15.90, 22.17), .line(15.79, 22.42), .line(15.61, 22.50), .line(15.43, 22.56), .line(15.25, 22.61), .line(15.06, 22.67), .line(14.87, 22.72), .line(14.69, 22.77), .line(14.50, 22.82), .line(14.31, 22.86), .line(14.12, 22.90), .line(13.93, 22.92), .line(13.70, 22.76), .line(13.46, 22.38), .line(13.22, 21.91), .line(12.99, 21.46), .line(12.80, 21.14), .line(12.63, 21.05), .line(12.47, 21.06), .line(12.32, 21.07), .line(12.16, 21.07), .line(12.00, 21.07), .line(11.84, 21.07), .line(11.68, 21.07), .line(11.53, 21.06), .line(11.37, 21.05), .line(11.20, 21.14), .line(11.01, 21.46), .line(10.78, 21.91), .line(10.54, 22.38), .line(10.30, 22.76), .line(10.07, 22.92), .line(9.88, 22.90), .line(9.69, 22.86), .line(9.50, 22.82), .line(9.31, 22.77), .line(9.13, 22.72), .line(8.94, 22.67), .line(8.75, 22.61), .line(8.57, 22.56), .line(8.39, 22.50), .line(8.21, 22.42), .line(8.10, 22.17), .line(8.07, 21.72), .line(8.10, 21.19), .line(8.13, 20.69), .line(8.12, 20.31), .line(8.02, 20.16), .line(7.88, 20.09), .line(7.74, 20.01), .line(7.60, 19.94), .line(7.46, 19.86), .line(7.33, 19.78), .line(7.19, 19.70), .line(7.06, 19.61), .line(6.93, 19.52), .line(6.74, 19.51), .line(6.41, 19.70), .line(5.99, 19.98), .line(5.55, 20.26), .line(5.15, 20.46), .line(4.87, 20.50), .line(4.72, 20.38), .line(4.57, 20.25), .line(4.43, 20.12), .line(4.29, 19.98), .line(4.15, 19.85), .line(4.02, 19.71), .line(3.88, 19.57), .line(3.75, 19.43), .line(3.62, 19.28), .line(3.50, 19.13), .line(3.54, 18.85), .line(3.74, 18.45), .line(4.02, 18.01), .line(4.30, 17.59), .line(4.49, 17.26), .line(4.48, 17.07), .line(4.39, 16.94), .line(4.30, 16.81), .line(4.22, 16.67), .line(4.14, 16.54), .line(4.06, 16.40), .line(3.99, 16.26), .line(3.91, 16.12), .line(3.84, 15.98), .line(3.69, 15.88), .line(3.31, 15.87), .line(2.81, 15.90), .line(2.28, 15.93), .line(1.83, 15.90), .line(1.58, 15.79), .line(1.50, 15.61), .line(1.44, 15.43), .line(1.39, 15.25), .line(1.33, 15.06), .line(1.28, 14.87), .line(1.23, 14.69), .line(1.18, 14.50), .line(1.14, 14.31), .line(1.10, 14.12), .line(1.08, 13.93), .line(1.24, 13.70), .line(1.62, 13.46), .line(2.09, 13.22), .line(2.54, 12.99), .line(2.86, 12.80), .line(2.95, 12.63), .line(2.94, 12.47), .line(2.93, 12.32), .line(2.93, 12.16), .line(2.93, 12.00), .line(2.93, 11.84), .line(2.93, 11.68), .line(2.94, 11.53), .line(2.95, 11.37), .line(2.86, 11.20), .line(2.54, 11.01), .line(2.09, 10.78), .line(1.62, 10.54), .line(1.24, 10.30), .line(1.08, 10.07), .line(1.10, 9.88), .line(1.14, 9.69), .line(1.18, 9.50), .line(1.23, 9.31), .line(1.28, 9.13), .line(1.33, 8.94), .line(1.39, 8.75), .line(1.44, 8.57), .line(1.50, 8.39), .line(1.58, 8.21), .line(1.83, 8.10), .line(2.28, 8.07), .line(2.81, 8.10), .line(3.31, 8.13), .line(3.69, 8.12), .line(3.84, 8.02), .line(3.91, 7.88), .line(3.99, 7.74), .line(4.06, 7.60), .line(4.14, 7.46), .line(4.22, 7.33), .line(4.30, 7.19), .line(4.39, 7.06), .line(4.48, 6.93), .line(4.49, 6.74), .line(4.30, 6.41), .line(4.02, 5.99), .line(3.74, 5.55), .line(3.54, 5.15), .line(3.50, 4.87), .line(3.62, 4.72), .line(3.75, 4.57), .line(3.88, 4.43), .line(4.02, 4.29), .line(4.15, 4.15), .line(4.29, 4.02), .line(4.43, 3.88), .line(4.57, 3.75), .line(4.72, 3.62), .line(4.87, 3.50), .line(5.15, 3.54), .line(5.55, 3.74), .line(5.99, 4.02), .line(6.41, 4.30), .line(6.74, 4.49), .line(6.93, 4.48), .line(7.06, 4.39), .line(7.19, 4.30), .line(7.33, 4.22), .line(7.46, 4.14), .line(7.60, 4.06), .line(7.74, 3.99), .line(7.88, 3.91), .line(8.02, 3.84), .line(8.12, 3.69), .line(8.13, 3.31), .line(8.10, 2.81), .line(8.07, 2.28), .line(8.10, 1.83), .line(8.21, 1.58), .line(8.39, 1.50), .line(8.57, 1.44), .line(8.75, 1.39), .line(8.94, 1.33), .line(9.13, 1.28), .line(9.31, 1.23), .line(9.50, 1.18), .line(9.69, 1.14), .line(9.88, 1.10), .line(10.07, 1.08), .line(10.30, 1.24), .line(10.54, 1.62), .line(10.78, 2.09), .line(11.01, 2.54), .line(11.20, 2.86), .line(11.37, 2.95), .line(11.53, 2.94), .line(11.68, 2.93), .line(11.84, 2.93), .close]
+    /// Inner three-spoke wheel rim (outer disc, then erased inside).
+    static let gearBRim: [PartPathCmd] = [.circle(cx: 12.0, cy: 12.0, r: 7.1)]
+    /// Three rounded spokes at 0° / 120° / 240° (one points right, two to the left, like Apple 设置).
+    static let gearBSpokes: [PartPathCmd] = [.move(13.55, 11.20), .line(18.65, 11.20), .quad(19.45, 12.00, 18.65, 12.80), .line(13.55, 12.80), .quad(12.75, 12.00, 13.55, 11.20), .close, .move(11.92, 13.74), .line(9.37, 18.16), .quad(8.28, 18.45, 7.98, 17.36), .line(10.53, 12.94), .quad(11.62, 12.65, 11.92, 13.74), .close, .move(10.53, 11.06), .line(7.98, 6.64), .quad(8.27, 5.55, 9.37, 5.84), .line(11.92, 10.26), .quad(11.62, 11.35, 10.53, 11.06), .close]
+
     /// Wand: the slanted stick (grip end rounded) and its short tip piece, one path.
     static let wandStick: [PartPathCmd] = [.move(5.3, 21.1), .quad(4.1, 22.3, 2.9, 21.1), .line(2.9, 21.1), .quad(1.7, 19.9, 2.9, 18.7), .line(8.7, 12.9), .quad(9.02, 12.58, 9.34, 12.9), .line(11.1, 14.66), .quad(11.42, 14.98, 11.1, 15.3), .close, .move(12.41, 13.99), .quad(12.09, 14.31, 11.77, 13.99), .line(10.01, 12.23), .quad(9.69, 11.91, 10.01, 11.59), .line(10.96, 10.63), .quad(11.6, 10.0, 12.23, 10.63), .line(13.37, 11.77), .quad(14.0, 12.4, 13.37, 13.04), .close]
     /// Wand: four-pointed star at the tip, centre (16.9, 7.1), r 5.7.
@@ -1331,14 +1342,18 @@ enum TabBarIcons {
     /// Wand: small star, lower right.
     static let wandDotB: [PartPathCmd] = [.move(20.5, 15.2), .quad(20.85, 17.05, 22.7, 17.4), .quad(20.85, 17.75, 20.5, 19.6), .quad(20.15, 17.75, 18.3, 17.4), .quad(20.15, 17.05, 20.5, 15.2), .close]
 
-    /// 设置 press: everything dips to 0.86 and bounces back (all parts share it, so holes never pinch).
-    private static let gearPress = T(1, o(0.86, 0.09), bo(1, 0.5))
-    /// Outer gear: clockwise past 3 teeth to +102°, bounces down to +90° (= 3 × 30°), 1 ms snap to 0 (same pose).
-    private static let gearTurn = T(0, w(0.05), o(102, 0.26), bo(90, 0.46), l(0, 0.001))
-    /// Spoked wheel: 40 ms later, counter-clockwise ~2.7× as fast to −256°, bounces to −240° (= 4 × 60°), snap 0.
-    private static let wheelTurn = T(0, w(0.09), o(-256, 0.25), bo(-240, 0.5), l(0, 0.001))
-    /// Teeth spit: the teeth layer grows to 1.03 around the centre (tips +0.35 pt ≈ +16 % tooth length) and bounces back.
-    private static let teethSpit = T(1, w(0.07), o(1.03, 0.07), bo(1, 0.34))
+    /// 1.3 Beta (43) 设置 gear: lively Telegram-style squash, overshoot and rebound.
+    /// Outer 12-tooth ring turns clockwise past six teeth to +204°, rebounds −14° and wobbles home at +180° (= 0°).
+    private static let gearBTurn = T(0, w(0.04), o(-12, 0.09), o(204, 0.28), o(168, 0.13), o(187, 0.10), o(177, 0.08), o(180, 0.07), l(0, 0.001))
+    /// Jelly squash / stretch while spinning (all channels share the same key times).
+    private static let gearBSX = T(1, w(0.04), o(0.86, 0.09), o(1.12, 0.28), o(0.94, 0.13), o(1.045, 0.10), o(0.985, 0.08), o(1, 0.07))
+    private static let gearBSY = T(1, w(0.04), o(0.82, 0.09), o(0.94, 0.28), o(1.07, 0.13), o(0.965, 0.10), o(1.012, 0.08), o(1, 0.07))
+    /// Inner three-spoke wheel starts 40 ms later, counter-clockwise past one spoke pitch to −142°, rebounds to −106°,
+    /// and settles at −120° (a 120° turn = identical pose, so the 1 ms snap to 0 is invisible).
+    private static let gearBInnerTurn = T(0, w(0.08), o(-14, 0.08), o(-142, 0.15), o(-106, 0.13), o(-126, 0.11), o(-118, 0.09), o(-120, 0.15), l(0, 0.001))
+    private static let gearBInnerPulse = T(1, w(0.08), o(0.84, 0.08), o(1.08, 0.15), o(0.93, 0.13), o(1.05, 0.11), o(0.98, 0.09), o(1, 0.15))
+    /// Centre axle: shrinks in the wind-up, pops to 1.42×, dips and bounces once more.
+    private static let gearBHubPop = T(1, w(0.10), o(0.65, 0.08), o(1.42, 0.12), o(0.88, 0.10), o(1.16, 0.08), o(0.96, 0.07), o(1, 0.24))
     /// 魔法棒: wind back −10°, flick +16°, bounce home (pivot = the grip).
     private static let wandSwing = T(0, o(-10, 0.13), o(16, 0.11), bo(0, 0.46))
     /// The tip star rides the swinging stick.
@@ -1377,20 +1392,20 @@ enum TabBarIcons {
             part("右柱", barHigh, .fill, pivot: (22.18, 22.63),
                  [.sy: T(1, o(0.3, 0.1), w(0.14), sp(1, 0.42), w(0.12), o(0.8, 0.08), sp(1, 0.3))]),
         ], summary: "三根柱子一起往下一缩，再从左到右依次弹着长高，最后像均衡器一样再一根接一根跳一下"),
-        // 设置 — 1.3 Beta (40) design A v2 (12-tooth gear + 6-spoke wheel + axle). Design time (×1.1 played ≈ 0.93 s):
-        // press 0–0.09 to 0.86, bounce back by 0.59 · teeth spit 0.07–0.14 (+16 %), back by 0.48 · outer +102° by 0.31,
-        // bounce to +90° by 0.77 · wheel (from 0.09) −256° by 0.34, bounce to −240° by 0.84 · axle pops 1.5 at 0.22–0.30,
-        // dips 0.9, second pop 1.14 at 0.48, home by 0.78. Settled angles are whole pitches → last frame = rest = frame 0.
+        // 设置 — 1.3 Beta (43) Apple-style 12-tooth soft ring + 3-spoke inner wheel + hub.
+        // Same PartIcon pipeline / 120 fps cache / rhythm as every other tab icon; played ≈ 0.87 s.
+        // Outer: squash to 0.86/0.82, spin +204° by 0.41 s, rebound 168°, wobble 187° / 177° and settle 180° (six teeth).
+        // Inner (starts 0.08 s): −142° by 0.31 s, rebound −106°, settle −120° (one spoke pitch).
+        // Hub starts 0.10 s, pops 1.42× then bounces. Last 1 ms snaps rotations to 0.
         PartIcon(symbol: "tab.gear", parts: [
-            part("外齿轮", gearAOuter, .fill, [.scale: gearPress, .rotation: gearTurn]),
-            part("外圈镂空", gearABore, .erase, [.scale: gearPress]),
-            part("齿尖", gearATeeth, .fill, rest: 0,
-                 [.scale: gearPress, .sx: teethSpit, .sy: teethSpit, .rotation: gearTurn, .opacity: T(0, w(0.07), l(1, 0.001), w(0.409), l(0, 0.001))]),
-            part("内圈", gearAWheel, .fill, [.scale: gearPress, .rotation: wheelTurn]),
-            part("辐条间隙", gearAWindows, .erase, [.scale: gearPress, .rotation: wheelTurn]),
-            part("轴承间隙", gearAHubGap, .erase, [.scale: gearPress]),
-            part("中心轴", gearAAxle, .fill, [.scale: T(1, o(0.86, 0.09), w(0.13), o(1.5, 0.08), o(0.9, 0.1), o(1.14, 0.08), bo(1, 0.3))]),
-        ], summary: "齿轮往下一压、齿尖往外一吐，外齿轮顺时针冲过三个齿再弹落回摆，带辐条的内圈晚一点反向更快地跟转、更晚落定，中心轴弹出后再小弹一次，停在和静止时一模一样的位置"),
+            part("外齿圈", gearBOuter, .fill, [.rotation: gearBTurn, .sx: gearBSX, .sy: gearBSY]),
+            part("外圈镂空", [.circle(cx: 12.0, cy: 12.0, r: 7.95)], .erase, [.rotation: gearBTurn, .sx: gearBSX, .sy: gearBSY]),
+            part("内轮轮缘", gearBRim, .fill, [.rotation: gearBInnerTurn, .scale: gearBInnerPulse]),
+            part("内轮镂空", [.circle(cx: 12.0, cy: 12.0, r: 5.9)], .erase, [.rotation: gearBInnerTurn, .scale: gearBInnerPulse]),
+            part("三根辐条", gearBSpokes, .fill, [.rotation: gearBInnerTurn, .scale: gearBInnerPulse]),
+            part("轴承间隙", [.circle(cx: 12.0, cy: 12.0, r: 1.55)], .erase, [.rotation: gearBInnerTurn, .scale: gearBInnerPulse]),
+            part("中心轴", [.circle(cx: 12.0, cy: 12.0, r: 1.14)], .fill, [.rotation: gearBInnerTurn, .scale: gearBHubPop]),
+        ], summary: "齿轮先往左一沉、压扁蓄力，再弹起来顺时针转过六个齿、拉宽压扁；三辐内轮晚一点反向更快转一辐间距，冲过头后两轮一起回弹抖两下，中心轴缩下去再弹出来，最后落回和静止一模一样的姿态"),
         // AI 设置 — 1.3 Beta (40) magic wand. Design time (×1.1 played ≈ 0.83 s): stick winds back −10° (0–0.13),
         // flicks +16° (0.13–0.24), bounces home by 0.70 · tip star rides the tip, crouches 0.8, flashes 1.32 with a
         // +90° spin (4-point star: same look) and bounces back · the two small stars shrink away, burst from the tip

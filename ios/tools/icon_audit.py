@@ -185,8 +185,11 @@ for f, src in SOURCES.items():
                 add(struct, fixed.group(1), FIXED.get(fixed.group(2), "?" + fixed.group(2)), True, where)
             elif const:
                 add(struct, "学习总览", const.group(1), True, where)
-            elif struct in ("SettingsNavRow", "BoolSettingRow", "FeatureToggleRow", "ExpandValueRow"):
+            elif struct in ("SettingsNavRow", "BoolSettingRow", "FeatureToggleRow", "ExpandValueRow", "DrawerHeaderRow"):
                 handled.add(struct)  # expanded at its own call sites
+            elif re.match(r'SettingsIcon\(model, symbol: "square\.stack\.3d\.up\.fill"', call):
+                # 1.3 Beta (43): one row per model in the provider list (title is the model name at runtime).
+                add(struct, "模型（每个条目）", "square.stack.3d.up.fill", True, where)
             else:
                 problems.append(f"unresolved SettingsIcon at {where}")
         elif kind == "TappableAnimatedSymbol":
@@ -243,6 +246,19 @@ for f, src in SOURCES.items():
         elif kind == "SettingsNavRow" and struct == "SettingsView":
             for page in ROOT_ORDER:
                 add("SettingsView", PAGE_TITLE[page], PAGE_SYMBOL[page], True, where + " · SettingsPage.rootGroups")
+
+# 1.3 Beta (43): AI 设置 drawer headers (DrawerHeaderRow) carry SettingsIcon too; expand their call sites.
+drawer_titles = dict(re.findall(r'case \.(\w+): return "([^"]+)"', SOURCES["SettingsDrawer.swift"]))
+drawer_sources = dict(SOURCES)
+drawer_sources["DeepSeekViews.swift"] = read("DeepSeek/DeepSeekViews.swift")
+for f, src in drawer_sources.items():
+    for m in re.finditer(r'DrawerHeaderRow\(([^;]*?)\)\s*(?:\{|\n)', src, re.S):
+        call = m.group(1)
+        sm = re.search(r'symbol: "([^"]+)"', call)
+        dm = re.search(r'AIDrawer\.(\w+)\.title', call)
+        if sm and dm and dm.group(1) in drawer_titles:
+            line = src.count("\n", 0, m.start()) + 1
+            add("AISettingsView", drawer_titles[dm.group(1)], sm.group(1), True, f"UI/{f}:{line} · DrawerHeaderRow")
 
 # AI 设置 tab: AnswerCacheSection's FeatureToggleRows (.ai group).
 if "ForEach(FeatureCatalog.entries(in: .ai)" in SOURCES["FeatureSettings.swift"]:

@@ -4,7 +4,7 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (42: current) (the upstream script
+/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (43: current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -91,6 +91,26 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 43, date: "2026-12-24", commit: "3624e0b", notes: [
+            "学习总览切换改为逐帧过渡，不再零帧跳变",
+            "底栏设置齿轮改成三辐轮新造型，动画更灵动",
+            "AI 设置每个分区与项目行都加上同款动画图标",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "AI 设置五个分区（答题方式、服务商与模型、接口与 API Key、并发与批量、本地答案缓存）的标题行和每个可设置条目都加上彩色圆角方块图标：服务商、协议、重命名、新建服务商、模型列表每一行、添加模型、从 Ollama 获取列表、接口地址、API Key、请求并发数、每批题数、已缓存和清空缓存；图标全部复用项目里已有的 Apple 风格分部件图形，动画管线、帧率和开关与其它设置图标完全一致。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "底栏「设置」齿轮重做为 Apple「设置」同构的 12 个圆润柔齿外圈 + 三辐内轮 + 中心轴，不再是机械尖齿和六辐条：点按先下沉压扁蓄力，再弹起；外齿圈顺时针转过六个齿并冲过头回弹，三辐内轮晚 40 毫秒反向更快转一辐间距，中心轴缩小后弹出，最后一起抖两下停住；继续使用 120 帧缓存与现有动画开关，节奏和其它底栏图标一致。",
+                "「回到前台时显示欢迎」图标改用 iOS「隐私与安全性」同款长手指手掌轮廓（圆润掌根、右侧拇指、四指紧挨），不再用分离胶囊拼手；点开这一行时整只手掌绕手腕左右各摇两下，两侧圆头弧线随摆向闪现，回弹稳住，动画管线、帧率和开关与其它设置图标一致。",
+                "版本号为 1.3 Beta (43)；「使用说明」里的挥手图标与灵动底栏图标描述同步更新。",
+            ]),
+            ReleaseSection(kind: .fixed, items: [
+                "修复学习总览切换「课程 / 作业 / 考试」仍然零帧跳变的问题：不再依赖 SwiftUI 隐式事务，改用 120 Hz 时间线逐帧推进：旧列表先淡出，新列表按行错开淡入并上移，分段指示器胶囊同步滑到新位置；切换期间弹窗高度暂时锁住，动画结束后再更新，避免系统重排打断过渡。开启「减弱动态效果」或关闭「全部动画」时不播放动画，节奏跟随「动画速度」。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版未在真机实测：只跑了编译、出包自检和改过的脚本逻辑自测，实际动画手感待实测。",
+            ]),
+        ]),
         BuildRelease(build: 42, date: "2026-12-24", commit: "fae77e0", notes: [
             "学习总览切换补上过渡动画，列表不再零帧跳变",
             "「回到前台时显示欢迎」图标重绘为苹果式挥手剪影，挥手动画更自然",

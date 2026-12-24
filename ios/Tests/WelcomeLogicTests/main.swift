@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...42).reversed()), "every build 42 → 1, newest first")
+    expect(all.map(\.build) == Array((1...43).reversed()), "every build 43 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 42 && ReleaseHistory.current.notes.count == 2, "本次更新 = 1.3 Beta (42)")
+    expect(ReleaseHistory.current.build == 43 && ReleaseHistory.current.notes.count == 3, "本次更新 = 1.3 Beta (43)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
@@ -814,7 +814,7 @@ do {
     }
     expect(!b41.contains("你") && !b41.contains("我们") && !b41.contains("正式版"), "b41 wording")
     // 1.3 Beta (42): overview switch transition + Apple / Telegram-style wave silhouette & animation.
-    let b42Release = ReleaseHistory.current
+    let b42Release = all.first { $0.build == 42 }!
     expect(b42Release.build == 42 && b42Release.title == "1.3 Beta (42)" && b42Release.commit == "fae77e0", "b42 is 1.3 Beta (42) (stores its parent)")
     expect(b42Release.notes.count == 2, "b42 has two summary lines")
     let b42 = (b42Release.notes + b42Release.sections.flatMap(\.items)).joined()
@@ -822,6 +822,15 @@ do {
         expect(b42.contains(phrase), "b42 describes \(phrase)")
     }
     expect(!b42.contains("你") && !b42.contains("我们") && !b42.contains("正式版"), "b42 wording")
+    // 1.3 Beta (43): explicit frame-driven overview transition, Apple-style 3-spoke gear, iOS privacy hand wave, AI row icons.
+    let b43Release = ReleaseHistory.current
+    expect(b43Release.build == 43 && b43Release.title == "1.3 Beta (43)" && b43Release.commit == "3624e0b", "b43 is 1.3 Beta (43) (stores its parent)")
+    expect(b43Release.notes.count == 3, "b43 has three summary lines")
+    let b43 = (b43Release.notes + b43Release.sections.flatMap(\.items)).joined()
+    for phrase in ["学习总览", "逐帧", "零帧", "120 Hz", "弹窗高度", "三辐内轮", "12 个圆润柔齿", "iOS「隐私与安全性」", "AI 设置", "五个分区", "动画管线", "1.3 Beta (43)", "未在真机实测"] {
+        expect(b43.contains(phrase), "b43 describes \(phrase)")
+    }
+    expect(!b43.contains("你") && !b43.contains("我们") && !b43.contains("正式版"), "b43 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
     let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()
     for phrase in ["重绘免责声明图标（更圆润的举手手势）", "系统自带", "拇指", "绕手腕", "1.2 (36)"] {
@@ -2014,7 +2023,7 @@ do {
         }
         expect(Set(starts.map { ($0 * 100).rounded() }).count >= 2, "\(symbol): staggered parts")
     }
-    // 1.3 Beta (42): 「回到前台时显示欢迎」 — one filled tilted-hand silhouette + four side arcs.
+    // 1.3 Beta (43): 「回到前台时显示欢迎」 — iOS 隐私 gesture hand (SF Symbols hand.raised.fill) + four side arcs.
     if let wave = PartIconLibrary.icon("hand.wave.fill"), let playedWave = PartIconLibrary.played["hand.wave.fill"] {
         expect(wave.parts.count == 5 && wave.parts[0].name == "手掌", "b42 wave: one hand + four arcs")
         expect(wave.parts.filter { $0.style == .fill }.count == 1, "b42 wave: hand is a single filled silhouette")
@@ -2026,7 +2035,9 @@ do {
                "b42 wave: right arcs flash on the right swing")
         expect(wave.parts[3].value(.opacity, at: 0.25) > 0.9 && wave.parts[1].value(.opacity, at: 0.25) < 0.5,
                "b42 wave: left arcs flash on the left swing")
-        expect(abs(playedWave.duration - wave.duration * IconMotion.pace) < 0.0001, "b42 wave: same pipeline pace as every icon")
+        expect(wave.parts[0].path.count >= 45, "b43 wave: palm + thumb + four round-tipped fingers in one filled path")
+        expect(wave.parts[0].tracks[.scale] != nil && (wave.parts[0].value(.scale, at: 20) - 1) < 0.001, "b43 wave: settles at 1× scale")
+        expect(abs(playedWave.duration - wave.duration * IconMotion.pace) < 0.0001, "b43 wave: same pipeline pace as every icon")
     } else {
         expect(false, "b42 wave icon exists")
     }
@@ -2278,31 +2289,45 @@ do {
             }
         }
     }
-    // 1.3 Beta (40): gear A — the outer gear overshoots to ~+102° and settles on a whole tooth pitch (30°), the
-    // spoked wheel turns the other way, faster, starts later and settles later on a whole spoke pitch (60°);
-    // every gear part shares the press scale; the teeth "spit" only as a uniform scale of a layer hidden at rest.
+    // 1.3 Beta (43): Apple-style gear — 12 soft teeth outer ring turns clockwise past six teeth, the
+    // three-spoke inner wheel starts 40 ms later, turns counter-clockwise faster past one spoke pitch,
+    // and both settle on whole pitches; the hub pops; outer ring squashes / stretches like jelly.
     let gearIcon = TabBarIcons.played["tab.gear"]!
     func gearPart(_ name: String) -> IconPart { gearIcon.parts.first { $0.name == name }! }
     func samples(_ track: PartTrack) -> [Double] { stride(from: 0.0, through: track.duration, by: 0.002).map { track.value(at: $0) } }
     func settled(_ track: PartTrack) -> Double { track.segs.dropLast().compactMap(\.to).last ?? 0 }
-    let outerTurn = gearPart("外齿轮").tracks[.rotation]!, wheelTurn = gearPart("内圈").tracks[.rotation]!
-    let outerPeak = samples(outerTurn).max() ?? 0, wheelPeak = samples(wheelTurn).min() ?? 0
-    expect(outerPeak >= 98 && outerPeak <= 108, "outer gear overshoots to ~+100° (\(outerPeak)°)")
-    expect(settled(outerTurn) == 90 && settled(outerTurn).truncatingRemainder(dividingBy: 30) == 0, "outer gear settles on 3 teeth")
-    expect(settled(wheelTurn) == -240 && settled(wheelTurn).truncatingRemainder(dividingBy: 60) == 0, "wheel settles on whole spokes")
-    expect(wheelPeak < -240 && abs(wheelPeak) / outerPeak > 2, "wheel turns back, faster (\(wheelPeak)°)")
-    expect(outerTurn.segs.last?.to == 0 && wheelTurn.segs.last?.to == 0 && (outerTurn.segs.last?.duration ?? 1) <= 0.002, "1 ms snap to the rest angle")
-    let outerStart = outerTurn.segs.first!.duration, wheelStart = wheelTurn.segs.first!.duration
-    expect(wheelStart - outerStart >= 0.03 && wheelStart - outerStart <= 0.06 && wheelTurn.duration > outerTurn.duration, "wheel follows (later start, later settle)")
-    // The back-swing below 90° after the overshoot is visible.
-    expect(samples(outerTurn).filter { $0 > 0 }.dropFirst(60).contains { $0 < 88.5 }, "outer gear swings back")
-    let press = gearPart("外齿轮").tracks[.scale]!
-    expect((samples(press).min() ?? 1) <= 0.87, "deeper press")
-    for name in ["外圈镂空", "齿尖", "内圈", "辐条间隙", "轴承间隙"] { expect(gearPart(name).tracks[.scale] == press, "\(name) shares the press") }
-    expect(gearIcon.parts.allSatisfy { $0.tracks[.sx] == $0.tracks[.sy] }, "gear never squashes (uniform scales only)")
-    let teeth = gearPart("齿尖")
-    expect(teeth.restOpacity == 0 && (samples(teeth.tracks[.sx]!).max() ?? 1) > 1.02 && teeth.tracks[.rotation] == outerTurn, "teeth spit out with the gear")
-    expect((samples(gearPart("中心轴").tracks[.scale]!).max() ?? 1) >= 1.45, "axle pops ~1.5×")
+    expect(gearIcon.parts.count == 7 && gearIcon.movingParts >= 2, "Apple gear: outer ring + inner 3-spoke wheel + hub")
+    expect(Set(gearIcon.parts.map(\.name)) == ["外齿圈", "外圈镂空", "内轮轮缘", "内轮镂空", "三根辐条", "轴承间隙", "中心轴"], "Apple gear: named layers")
+    let outerTurn = gearPart("外齿圈").tracks[.rotation]!, innerTurn = gearPart("内轮轮缘").tracks[.rotation]!
+    let outerPeak = samples(outerTurn).max() ?? 0, innerPeak = samples(innerTurn).min() ?? 0
+    expect(outerPeak >= 198 && outerPeak <= 210, "outer ring overshoots ~+204° (\(outerPeak)°)")
+    expect(settled(outerTurn) == 180 && settled(outerTurn).truncatingRemainder(dividingBy: 30) == 0, "outer ring settles on six teeth")
+    expect(settled(innerTurn) == -120 && settled(innerTurn).truncatingRemainder(dividingBy: 120) == 0, "three-spoke wheel settles on one spoke pitch")
+    expect(innerPeak <= -138, "inner wheel overshoots past −120° (\(innerPeak)°)")
+    expect(outerTurn.segs.last?.to == 0 && innerTurn.segs.last?.to == 0 && (outerTurn.segs.last?.duration ?? 1) <= 0.002, "1 ms snap to the rest angle")
+    let outerStart = outerTurn.segs.first!.duration, innerStart = innerTurn.segs.first!.duration
+    expect(innerStart - outerStart >= 0.03 && innerStart - outerStart <= 0.06, "three-spoke wheel follows 40 ms later")
+    func extremeTime(_ track: PartTrack, min smallest: Bool) -> Double {
+        var best = smallest ? Double.greatestFiniteMagnitude : -Double.greatestFiniteMagnitude
+        var at = 0.0
+        for t in stride(from: 0.0, through: track.duration, by: 0.002) {
+            let v = track.value(at: t)
+            if smallest ? v < best : v > best { best = v; at = t }
+        }
+        return at
+    }
+    let outerSpeed = outerPeak / (extremeTime(outerTurn, min: false) - outerStart)
+    let innerSpeed = abs(innerPeak) / (extremeTime(innerTurn, min: true) - innerStart)
+    expect(innerSpeed > outerSpeed, "inner wheel turns faster in degrees per second (\(innerSpeed) vs \(outerSpeed))")
+    expect(samples(outerTurn).dropFirst(80).contains { $0 < 172 }, "outer ring rebounds below its 180° rest")
+    expect(samples(innerTurn).dropFirst(80).contains { $0 > -114 }, "inner wheel rebounds past its −120° rest")
+    let outerSX = gearPart("外齿圈").tracks[.sx]!, outerSY = gearPart("外齿圈").tracks[.sy]!
+    expect((samples(outerSX).max() ?? 1) >= 1.1 && (samples(outerSY).min() ?? 1) <= 0.84, "outer ring stretches and squashes like jelly")
+    expect(gearPart("外圈镂空").tracks[.sx] == outerSX && gearPart("外圈镂空").tracks[.rotation] == outerTurn, "outer bore follows the ring")
+    for name in ["内轮轮缘", "内轮镂空", "三根辐条", "轴承间隙"] {
+        expect(gearPart(name).tracks[.rotation] == innerTurn, "\(name) shares the counter-rotation")
+    }
+    expect((samples(gearPart("中心轴").tracks[.scale]!).max() ?? 1) >= 1.4, "hub pops ≥ 1.4×")
     // 1.3 Beta (40): magic wand — wind-up then flick, the tip star rides the stick and spins a whole 90° (same
     // look), the two small stars burst out, fade and come home.
     let wand = TabBarIcons.played["tab.wand"]!

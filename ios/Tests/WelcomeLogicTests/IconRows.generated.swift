@@ -4,6 +4,17 @@
 enum IconRowCatalog {
     struct Row { let page: String; let title: String; let symbol: String; let badge: Bool }
     static let rows: [Row] = [
+        Row(page: "AI 设置（标签页）", title: "服务商", symbol: "person.2.fill", badge: true),
+        Row(page: "AI 设置（标签页）", title: "协议", symbol: "arrow.up.and.down.text.horizontal", badge: true),
+        Row(page: "AI 设置（标签页）", title: "重命名服务商", symbol: "textformat", badge: true),
+        Row(page: "AI 设置（标签页）", title: "新建自定义服务商", symbol: "person.crop.circle.badge.plus", badge: true),
+        Row(page: "AI 设置（标签页）", title: "模型（每个条目）", symbol: "square.stack.3d.up.fill", badge: true),
+        Row(page: "AI 设置（标签页）", title: "添加模型", symbol: "sparkle", badge: true),
+        Row(page: "AI 设置（标签页）", title: "从 Ollama 获取模型列表", symbol: "arrow.clockwise", badge: true),
+        Row(page: "AI 设置（标签页）", title: "接口地址", symbol: "paperplane.fill", badge: true),
+        Row(page: "AI 设置（标签页）", title: "API Key", symbol: "lock.shield.fill", badge: true),
+        Row(page: "AI 设置（标签页）", title: "请求并发数", symbol: "gauge.with.dots.needle.67percent", badge: true),
+        Row(page: "AI 设置（标签页）", title: "每批题数", symbol: "list.number", badge: true),
         Row(page: "关于 uXueScript", title: "版本更新历史", symbol: "clock.arrow.circlepath", badge: false),
         Row(page: "关于 uXueScript", title: "免责声明", symbol: "hand.raised", badge: false),
         Row(page: "关于 uXueScript", title: "课程封面与网页学习", symbol: "book.pages", badge: false),
@@ -95,6 +106,11 @@ enum IconRowCatalog {
         Row(page: "使用说明", title: "实时活动", symbol: "platter.filled.top.iphone", badge: false),
         Row(page: "使用说明", title: "运行与日志", symbol: "waveform.path.ecg", badge: false),
         Row(page: "使用说明", title: "常见问题与恢复出厂", symbol: "questionmark.circle", badge: false),
+        Row(page: "AI 设置（标签页）", title: "服务商与模型", symbol: "square.stack.3d.up.fill", badge: true),
+        Row(page: "AI 设置（标签页）", title: "接口与 API Key", symbol: "lock.shield.fill", badge: true),
+        Row(page: "AI 设置（标签页）", title: "并发与批量", symbol: "gauge.with.dots.needle.67percent", badge: true),
+        Row(page: "AI 设置（标签页）", title: "本地答案缓存", symbol: "archivebox.fill", badge: true),
+        Row(page: "AI 设置（标签页）", title: "答题方式", symbol: "play.circle.fill", badge: true),
         Row(page: "AI 设置（标签页）", title: "本地答案缓存", symbol: "archivebox.fill", badge: true),
     ]
 }

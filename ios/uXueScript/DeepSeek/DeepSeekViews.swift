@@ -15,7 +15,8 @@ struct SolverModeSection: View {
     var body: some View {
         GlassSection(toggle == nil ? "答题方式" : nil, footer: open ? footer : nil, order: order) {
             if let toggle {
-                DrawerHeaderRow(title: AIDrawer.solver.title, summary: web.mode.title, open: open, toggle: toggle)
+                DrawerHeaderRow(title: AIDrawer.solver.title, summary: web.mode.title, open: open,
+                                symbol: "play.circle.fill", color: .blue, toggle: toggle)
             }
             if open {
             MenuPickerRow("答题方式", selection: Binding(get: { web.mode }, set: { mode in
@@ -23,13 +24,17 @@ struct SolverModeSection: View {
                 if mode == .deepseekWeb { showingPage = true }
             })) {
                 ForEach(SolverMode.allCases) { mode in Text(mode.title).tag(mode) }
+            } label: {
+                SettingsIcon("答题方式", symbol: "play.circle.fill", color: .blue)
             }
+            .iconRow()
             if web.mode == .deepseekWeb {
                 Button {
                     showingPage = true
                 } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text("DeepSeek 页面").foregroundStyle(.primary)
+                    HStack(alignment: .center, spacing: 12) {
+                        SettingsIcon("DeepSeek 页面", symbol: "bubble.left.and.bubble.right.fill", color: .blue)
+                            .foregroundStyle(.primary)
                         Spacer(minLength: 8)
                         Text(web.statusLine)
                             .font(.footnote)
@@ -38,9 +43,15 @@ struct SolverModeSection: View {
                     }
                 }
                 .cellButton()
+                .iconRow()
                 if web.paused {
-                    Button("重新载入 DeepSeek 页面（解除暂停）") { web.reload() }
-                        .cellButton()
+                    Button {
+                        web.reload()
+                    } label: {
+                        SettingsIcon("重新载入 DeepSeek 页面（解除暂停）", symbol: "arrow.clockwise", color: .blue)
+                    }
+                    .cellButton()
+                    .iconRow()
                 }
             }
             }

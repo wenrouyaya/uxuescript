@@ -11,15 +11,25 @@ struct DrawerHeaderRow: View {
     let title: String
     let summary: String
     let open: Bool
+    /// 1.3 Beta (43): every AI 设置 drawer title carries an animated part icon like the other settings rows.
+    var symbol: String = ""
+    var color: Color = .blue
     let toggle: () -> Void
 
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 8) {
-                Text(title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .layoutPriority(1)
+                if symbol.isEmpty {
+                    Text(title)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .layoutPriority(1)
+                } else {
+                    SettingsIcon(title, symbol: symbol, color: color)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .layoutPriority(1)
+                }
                 Spacer(minLength: 8)
                 if !summary.isEmpty {
                     Text(summary)
@@ -36,6 +46,7 @@ struct DrawerHeaderRow: View {
             .contentShape(Rectangle())
         }
         .cellButton()
+        .iconRow()
         .accessibilityValue(open ? "已展开" : "已收起")
         .accessibilityHint(open ? "轻点收起" : "轻点展开")
     }

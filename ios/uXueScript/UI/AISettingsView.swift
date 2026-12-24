@@ -193,7 +193,8 @@ struct AISettingsView: View {
     private var providerSection: some View {
         let open = isOpen(.provider)
         return GlassSection(nil, footer: open ? providerFooter : nil, order: 1) {
-            DrawerHeaderRow(title: AIDrawer.provider.title, summary: providerSummary, open: open) { toggleDrawer(.provider) }
+            DrawerHeaderRow(title: AIDrawer.provider.title, summary: providerSummary, open: open,
+                            symbol: "square.stack.3d.up.fill", color: .purple) { toggleDrawer(.provider) }
             if open {
                 providerRows
                 modelRows
@@ -209,19 +210,28 @@ struct AISettingsView: View {
                 ForEach(app.sortedProviders) { item in
                     Text(item.provider.isCustom ? "\(item.provider.name)（自定义）" : item.provider.name).tag(item.id)
                 }
+            } label: {
+                SettingsIcon("服务商", symbol: "person.2.fill", color: .purple)
             }
+            .iconRow()
             if let provider, provider.isCustom {
                 MenuPickerRow("协议", selection: Binding(get: { provider.proto }, set: { value in
                     let id = providerID
                     run { try app.updateCustomProvider(id) { $0.proto = value } }
                 })) {
                     ForEach(LLMProtocol.allCases) { item in Text(item.title).tag(item) }
+                } label: {
+                    SettingsIcon("协议", symbol: "arrow.up.and.down.text.horizontal", color: .indigo)
                 }
-                Button("重命名服务商") {
+                .iconRow()
+                Button {
                     renameDraft = provider.name
                     showingRename = true
+                } label: {
+                    SettingsIcon("重命名服务商", symbol: "textformat", color: .gray)
                 }
                 .cellButton()
+                .iconRow()
                 Button("删除服务商", role: .destructive) {
                     // Build 18: asks first (`performDelete` does the removal on 删除).
                     pendingDelete = .provider(id: providerID, name: provider.name)
@@ -232,8 +242,7 @@ struct AISettingsView: View {
                 newProviderName = ""
                 showingNewProvider = true
             } label: {
-                Label("新建自定义服务商", systemImage: "plus")
-                        .labelStyle(.rowIcon)
+                SettingsIcon("新建自定义服务商", symbol: "person.crop.circle.badge.plus", color: .green)
             }
             .cellButton()
             .iconRow()
@@ -250,7 +259,9 @@ struct AISettingsView: View {
                         app.switchModel(index)
                     } label: {
                         HStack {
-                            Text(model).foregroundStyle(.primary)
+                            SettingsIcon(model, symbol: "square.stack.3d.up.fill",
+                                         color: provider.chosenModel == index ? .indigo : .purple)
+                                .foregroundStyle(.primary)
                             Spacer()
                             if provider.chosenModel == index {
                                 Image(systemName: "checkmark").foregroundStyle(.tint)
@@ -258,6 +269,7 @@ struct AISettingsView: View {
                         }
                     }
                     .cellButton()
+                    .iconRow()
                     .rowSwipeActions(provider.isCustom ? modelActions(index: index, model: model) : [])
                 }
                 if provider.isCustom {
@@ -265,8 +277,7 @@ struct AISettingsView: View {
                         newModelName = ""
                         showingNewModel = true
                     } label: {
-                        Label("添加模型", systemImage: "plus")
-                        .labelStyle(.rowIcon)
+                        SettingsIcon("添加模型", symbol: "sparkle", color: .green)
                     }
                     .cellButton()
                     .iconRow()
@@ -283,8 +294,10 @@ struct AISettingsView: View {
                             fetching = false
                         }
                     } label: {
-                        Label(fetching ? "正在获取…" : "从 Ollama 获取模型列表", systemImage: "arrow.down.circle")
-                        .labelStyle(.rowIcon)
+                        HStack(spacing: 8) {
+                            SettingsIcon("从 Ollama 获取模型列表", symbol: "arrow.clockwise", color: .blue)
+                            if fetching { ProgressView().controlSize(.small) }
+                        }
                     }
                     .disabled(fetching)
                     .cellButton()
@@ -307,18 +320,26 @@ struct AISettingsView: View {
     private var connectionSection: some View {
         let open = isOpen(.connection)
         return GlassSection(nil, footer: open ? "\(SettingsFooters.connection)\n\(RunNotices.aiFooter)" : nil, order: 3) {
-            DrawerHeaderRow(title: AIDrawer.connection.title, summary: connectionSummary, open: open) { toggleDrawer(.connection) }
+            DrawerHeaderRow(title: AIDrawer.connection.title, summary: connectionSummary, open: open,
+                            symbol: "lock.shield.fill", color: .green) { toggleDrawer(.connection) }
             if open, let provider {
                 let editable = provider.isCustom || providerID == "ollama"
-                TextField("https://api.example.com/v1/chat/completions", text: $endpointDraft)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .submitLabel(.done)
-                    .focused($fieldFocus, equals: .endpoint)
-                    .disabled(!editable)
-                    .foregroundStyle(editable ? Color.primary : Color.secondary)
-                    .onSubmit(saveEndpoint)
+                LabeledContent {
+                    TextField("https://api.example.com/v1/chat/completions", text: $endpointDraft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .submitLabel(.done)
+                        .multilineTextAlignment(.trailing)
+                        .lineLimit(1)
+                        .focused($fieldFocus, equals: .endpoint)
+                        .disabled(!editable)
+                        .foregroundStyle(editable ? Color.primary : Color.secondary)
+                        .onSubmit(saveEndpoint)
+                } label: {
+                    SettingsIcon("接口地址", symbol: "paperplane.fill", color: .blue)
+                }
+                .iconRow()
                 if editable {
                     Button("保存接口地址", action: saveEndpoint)
                         .cellButton()
@@ -335,8 +356,9 @@ struct AISettingsView: View {
                         .focused($keyFocused)
                         .onSubmit(saveKey)
                 } label: {
-                    Text("API Key")
+                    SettingsIcon("API Key", symbol: "lock.shield.fill", color: .green)
                 }
+                .iconRow()
                 HStack {
                     Button("保存 API Key", action: saveKey)
                         .cellButton()
@@ -371,27 +393,34 @@ struct AISettingsView: View {
     private var globalSection: some View {
         let open = isOpen(.global)
         return GlassSection(nil, footer: open ? SettingsFooters.global : nil, order: 4) {
-            DrawerHeaderRow(title: AIDrawer.global.title, summary: globalSummary, open: open) { toggleDrawer(.global) }
+            DrawerHeaderRow(title: AIDrawer.global.title, summary: globalSummary, open: open,
+                            symbol: "gauge.with.dots.needle.67percent", color: .teal) { toggleDrawer(.global) }
             if open { globalRows }
         }
     }
 
     @ViewBuilder
     private var globalRows: some View {
-            LabeledContent("请求并发数") {
+            LabeledContent {
                 TextField("10", text: $concurrencyDraft)
                     .keyboardType(.numberPad)
                     .focused($fieldFocus, equals: .concurrency)
                     .multilineTextAlignment(.trailing)
                     .onSubmit(saveGeneral)
+            } label: {
+                SettingsIcon("请求并发数", symbol: "gauge.with.dots.needle.67percent", color: .teal)
             }
-            LabeledContent("每批题数") {
+            .iconRow()
+            LabeledContent {
                 TextField("5", text: $batchDraft)
                     .keyboardType(.numberPad)
                     .focused($fieldFocus, equals: .batch)
                     .multilineTextAlignment(.trailing)
                     .onSubmit(saveGeneral)
+            } label: {
+                SettingsIcon("每批题数", symbol: "list.number", color: .orange)
             }
+            .iconRow()
             Button("保存") {
                 fieldFocus = nil
                 saveGeneral()

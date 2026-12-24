@@ -60,7 +60,7 @@ struct AnswerCacheSection: View {
             if let toggle {
                 DrawerHeaderRow(title: AIDrawer.cache.title,
                                 summary: app.config.features.answerCache ? "开 · \(count) 题" : "关",
-                                open: open, toggle: toggle)
+                                open: open, symbol: "archivebox.fill", color: .brown, toggle: toggle)
             }
             if open {
             ForEach(FeatureCatalog.entries(in: .ai), id: \.id) { entry in
