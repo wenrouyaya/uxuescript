@@ -5,6 +5,9 @@ import SwiftUI
 struct AISettingsView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    /// 1.3 Beta (39): open drawers (SettingsDrawer.swift); every group starts folded.
+    @State private var openDrawers: Set<AIDrawer> = []
     @State private var keyDraft = ""
     /// Provider id the key draft belongs to; a draft is only ever saved under this id.
     @State private var keyDraftOwner = ""
@@ -113,13 +116,13 @@ struct AISettingsView: View {
     private var page: some View {
         GlassPageStack {
             // 1.2 Beta (27): 「答题方式」 API / DeepSeek 网页版（实验）, default API.
-            SolverModeSection(order: 0)
+            // 1.3 Beta (39): each group is a drawer (title row + summary; tap to open / fold).
+            SolverModeSection(order: 0, open: isOpen(.solver), toggle: { toggleDrawer(.solver) })
             providerSection
-            modelSection
             connectionSection
             globalSection
             // 1.2 Beta (30): 本地答案缓存 (default on; clear asks first).
-            AnswerCacheSection(order: 5)
+            AnswerCacheSection(order: 5, open: isOpen(.cache), toggle: { toggleDrawer(.cache) })
         }
         .workspacePage(.ai)
         .pageVisitScope()
@@ -150,8 +153,56 @@ struct AISettingsView: View {
 
     // MARK: Sections
 
+    // MARK: Drawers (1.3 Beta (39))
+
+    private func isOpen(_ drawer: AIDrawer) -> Bool { openDrawers.contains(drawer) }
+
+    /// Opens / folds one group with the system spring (none under 减弱动态效果 / 「全部动画」 off).
+    private func toggleDrawer(_ drawer: AIDrawer) {
+        let reduce = !app.config.features.animates(reduceMotion: systemReduceMotion)
+        withAnimation(AIDrawer.animation(reduceMotion: reduce)) {
+            if openDrawers.contains(drawer) {
+                openDrawers.remove(drawer)
+            } else {
+                openDrawers.insert(drawer)
+            }
+        }
+    }
+
+    private var providerSummary: String {
+        guard let provider else { return "未选择" }
+        let model = provider.chosenModel.flatMap { index in
+            index >= 0 && index < provider.models.count ? provider.models[index] : nil
+        }
+        return model.map { "\(provider.name) · \($0)" } ?? provider.name
+    }
+
+    private var connectionSummary: String {
+        app.apiKeySource(for: providerID) == .none ? "API Key 未配置" : "API Key 已配置"
+    }
+
+    private var globalSummary: String {
+        "并发 \(app.config.general.concurrency) · 每批 \(app.config.general.batchSize)"
+    }
+
+    private var providerFooter: String {
+        let models = provider?.isCustom == true ? SettingsFooters.customModels : SettingsFooters.builtinModels
+        return "\(SettingsFooters.provider)\n\(models)"
+    }
+
     private var providerSection: some View {
-        GlassSection("服务商", footer: SettingsFooters.provider, order: 1) {
+        let open = isOpen(.provider)
+        return GlassSection(nil, footer: open ? providerFooter : nil, order: 1) {
+            DrawerHeaderRow(title: AIDrawer.provider.title, summary: providerSummary, open: open) { toggleDrawer(.provider) }
+            if open {
+                providerRows
+                modelRows
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var providerRows: some View {
             MenuPickerRow("服务商", selection: Binding(get: { providerID }, set: { id in
                 run { try app.switchProvider(id) }
             })) {
@@ -186,11 +237,10 @@ struct AISettingsView: View {
             }
             .cellButton()
             .iconRow()
-        }
     }
 
-    private var modelSection: some View {
-        GlassSection("模型", footer: provider?.isCustom == true ? SettingsFooters.customModels : SettingsFooters.builtinModels, order: 2) {
+    @ViewBuilder
+    private var modelRows: some View {
             if let provider {
                 if provider.models.isEmpty {
                     Text("暂无模型").foregroundStyle(.secondary)
@@ -241,7 +291,6 @@ struct AISettingsView: View {
                     .iconRow()
                 }
             }
-        }
     }
 
     /// Swipe actions of a custom model row: 删除 at the trailing edge, then 重命名.
@@ -256,8 +305,10 @@ struct AISettingsView: View {
     }
 
     private var connectionSection: some View {
-        GlassSection("接口", footer: "\(SettingsFooters.connection)\n\(RunNotices.aiFooter)", order: 3) {
-            if let provider {
+        let open = isOpen(.connection)
+        return GlassSection(nil, footer: open ? "\(SettingsFooters.connection)\n\(RunNotices.aiFooter)" : nil, order: 3) {
+            DrawerHeaderRow(title: AIDrawer.connection.title, summary: connectionSummary, open: open) { toggleDrawer(.connection) }
+            if open, let provider {
                 let editable = provider.isCustom || providerID == "ollama"
                 TextField("https://api.example.com/v1/chat/completions", text: $endpointDraft)
                     .textInputAutocapitalization(.never)
@@ -318,7 +369,15 @@ struct AISettingsView: View {
     }
 
     private var globalSection: some View {
-        GlassSection("全局", footer: SettingsFooters.global, order: 4) {
+        let open = isOpen(.global)
+        return GlassSection(nil, footer: open ? SettingsFooters.global : nil, order: 4) {
+            DrawerHeaderRow(title: AIDrawer.global.title, summary: globalSummary, open: open) { toggleDrawer(.global) }
+            if open { globalRows }
+        }
+    }
+
+    @ViewBuilder
+    private var globalRows: some View {
             LabeledContent("请求并发数") {
                 TextField("10", text: $concurrencyDraft)
                     .keyboardType(.numberPad)
@@ -338,7 +397,6 @@ struct AISettingsView: View {
                 saveGeneral()
             }
             .cellButton()
-        }
     }
 
     /// 已配置 / 未配置, the store it came from, and whether the field holds an unsaved edit.

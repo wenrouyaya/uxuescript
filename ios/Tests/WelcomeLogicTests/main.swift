@@ -667,11 +667,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...38).reversed()), "every build 38 → 1, newest first")
+    expect(all.map(\.build) == Array((1...39).reversed()), "every build 39 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 38 && ReleaseHistory.current.notes.count == 3, "本次更新 = 1.3 Beta (38)")
+    expect(ReleaseHistory.current.build == 39 && ReleaseHistory.current.notes.count == 5, "本次更新 = 1.3 Beta (39)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
@@ -774,7 +774,7 @@ do {
     expect(!b37.contains("你") && !b37.contains("1.2 (37)"), "b37 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "37") == "1.3 Beta (37)", "display 1.3 Beta (37)")
     // 1.3 Beta (38): system bar + 「灵动底栏图标」, arrows, mini iPhone, gear, upstream v2.6.1 scripts.
-    let b38Release = ReleaseHistory.current
+    let b38Release = ReleaseHistory.all.first { $0.build == 38 }!
     expect(b38Release.build == 38 && b38Release.title == "1.3 Beta (38)" && b38Release.commit == "cc8c20c", "b38 is 1.3 Beta (38) (stores its parent)")
     let b38 = (b38Release.notes + b38Release.sections.flatMap(\.items)).joined()
     for phrase in ["系统原生", "灵动底栏图标", "箭头", "灵动岛", "小白条", "齿轮", "一圈又四分之一", "减弱动态效果", "回到课程封面", "1.3 Beta (38)",
@@ -784,6 +784,16 @@ do {
     expect(b38Release.sections.first { $0.kind == .upstream }?.title == "同步上游 v2.6.1", "b38 upstream section heading")
     expect(!b38.contains("你") && !b38.contains("Telegram 式底栏」）") , "b38 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "38") == "1.3 Beta (38)", "later builds stay 1.3 Beta")
+    expect(b38Release.items(.known).joined().contains("已在真机实测"), "b38 known issue: device-tested")
+    // 1.3 Beta (39): 5 items (other task points, ask before submit, frame rate, gear, sparkles) + AI drawers.
+    let b39Release = ReleaseHistory.current
+    expect(b39Release.build == 39 && b39Release.title == "1.3 Beta (39)" && b39Release.commit == "98d88a2", "b39 is 1.3 Beta (39) (stores its parent)")
+    let b39 = (b39Release.notes + b39Release.sections.flatMap(\.items)).joined()
+    for phrase in ["其他任务点里的题也作答（实验）", "识别本页题目并作答", "是否询问我提交", "默认开启", "章节任务点", "从不自动交卷",
+                   "120 Hz", "齿轮", "大星", "80 毫秒", "折叠分组", "减弱动态效果", "实验", "1.3 Beta (39)", "还没在真机上测过"] {
+        expect(b39.contains(phrase), "b39 describes \(phrase)")
+    }
+    expect(!b39.contains("你") && !b39.contains("我们"), "b39 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
     let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()
     for phrase in ["重绘免责声明图标（更圆润的举手手势）", "系统自带", "拇指", "绕手腕", "1.2 (36)"] {
@@ -1396,7 +1406,7 @@ do {
         expect(!footer.contains("你") && !footer.contains("正式版") && !footer.contains("\n"), "footer wording: \(footer)")
     }
     expect(SettingsFooters.accounts(limit: 10).contains("最多 10 个"), "account limit filled in")
-    expect(SettingsFooters.automation.hasPrefix("五项默认关闭"), "automation footer counts five switches")
+    expect(SettingsFooters.automation.hasPrefix("六项开关"), "automation footer counts six switches")
     expect(SettingsFooters.automation.contains("默认关闭") && SettingsFooters.solverMode.contains("默认关闭")
            && SettingsFooters.solverMode.contains("考试始终使用 API") && SettingsFooters.solverMode.contains("由用户自行承担"), "key defaults / risks kept")
     expect(SettingsFooters.course.contains("重启后生效") && SettingsFooters.device.contains("不保证有效"), "restart / keep-alive risk kept")
@@ -1414,7 +1424,7 @@ do {
         // 课程
         "0–10 秒", "默认 1 秒", "上下浮动 25%", "「不调整」", "1% 音量", "下次点主页或重启后生效", "网页可滚动修复", "下次打开课程页面时生效",
         // 任务点与提交 (1.1)
-        "讨论任务点自动回帖", "观看时长任务保留倍速", "不可倍速", "作业全部作答后自动提交", "只暂存、不提交", "提交前复核", "确认提交", "暂不提交", "没人确认时会一直等待",
+        "讨论任务点自动回帖", "观看时长任务保留倍速", "不可倍速", "作业全部作答后自动提交", "只暂存、不提交", "是否询问我提交", "提交前复核", "是，提交", "否，我自己提交", "没人选择时会一直等待", "从不自动交卷",
         // 账号 / 欢迎
         "最多 10 个", "左滑（或长按）",
         // AI / DeepSeek
@@ -1427,7 +1437,7 @@ do {
         // 常见问题
         "跳过读秒", "只留一个新账号", "确认两次", "无法撤销", "重新阅读并同意",
         // 1.2 Beta (29)
-        "无任务点标记的测验也作答", "五个开关默认都关闭", "滑动收纳底栏", "再点一次底栏的「课程」就回到封面", "运行中再点不会切换",
+        "无任务点标记的测验也作答", "共六个开关", "其他任务点里的题也作答（实验）", "识别本页题目并作答", "只填写、不提交", "滑动收纳底栏", "再点一次底栏的「课程」就回到封面", "运行中再点不会切换",
         "按文件内容识别格式", "只跳过它所在的那道题", "视频停在最后一秒", "只尝试一次", "改回用户设置的倍速", "不再写出答案",
     ] {
         expect(text.contains(phrase), "guide explains \(phrase)")
@@ -2201,7 +2211,12 @@ do {
         expect(PartIconLibrary.icon(item.icon) == nil, "\(item.title): kept apart from the settings rows")
         expect(icon.parts.count >= 2 && icon.parts.count <= 6 && icon.movingParts >= 2, "\(item.title): 2–6 parts (\(icon.parts.count))")
         expect(Set(icon.parts.map(\.name)).count == icon.parts.count, "\(item.title): named parts")
-        expect(played.duration >= 0.8 && played.duration <= 1.4, "\(item.title): ~1 s (\(played.duration))")
+        // 1.3 Beta (39): 设置 / AI 设置 are short Telegram-style clips (≤ 0.6 s); the others stay ~1 s.
+        if item.icon == "tab.gear" || item.icon == "tab.sparkles" {
+            expect(played.duration >= 0.4 && played.duration <= 0.61, "\(item.title): ≤ 0.6 s (\(played.duration))")
+        } else {
+            expect(played.duration >= 0.8 && played.duration <= 1.4, "\(item.title): ~1 s (\(played.duration))")
+        }
         expect(!icon.summary.isEmpty && !icon.summary.contains("你"), "\(item.title): described")
         for part in played.parts {
             // Frame 0 = the resting glyph (no jump on tap); parts hidden at rest may start anywhere.
@@ -2217,13 +2232,19 @@ do {
             }
         }
     }
-    func peak(_ key: String, _ name: String) -> Double {
+    // 1.3 Beta (39): the gear turns 135° counter-clockwise (3 teeth) with a small overshoot; it and its hole
+    // never squash or pinch (uniform scale only, same track); the big star never turns.
+    func trough(_ key: String, _ name: String) -> Double {
         let track = TabBarIcons.played[key]!.parts.first { $0.name == name }!.tracks[.rotation]!
-        return stride(from: 0.0, through: track.duration, by: 0.005).map { track.value(at: $0) }.max() ?? 0
+        return stride(from: 0.0, through: track.duration, by: 0.005).map { track.value(at: $0) }.min() ?? 0
     }
-    let gear = peak("tab.gear", "齿轮")
-    expect(gear >= 450 && gear <= 480, "gear turns 1¼ (8 teeth) with an overshoot (\(gear)°)")
-    expect(peak("tab.sparkles", "大星") >= 180, "big star turns at least half a turn")
+    let gear = trough("tab.gear", "齿轮")
+    expect(gear <= -135 && gear >= -150, "gear turns 135° with a small overshoot (\(gear)°)")
+    let gearParts = TabBarIcons.played["tab.gear"]!.parts
+    expect(gearParts.allSatisfy { $0.tracks[.sx] == nil && $0.tracks[.sy] == nil }, "gear never squashes")
+    expect(gearParts[0].tracks[.scale] == gearParts[1].tracks[.scale], "hole scales with the gear")
+    let star = TabBarIcons.played["tab.sparkles"]!.parts
+    expect(star.allSatisfy { $0.tracks[.rotation] == nil && $0.tracks[.sx] == nil && $0.tracks[.sy] == nil }, "sparkles never turn or squash")
     // Settings switch (default on: CI guard on Config.swift): row, part icon, guide topic.
     expect(SettingsLayout.items.contains { $0.id == "telegramTabBar" && $0.page == .welcome && $0.title == "灵动底栏图标" }, "row on 欢迎区与外观")
     expect(SettingsSymbols.fixedRows["telegramTabBar"] == "dock.rectangle" && PartIconLibrary.icon("dock.rectangle") != nil, "row icon is a part icon")

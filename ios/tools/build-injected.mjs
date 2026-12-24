@@ -18,6 +18,9 @@ const entries = JSON.parse(readFileSync(join(injected, "entries.json"), "utf8"))
 const iosEntries = {
   "deepseek-web-adapter": "deepseek-web/adapter.js",
   "deepseek-web-bootstrap": "deepseek-web/bootstrap.js",
+  // 1.3 Beta (39): 「识别本页题目并作答」 — run once in the course page's main frame by the app
+  // (UI/ManualAnswer.swift) when the user taps the toolbar button; never injected automatically.
+  "manual-answer": "chaoxing/manual-answer.js",
 };
 for (const [name, source] of Object.entries(iosEntries)) {
   if (name in entries) throw new Error(`entry ${name} already in entries.json`);

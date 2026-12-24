@@ -160,6 +160,15 @@ final class RunActivityController {
                 MainActor.assumeIsolated { RunActivityController.shared.pageFillProgress(parsed) }
             }
         }
+        // 1.3 Beta (39): the course script asks for the 「其他任务点里的题也作答」 switch through its log.
+        AppLog.flagRequestTap = { [weak app] in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let app else { return }
+                    PageFlags.answer(app)
+                }
+            }
+        }
         enqueue {
             let stale = TaskActivity.activities
             guard !stale.isEmpty else { return }

@@ -285,9 +285,12 @@ struct AutomationSettingsPage: View {
                 optionToggle("讨论任务点自动回帖", id: "autoDiscuss", color: .indigo, value: \.autoDiscuss)
                 optionToggle("观看时长任务保留倍速", id: "keepSpeedOnWatchDuration", color: .blue, value: \.keepSpeedOnWatchDuration)
                 optionToggle("作业全部作答后自动提交", id: "autoSubmitWork", color: .orange, value: \.autoSubmitWork)
-                optionToggle("提交前复核", id: "reviewBeforeSubmit", color: .green, value: \.reviewBeforeSubmit)
+                // 1.3 Beta (39): 「是否询问我提交」 (key reviewBeforeSubmit kept; default on; never for chapter quizzes).
+                optionToggle("是否询问我提交", id: "reviewBeforeSubmit", color: .green, value: \.reviewBeforeSubmit)
                 // 1.2 Beta (29): upstream issue #72, default off.
                 optionToggle("无任务点标记的测验也作答", id: "answerUnmarkedQuiz", color: .purple, value: \.answerUnmarkedQuiz)
+                // 1.3 Beta (39): experimental, default off; also shows the 课程 toolbar's 「识别本页题目并作答」.
+                optionToggle("其他任务点里的题也作答（实验）", id: "answerOtherTasks", color: .teal, value: \.answerOtherTasks)
             }
         }
     }

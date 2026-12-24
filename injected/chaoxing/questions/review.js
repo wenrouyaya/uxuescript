@@ -20,8 +20,8 @@ export const reviewMessage = (what, filled = lastFilled) => {
       `${id}. ${kind}：${String(content).replace(/\s+/g, " ").slice(0, 60)}`,
   );
   return [
-    `本软件已填好 ${filled.length} 道题，下一步会自动提交这份${what}。`,
-    "请先核对下面的答案（也可以先点「暂不提交」，回到网页逐题检查后自己提交）：",
+    `本软件已填好 ${filled.length} 道题，是否现在提交这份${what}？`,
+    "选「是」由本软件提交；选「否」就停在页面，已填的答案保留，请逐题检查后自己提交：",
     "",
     ...lines,
   ].join("\n");
@@ -33,11 +33,12 @@ export const reviewMessage = (what, filled = lastFilled) => {
  * @returns {Promise<boolean>}
  */
 export const reviewBeforeSubmit = async (what) => {
-  if (!config.reviewBeforeSubmit) return true;
+  // uXueScript iOS 1.3 Beta (39)「是否询问我提交」：章节任务点（章节测验）不再询问，按原逻辑自动提交。
+  if (!config.reviewBeforeSubmit || what === "章节测验") return true;
   const approved = await confirm(reviewMessage(what), {
     title: REVIEW_TITLE,
-    confirmLabel: "确认提交",
-    cancelLabel: "暂不提交",
+    confirmLabel: "是，提交",
+    cancelLabel: "否，我自己提交",
     readSeconds: 0,
   });
   if (!approved) console.warn(`用户在提交前复核中选择暂不提交${what}`);

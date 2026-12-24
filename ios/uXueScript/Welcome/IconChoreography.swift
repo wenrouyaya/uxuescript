@@ -336,7 +336,7 @@ enum SettingsSymbols {
         "oldHome": "house.fill", "pageScrollFix": "arrow.up.and.down.text.horizontal",
         "keepScreenOn": "sun.max.fill", "backgroundAudio": "waveform", "pageKeepAlive": "bolt.fill", "skipCountdown": "forward.end.fill",
         "autoDiscuss": "bubble.left.and.bubble.right.fill", "keepSpeedOnWatchDuration": "forward.fill",
-        "autoSubmitWork": "paperplane.fill", "reviewBeforeSubmit": "checklist", "answerUnmarkedQuiz": "questionmark.square.dashed",
+        "autoSubmitWork": "paperplane.fill", "reviewBeforeSubmit": "checklist", "answerUnmarkedQuiz": "questionmark.square.dashed", "answerOtherTasks": "questionmark.circle",
         "pageAnimations": "sparkles", "animationSpeed": "hare.fill", "backgroundFlow": "water.waves",
         "nickname": "person.fill", "tabBarMinimize": "dock.arrow.down.rectangle", "telegramTabBar": "dock.rectangle", "welcomeReturn": "hand.wave.fill",
         "background": "paintpalette.fill", "logLevel": "list.bullet.rectangle",

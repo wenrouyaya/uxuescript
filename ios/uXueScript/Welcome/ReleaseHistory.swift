@@ -4,7 +4,7 @@ import Foundation
 /// `notes`). Build 20: a detailed record per build for diagnosing problems — date, commit, and grouped
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
-/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (the upstream script
+/// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); build 37 on: 1.3 Beta (n) (39: current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -91,6 +91,29 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 39, date: "2026-12-24", commit: "98d88a2", notes: [
+            "底栏图标改为预渲染、最高 120 Hz 播放，更流畅",
+            "设置齿轮和 AI 星星动画重做，干脆利落",
+            "提交前复核改为「是否询问我提交」，默认开启",
+            "AI 设置页改成可折叠分组",
+            "实验：其他类型任务点里的题也能作答",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "实验 · 「其他任务点里的题也作答（实验）」（设置 › AI › 任务点与提交，默认关闭）：有的任务点不是测验类型，但里面也有题目，原先会被跳过。开启后先检查这类任务点里有没有能认出的题目，认得出就像章节测验一样作答并提交，认不出照旧跳过并写进日志。",
+                "实验 · 「识别本页题目并作答」：开启上一项后，课程页工具栏多一个放大镜方框按钮，点一下识别当前页面上的题目并按本软件的答案填写，只填写、不提交，运行中不能用。题目是图片或画在画布上时暂时读不出来，需要手动作答。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "「是否询问我提交」（原「提交前复核」，设置 › AI › 任务点与提交）：改为默认开启，之前的设置会改成开启一次。作业等非章节的答题在自动提交前弹出一页列出填好的答案：选「是，提交」由本软件提交；选「否，我自己提交」就停在页面，已填的答案保留，自己检查后提交。关闭后答完直接自动提交。章节任务点里的测验不再询问，照常自动提交。作业只有开启「作业全部作答后自动提交」时才会自动提交；考试本软件从不自动交卷，这个开关对考试没有影响。",
+                "底栏帧率：「灵动底栏图标」的每一帧都提前画好存起来，播放时只取图；改用跟随屏幕刷新的计时，支持 ProMotion 的 iPhone 上最高 120 Hz；动画只刷新底栏图标本身，不再让整个工作区跟着重算。",
+                "设置齿轮重做：参考 Telegram 的设置图标节奏，齿轮整体微微放大，干脆地逆时针转过三个齿、轻轻冲过头再回弹，约 0.6 秒；齿轮本体不变形，中心孔不再单独缩放。",
+                "AI 设置星星重做：大星轻轻放大再弹回，不转、不压扁；两颗小星错开约 80 毫秒各闪一下，约 0.6 秒。",
+                "AI 设置页改为折叠分组：答题方式、服务商与模型、接口与 API Key、并发与批量、本地答案缓存，每组默认只显示一行标题和当前状态（如服务商和模型名、API Key 是否已配置），轻点展开全部内容，再点收起。展开收起用系统弹簧动画，开启「减弱动态效果」或关闭「全部动画」时直接切换。设置项一个没少，存储也没变。",
+                "版本号为 1.3 Beta (39)；「使用说明」里「任务点与提交」一组已更新。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版新内容还没在真机上测过：其他任务点的题目识别按超星常见题目结构编写，可能有漏识别；底栏 120 Hz 播放和折叠分组的观感待实测。",
+            ]),
+        ]),
         BuildRelease(build: 38, date: "2026-12-24", commit: "cc8c20c", notes: [
             "底栏改回系统原生底栏，标签图标保留灵动动画",
             "修正刷新等箭头图标和 iPhone 小图标",
@@ -113,7 +136,7 @@ enum ReleaseHistory {
                 "本软件只同步了上游 v2.6.1 的注入脚本改动（三个网页脚本，与上游完全一致）；上游这一版的其余改动是电脑版的版本号和发布说明，与 iOS 无关。脚本版本显示为 2.6.1。",
             ], heading: "同步上游 v2.6.1"),
             ReleaseSection(kind: .known, items: [
-                "这些改动还没在真机上测过；底栏图标在动画中按帧换图，个别旧机型上可能略耗电，觉得卡顿可以关闭「灵动底栏图标」。",
+                "已在真机实测：底栏好看但帧率偏低、齿轮和 AI 图标动画不理想（1.3 Beta (39) 已改）。",
             ]),
         ]),
         BuildRelease(build: 37, date: "2026-12-23", commit: "b123332", notes: [

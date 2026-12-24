@@ -252,7 +252,9 @@ if "ForEach(FeatureCatalog.entries(in: .ai)" in SOURCES["FeatureSettings.swift"]
 tab_src = read("UI/AnimatedTabIcons.swift")
 app_src = read("App/UXSApp.swift")
 if TAB_ITEMS:
-    if "TabBarIcons.played[key]" not in tab_src or "Image(uiImage: tabIcons.image(item.icon))" not in app_src:
+    # 1.3 Beta (39): frames come from the pre-rendered store; each label observes its own channel.
+    if "TabBarIcons.played[key]" not in tab_src or "Image(uiImage: channel.image)" not in tab_src \
+            or "AnimatedTabLabel(title: item.title, channel: tabIcons.channel(item.icon))" not in app_src:
         problems.append("the tab bar does not draw the tab icons as part icons")
     if "symbolEffect" in "".join(l for l in (tab_src + app_src).splitlines() if not l.strip().startswith("//")):
         problems.append("the tab icons use a symbol effect")

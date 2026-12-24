@@ -125,8 +125,9 @@ enum SettingsLayout {
         add("autoDiscuss", "讨论任务点自动回帖", .ai, automationSection)
         add("keepSpeedOnWatchDuration", "观看时长任务保留倍速", .ai, automationSection)
         add("autoSubmitWork", "作业全部作答后自动提交", .ai, automationSection)
-        add("reviewBeforeSubmit", "提交前复核", .ai, automationSection)
+        add("reviewBeforeSubmit", "是否询问我提交", .ai, automationSection)
         add("answerUnmarkedQuiz", "无任务点标记的测验也作答", .ai, automationSection)
+        add("answerOtherTasks", "其他任务点里的题也作答（实验）", .ai, automationSection)
         // 动画
         for section in motionSections {
             for id in section.ids {
@@ -178,7 +179,7 @@ enum SettingsLayout {
     static let storedSettings: [String] = [
         "lockSpeed", "switchingCd", "muteWebview", "oldHome", "pageScrollFix", "keepScreenOn", "backgroundAudio",
         "pageKeepAlive", "skipCountdown", "autoDiscuss", "keepSpeedOnWatchDuration", "autoSubmitWork",
-        "reviewBeforeSubmit", "answerUnmarkedQuiz", "nickname", "pageAnimations", "animationSpeed", "backgroundFlow",
+        "reviewBeforeSubmit", "answerUnmarkedQuiz", "answerOtherTasks", "nickname", "pageAnimations", "animationSpeed", "backgroundFlow",
         "telegramTabBar", "tabBarMinimize", "welcomeReturn", "background", "logLevel",
     ] + FeatureCatalog.entries.map(\.id).filter { $0 != "answerCache" }
 }
@@ -187,7 +188,7 @@ enum SettingsLayout {
 enum SettingsPageFooters {
     static let root = "轻点一项进入；每页的说明默认收起，轻点「说明」展开。"
     static let run = "课程设置改完自动保存，下次打开课程页面时生效。"
-    static let ai = "模型、接口和答题方式在「AI 设置」页；这里是任务点与提交的五个开关，默认关闭。"
+    static let ai = "模型、接口和答题方式在「AI 设置」页；这里是任务点与提交的六个开关。"
     static let master = "关闭后所有动画停止，各项保留原来的选择，重新打开后恢复；减弱动态效果时同样关闭。"
     static let privacy = "称呼、日志和网页数据只存在本机；恢复出厂设置要确认两次，无法撤销。"
     static let readCountdown = "「跳过读秒」默认关闭，确认弹窗仍需用户自己选择。"

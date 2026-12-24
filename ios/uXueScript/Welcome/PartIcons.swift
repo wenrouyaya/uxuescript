@@ -1252,28 +1252,29 @@ enum TabBarIcons {
             part("右柱", barHigh, .fill, pivot: (22.18, 22.63),
                  [.sy: T(1, o(0.3, 0.1), w(0.14), sp(1, 0.42), w(0.12), o(0.8, 0.08), sp(1, 0.3))]),
         ], summary: "三根柱子一起往下一缩，再从左到右依次弹着长高，最后像均衡器一样再一根接一根跳一下"),
-        // AI 设置 — the small stars are sucked into the big one, it squashes and turns half a turn (its
-        // four points look the same every quarter turn), then the small stars burst back out spinning.
+        // AI 设置 — 1.3 Beta (39): a plain sparkle "twinkle". The big star swells a little and springs back
+        // (no turn, no squash); the two small stars each blink (shrink → pop back), 80 ms apart. ≤ 0.6 s played.
         PartIcon(symbol: "tab.sparkles", parts: [
             part("大星", sparkleBig, .fill, pivot: (13.54, 16.07),
-                 [.scale: T(1, o(0.72, 0.12), w(0.04), sp(1, 0.46)),
-                  .rotation: T(0, o(-24, 0.12), e(196, 0.36), sp(180, 0.34), l(0, 0.001))]),
+                 [.scale: T(1, o(1.14, 0.13), sp(1, 0.37))]),
             part("中星", sparkleMid, .fill, pivot: (5.82, 8.03),
-                 [.x: T(0, o(7.72, 0.1), w(0.08), sp(0, 0.46)), .y: T(0, o(8.04, 0.1), w(0.08), sp(0, 0.46)),
-                  .scale: T(1, o(0, 0.1), w(0.08), sp(1, 0.4)), .rotation: T(0, w(0.18), o(-90, 0.001), sp(0, 0.46))]),
+                 [.scale: T(1, w(0.06), o(0.35, 0.09), sp(1, 0.31)),
+                  .opacity: T(1, w(0.06), l(0.55, 0.09), l(1, 0.12))]),
             part("小星", sparkleSmall, .fill, pivot: (11.36, 1.78),
-                 [.x: T(0, o(2.18, 0.1), w(0.16), sp(0, 0.46)), .y: T(0, o(14.29, 0.1), w(0.16), sp(0, 0.46)),
-                  .scale: T(1, o(0, 0.1), w(0.16), sp(1, 0.4)), .rotation: T(0, w(0.26), o(90, 0.001), sp(0, 0.46))]),
-        ], summary: "两颗小星先被吸进大星，大星一缩、转半圈弹回，两颗小星再一前一后转着飞出落回原位"),
-        // 设置 — gearshape.fill stays rigid: press-squash with a wind-back, one smooth 1¼ turn that overshoots
-        // and springs back (8 teeth: 450° looks the same as 0°), the hole pinches and pops open.
+                 [.scale: T(1, w(0.14), o(0.3, 0.09), sp(1, 0.3)),
+                  .opacity: T(1, w(0.14), l(0.5, 0.09), l(1, 0.12))]),
+        ], summary: "大星轻轻放大再弹回原样，两颗小星错开一点点，各自一缩一亮地闪一下"),
+        // 设置 — 1.3 Beta (39), after Telegram's TabSettings (60 fps, 44 frames: whole icon 1 → 1.1 → 1, gears
+        // −120° in one eased move): gearshape.fill stays rigid — one crisp counter-clockwise turn of 135° (8 teeth:
+        // 3 × 45° looks the same as rest) with a small overshoot and rebound, the whole icon swells 8 % and springs
+        // back; the hole rides with the gear (same scale), never pinches. ≤ 0.6 s played.
         PartIcon(symbol: "tab.gear", parts: [
             part("齿轮", gearOuter, .fill, pivot: (12, 12),
-                 [.scale: T(1, o(0.86, 0.12), w(0.06), sp(1, 0.44)),
-                  .rotation: T(0, o(-24, 0.12), e(468, 0.5), sp(450, 0.36), l(0, 0.001))]),
-            part("轴孔", gearHole, .erase, pivot: (12, 12.01),
-                 [.scale: T(1, w(0.04), o(0.6, 0.1), w(0.42), sp(1, 0.4))]),
-        ], summary: "齿轮按下去微微一缩、往回一拧，再顺滑地转一圈又四分之一、冲过头回弹，中心孔先一收再弹开"),
+                 [.scale: T(1, o(1.08, 0.14), sp(1, 0.36)),
+                  .rotation: T(0, o(-143, 0.34), sp(-135, 0.19), l(0, 0.001))]),
+            part("轴孔", gearHole, .erase, pivot: (12, 12),
+                 [.scale: T(1, o(1.08, 0.14), sp(1, 0.36))]),
+        ], summary: "齿轮整体微微放大，干脆地逆时针转过三个齿、轻轻冲过头再回弹，齿轮和中心孔都不变形"),
         // 日志 — the page presses down, the folded corner tucks in and flips back, the two lines are written
         // again left to right.
         PartIcon(symbol: "tab.doc", parts: [

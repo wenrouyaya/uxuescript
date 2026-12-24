@@ -184,8 +184,9 @@ struct WorkspaceView: View {
     /// 1.2 (31): 「全部动画」 off counts as reduced motion (native views only).
     private var reduceMotion: Bool { !app.config.features.animates(reduceMotion: systemReduceMotion) }
 
-    /// 1.3 Beta (38): 「灵动底栏图标」 frames (UI/AnimatedTabIcons.swift).
-    @ObservedObject private var tabIcons = TabIconAnimator.shared
+    /// 1.3 Beta (38): 「灵动底栏图标」 frames (UI/AnimatedTabIcons.swift). 1.3 Beta (39): not observed here —
+    /// each tab label observes only its own channel, so this view is not recomputed per frame.
+    private var tabIcons: TabIconAnimator { TabIconAnimator.shared }
     @Environment(\.motionClock) private var clock
 
     /// 1.2 Beta (29): the selection binding also sees a tap on the tab that is already selected
@@ -242,12 +243,7 @@ struct WorkspaceView: View {
     private func tabLabel(_ tab: AppTab) -> some View {
         let item = Self.item(tab)
         if animatedIcons {
-            Label {
-                Text(item.title)
-            } icon: {
-                Image(uiImage: tabIcons.image(item.icon))
-                    .renderingMode(.template)
-            }
+            AnimatedTabLabel(title: item.title, channel: tabIcons.channel(item.icon))
         } else {
             Label(item.title, systemImage: TabBarLayout.systemImages[item.id] ?? "circle")
         }

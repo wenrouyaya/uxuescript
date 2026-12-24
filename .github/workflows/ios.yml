@@ -130,7 +130,13 @@ jobs:
           injected/chaoxing/course/chapter/tasks/interactive.js
           injected/chaoxing/iframe-init.js
           injected/chaoxing/questions/extract.js
-          injected/chaoxing/questions/folio.js"
+          injected/chaoxing/questions/folio.js
+          injected/chaoxing/course/chapter/tasks/other.js
+          injected/chaoxing/manual-answer.js"
+          # 1.3 Beta (39) — user-approved (2026-12-24) for 「其他任务点里的题也作答（实验）」 / 「识别本页题目并作答」 /
+          # 「是否询问我提交」: tasks.js (Other dispatch), review.js (never asks for 章节测验) and the two NEW files
+          # other.js / manual-answer.js; checked in detail in the 1.3 Beta (39) block below.
+          B39_INJECTED='injected/chaoxing/course/chapter/tasks\.js|injected/chaoxing/questions/review\.js|injected/chaoxing/course/chapter/tasks/other\.js|injected/chaoxing/manual-answer\.js'
           # 1.3 Beta (38): the last three are upstream v2.6.1 (928f780, PR #78 / issue #77) verbatim — the only
           # injected/ changes between upstream v2.6.0 and v2.6.1. 928f780 is not in this branch's history, so
           # the files are pinned by their upstream blob ids instead.
@@ -257,7 +263,7 @@ jobs:
           # (the 作业 fill script) changes since 1.2 (32) fd3eb0d, and only by the per-question
           # `fillProgress` message (wraps lastFilled.push, try/catch, restored after the page is filled).
           # 1.3 Beta (38): plus the three upstream v2.6.1 scripts (pinned by blob id in the Build 25 block).
-          test -z "$(git diff --name-only fd3eb0d HEAD -- injected | grep -vxF injected/chaoxing/work.js | grep -vxE 'injected/chaoxing/(iframe-init|questions/extract|questions/folio)\.js')" \
+          test -z "$(git diff --name-only fd3eb0d HEAD -- injected | grep -vxF injected/chaoxing/work.js | grep -vxE 'injected/chaoxing/(iframe-init|questions/extract|questions/folio)\.js' | grep -vxE "$B39_INJECTED")" \
             || { echo "injected/ changed beyond the approved 1.2 (33) work.js hook"; exit 1; }
           REMOVED="$(git diff -U0 fd3eb0d HEAD -- injected/chaoxing/work.js | grep -E '^-[^-]' || true)"
           test "$REMOVED" = "$(printf '%s\n' '-import { answerPage } from "@injected/chaoxing/questions/page.js";' '-    skipped = await answerPage(form, SELECTORS.workExam, true);')" \
@@ -301,7 +307,7 @@ jobs:
           if grep -rnE "AlertConfiguration|UNUserNotificationCenter|alertConfiguration:" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "^[^:]+:[0-9]+: *//"; then
             echo "后台中断提示 must not alert or notify"; exit 1; fi
           # injected/ is frozen again after the one-off 1.2 (33) work.js exception.
-          test -z "$(git diff --name-only a2976f6 HEAD -- injected | grep -vxE 'injected/chaoxing/(iframe-init|questions/extract|questions/folio)\.js')" || { echo "injected/ is frozen since 1.2 (33)"; exit 1; }
+          test -z "$(git diff --name-only a2976f6 HEAD -- injected | grep -vxE 'injected/chaoxing/(iframe-init|questions/extract|questions/folio)\.js' | grep -vxE "$B39_INJECTED")" || { echo "injected/ is frozen since 1.2 (33)"; exit 1; }
           # The scroll-fix script parses.
           python3 -c "import sys;s=open('ios/uXueScript/Bridge/ScrollFix.swift').read();open(sys.argv[1],'w').write(s.split('#\"\"\"\n',1)[1].split('\n\"\"\"#',1)[0])" "$RUNNER_TEMP/scrollfix.js"
           node --check "$RUNNER_TEMP/scrollfix.js"
@@ -360,10 +366,46 @@ jobs:
           grep -q "guard iconsPlay else { return }" ios/uXueScript/App/UXSApp.swift
           if grep -rn "reportsTabBarScroll\|onScrollGeometryChange" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/UI/CourseCoverView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
             echo "no scroll observation on the 课程 page"; exit 1; fi
-          git diff --quiet b123332 HEAD -- ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/Web ios/uXueScript/UI/PromptTransition.swift ios/uXueScript/App/AppModel.swift ios/uXueScript/UI/GlassPage.swift ios/uXueScript/UI/LogView.swift \
-            || { echo "CourseTabView / Web / PromptTransition / AppModel / GlassPage / LogView unchanged since 1.2 (36)"; exit 1; }
-          # injected/ frozen since 1.2 (36) except the three upstream v2.6.1 scripts (pinned above).
-          test -z "$(git diff --name-only b123332 HEAD -- injected | grep -vxE 'injected/chaoxing/(iframe-init|questions/extract|questions/folio)\.js')" || { echo "injected/ is frozen"; exit 1; }
+          git diff --quiet b123332 HEAD -- ios/uXueScript/Web ios/uXueScript/UI/PromptTransition.swift ios/uXueScript/App/AppModel.swift ios/uXueScript/UI/GlassPage.swift ios/uXueScript/UI/LogView.swift \
+            || { echo "Web / PromptTransition / AppModel / GlassPage / LogView unchanged since 1.2 (36)"; exit 1; }
+          # 1.3 Beta (39): CourseTabView.swift gains ONLY the 「识别本页题目并作答」 button line (+ its comment) in the
+          # CourseToolbar struct; the CourseTabView struct itself, the web stage and the prompts are untouched.
+          test -z "$(git diff -U0 b123332 HEAD -- ios/uXueScript/UI/CourseTabView.swift | grep -E '^[-+][^-+]' | grep -vE '^\+ *// 1\.3 Beta \(39\): 「识别本页题目并作答」' | grep -vxE '\+ *ManualAnswerButton\(session: session\)')" \
+            || { echo "CourseTabView changed beyond the 1.3 Beta (39) toolbar button"; exit 1; }
+          test "$(awk '/^struct CourseTabView: View/{f=1} f{print} f&&/^}/{exit}' ios/uXueScript/UI/CourseTabView.swift)" = "$(git show b123332:ios/uXueScript/UI/CourseTabView.swift | awk '/^struct CourseTabView: View/{f=1} f{print} f&&/^}/{exit}')"
+          # injected/ frozen since 1.2 (36) except the three upstream v2.6.1 scripts (pinned above) and the 1.3 Beta (39) files.
+          test -z "$(git diff --name-only b123332 HEAD -- injected | grep -vxE 'injected/chaoxing/(iframe-init|questions/extract|questions/folio)\.js' | grep -vxE "$B39_INJECTED")" || { echo "injected/ is frozen"; exit 1; }
+          # 1.3 Beta (39) block.
+          # review.js: only the chapter-quiz exception, the question wording and the two button labels.
+          if git diff -U0 b123332 HEAD -- injected/chaoxing/questions/review.js | grep -E '^[-+][^-+]' | grep -vE '章节测验|是否询问我提交|confirmLabel|cancelLabel|本软件已填好|下一步会自动提交|选「是」|请先核对下面的答案|config\.reviewBeforeSubmit\) return true'; then
+            echo "review.js changed beyond 「是否询问我提交」"; exit 1; fi
+          grep -q 'if (!config.reviewBeforeSubmit || what === "章节测验") return true;' injected/chaoxing/questions/review.js
+          # tasks.js: only adds the Other dispatch (nothing removed), behind the app switch; other task types unchanged.
+          test -z "$(git diff -U0 b123332 HEAD -- injected/chaoxing/course/chapter/tasks.js | grep -E '^-[^-]')" || { echo "tasks.js: 1.3 Beta (39) only adds lines"; exit 1; }
+          grep -q 'if (type === "Other" && !debugging && (await otherTasksEnabled())) {' injected/chaoxing/course/chapter/tasks.js
+          # other.js / manual-answer.js: no navigation, no config writes, no new network; manual-answer only fills.
+          if grep -nE 'location\.(href|assign|replace) *=|window\.open|fetch\(|XMLHttpRequest|localStorage|config\.[a-zA-Z]+ *=[^=]' injected/chaoxing/course/chapter/tasks/other.js injected/chaoxing/manual-answer.js; then
+            echo "1.3 Beta (39) scripts: read / answer / submit only"; exit 1; fi
+          if grep -nE '\.click\(|submit' injected/chaoxing/manual-answer.js | grep -vE '^[0-9]+: *//'; then echo "manual-answer.js only fills"; exit 1; fi
+          # The switch reaches the page through the log line, never the options bridge (Web/ untouched).
+          grep -q "var answerOtherTasks: Bool = false" ios/uXueScript/Core/Config.swift
+          grep -qF 'message.hasPrefix("[uxs:flags?]"), let tap = AppLog.flagRequestTap' ios/uXueScript/Core/Logger.swift
+          grep -q "PageFlags.answer(app)" ios/uXueScript/App/RunActivityController.swift
+          if grep -nE "WKWebViewConfiguration|customUserAgent|\.load\(|navigationDelegate|addUserScript" ios/uXueScript/App/PageFlags.swift ios/uXueScript/UI/ManualAnswer.swift; then
+            echo "PageFlags / ManualAnswer: evaluate only, no web view configuration or navigation"; exit 1; fi
+          grep -q '"manual-answer": "chaoxing/manual-answer.js"' ios/tools/build-injected.mjs
+          # 「是否询问我提交」: same key, default on (pre-39 configs moved to on once).
+          grep -q "var reviewBeforeSubmit: Bool = true" ios/uXueScript/Core/Config.swift
+          grep -q "var submitAskVersion: Int = 39" ios/uXueScript/Core/Config.swift
+          # Tab icons: pre-rendered frames, display link up to 120 Hz, per-tab channel (WorkspaceView not observing).
+          grep -q "preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)" ios/uXueScript/UI/AnimatedTabIcons.swift
+          grep -q "TabIconFrameStore.shared.prewarm()" ios/uXueScript/UI/AnimatedTabIcons.swift
+          if grep -n "@ObservedObject private var tabIcons" ios/uXueScript/App/UXSApp.swift; then echo "WorkspaceView must not observe the animator"; exit 1; fi
+          grep -q "CADisableMinimumFrameDurationOnPhone: true" ios/project.yml
+          # AI 设置 drawers: system spring gated by 减弱动态效果 / 「全部动画」.
+          grep -q "reduceMotion ? nil : .spring(" ios/uXueScript/UI/SettingsDrawer.swift
+          grep -q "app.config.features.animates(reduceMotion: systemReduceMotion)" ios/uXueScript/UI/AISettingsView.swift
+          if grep -nE "symbolEffect|onTapGesture|Gesture\(" ios/uXueScript/UI/SettingsDrawer.swift ios/uXueScript/UI/ManualAnswer.swift | grep -vE "^[0-9]+: *//"; then exit 1; fi
           echo "guards ok"
 
       - name: Unit tests (ChapterTracker, plain swiftc executable)
@@ -503,6 +545,10 @@ jobs:
           test -s "$APP/Bundled/Scripts/deepseek-web-bootstrap.js"
           node --check "$APP/Bundled/Scripts/deepseek-web-adapter.js"
           node --check "$APP/Bundled/Scripts/deepseek-web-bootstrap.js"
+          # 1.3 Beta (39): 「识别本页题目并作答」 bundle (run by the app on tap, never injected automatically).
+          test -s "$APP/Bundled/Scripts/manual-answer.js"
+          node --check "$APP/Bundled/Scripts/manual-answer.js"
+          grep -q "uxs:flags?" "$APP/Bundled/Scripts/core.js"
           test "$(plutil -extract NSSupportsLiveActivities raw "$APP/Info.plist")" = "true"
           # The Live Activity widget extension must be embedded so re-signers sign it as well.
           APPEX="$APP/PlugIns/LiveActivity.appex"

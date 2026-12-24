@@ -80,6 +80,8 @@ private struct CourseToolbar: View {
             }
             Button { attempt(.reload) } label: { Image(systemName: "arrow.clockwise") }
                 .accessibilityLabel("刷新")
+            // 1.3 Beta (39): 「识别本页题目并作答」 (only while 「其他任务点里的题也作答（实验）」 is on).
+            ManualAnswerButton(session: session)
             Menu {
                 ForEach(zoomLevels, id: \.self) { level in
                     Button("\(Int(level * 100))%") { session.webView.pageZoom = level }

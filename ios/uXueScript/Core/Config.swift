@@ -87,7 +87,15 @@ struct OptionsConfig: Codable, Equatable {
     /// 作业全部作答后自动提交 (work.js): only when every question has an answer.
     var autoSubmitWork: Bool = false
     /// 提交前复核: before any automatic submit (chapter quiz, homework) a native review asks first.
-    var reviewBeforeSubmit: Bool = false
+    /// 1.3 Beta (39) 「是否询问我提交」 (same key): asks before submitting 作业 etc., never for chapter quizzes
+    /// (review.js); default ON — configs written before build 39 are moved to ON once (`submitAskVersion`).
+    var reviewBeforeSubmit: Bool = true
+    /// 1.3 Beta (39): marks a config that already has the 「是否询问我提交」 default (absent = written before 39).
+    var submitAskVersion: Int = 39
+    /// 1.3 Beta (39) 「其他任务点里的题也作答（实验）」, default OFF. Not part of the `options` bridge reply (the web
+    /// layer is unchanged): the page asks through its log line `[uxs:flags?]` and the app writes
+    /// `window.__uxsFlags` back (App/PageFlags.swift). Also shows the 课程 toolbar's 「识别本页题目并作答」.
+    var answerOtherTasks: Bool = false
     /// 1.2 Beta (29), default OFF: 无任务点标记的章节测验也作答 (upstream issue #72) — tasks.js answers
     /// and submits a chapter quiz that has no task-point marker once, after the marked task points.
     var answerUnmarkedQuiz: Bool = false
@@ -102,8 +110,16 @@ struct OptionsConfig: Codable, Equatable {
         autoDiscuss = (try? c.decodeIfPresent(Bool.self, forKey: .autoDiscuss)) ?? false
         keepSpeedOnWatchDuration = (try? c.decodeIfPresent(Bool.self, forKey: .keepSpeedOnWatchDuration)) ?? false
         autoSubmitWork = (try? c.decodeIfPresent(Bool.self, forKey: .autoSubmitWork)) ?? false
-        reviewBeforeSubmit = (try? c.decodeIfPresent(Bool.self, forKey: .reviewBeforeSubmit)) ?? false
+        // 1.3 Beta (39): a config from before build 39 gets the new default (ask = on) once.
+        let askVersion = try? c.decodeIfPresent(Int.self, forKey: .submitAskVersion)
+        if askVersion == nil {
+            reviewBeforeSubmit = true
+        } else {
+            reviewBeforeSubmit = (try? c.decodeIfPresent(Bool.self, forKey: .reviewBeforeSubmit)) ?? true
+        }
+        submitAskVersion = 39
         answerUnmarkedQuiz = (try? c.decodeIfPresent(Bool.self, forKey: .answerUnmarkedQuiz)) ?? false
+        answerOtherTasks = (try? c.decodeIfPresent(Bool.self, forKey: .answerOtherTasks)) ?? false
     }
 }
 

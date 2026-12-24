@@ -49,11 +49,20 @@ struct FeatureToggleRow: View {
 struct AnswerCacheSection: View {
     @EnvironmentObject private var app: AppModel
     let order: Int
+    /// 1.3 Beta (39) AI 设置 drawer: folded = the title row with on/off + count (the parent animates).
+    var open: Bool = true
+    var toggle: (() -> Void)?
     @State private var count = 0
     @State private var confirming = false
 
     var body: some View {
-        GlassSection(FeatureGroup.ai.title, footer: SettingsFooters.answerCache, order: order) {
+        GlassSection(toggle == nil ? FeatureGroup.ai.title : nil, footer: open ? SettingsFooters.answerCache : nil, order: order) {
+            if let toggle {
+                DrawerHeaderRow(title: AIDrawer.cache.title,
+                                summary: app.config.features.answerCache ? "开 · \(count) 题" : "关",
+                                open: open, toggle: toggle)
+            }
+            if open {
             ForEach(FeatureCatalog.entries(in: .ai), id: \.id) { entry in
                 FeatureToggleRow(entry: entry)
             }
@@ -68,6 +77,7 @@ struct AnswerCacheSection: View {
             Button("清空答案缓存", role: .destructive) { confirming = true }
                 .disabled(count == 0)
                 .cellButton()
+            }
         }
         .onAppear(perform: reload)
         .onChange(of: app.config.features.answerCache) { _, _ in reload() }

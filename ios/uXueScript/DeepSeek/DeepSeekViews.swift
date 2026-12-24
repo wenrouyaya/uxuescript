@@ -5,12 +5,19 @@ import UIKit
 /// version opens the DeepSeek page (full-screen sheet) so the user can log in once.
 struct SolverModeSection: View {
     var order: Int
+    /// 1.3 Beta (39) AI 设置 drawer: folded = the title row with the current mode only (the parent animates).
+    var open: Bool = true
+    var toggle: (() -> Void)?
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var web = DeepSeekWeb.shared
     @State private var showingPage = false
 
     var body: some View {
-        GlassSection("答题方式", footer: footer, order: order) {
+        GlassSection(toggle == nil ? "答题方式" : nil, footer: open ? footer : nil, order: order) {
+            if let toggle {
+                DrawerHeaderRow(title: AIDrawer.solver.title, summary: web.mode.title, open: open, toggle: toggle)
+            }
+            if open {
             MenuPickerRow("答题方式", selection: Binding(get: { web.mode }, set: { mode in
                 web.setMode(mode)
                 if mode == .deepseekWeb { showingPage = true }
@@ -35,6 +42,7 @@ struct SolverModeSection: View {
                     Button("重新载入 DeepSeek 页面（解除暂停）") { web.reload() }
                         .cellButton()
                 }
+            }
             }
         }
         .fullScreenCover(isPresented: $showingPage) {

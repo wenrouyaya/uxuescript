@@ -38,6 +38,10 @@ final class AppLog: ObservableObject {
     /// Live Activity's 实时题号). Set once by RunActivityController.
     static var fillProgressTap: ((String) -> Void)?
 
+    /// 1.3 Beta (39): receives the course script's `[uxs:flags?]` request (tasks.js asks for the
+    /// 「其他任务点里的题也作答」 switch); the app answers by writing `window.__uxsFlags` (App/PageFlags.swift).
+    static var flagRequestTap: (() -> Void)?
+
     @Published private(set) var entries: [LogEntry] = []
 
     private let queue = DispatchQueue(label: "top.wenrouyaya.uxs.log")
@@ -99,6 +103,7 @@ final class AppLog: ObservableObject {
         let date = Date()
         if target == "keepalive", let tap = AppLog.keepaliveTap { tap(message, date) }
         if target == "webview", message.hasPrefix("[uxs:fillProgress] "), let tap = AppLog.fillProgressTap { tap(message) }
+        if target == "webview", message.hasPrefix("[uxs:flags?]"), let tap = AppLog.flagRequestTap { tap() }
         let line = "[\(AppLog.lineFormatter.string(from: date)) \(level.name) \(target)] \(message)\n"
         queue.async { [weak self] in
             self?.handle?.write(Data(line.utf8))

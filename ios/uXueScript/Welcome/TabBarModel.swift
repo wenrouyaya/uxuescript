@@ -43,10 +43,13 @@ enum TabIconMetrics {
     static var margin: Double { (imageSize - iconSize) / 2 }
 }
 
-/// Which frame of a tab clip to show while it plays. The tab image is re-rendered at most `fps` times a
-/// second (the system bar re-lays its item on every image change, so frames are quantised and cached).
+/// Which frame of a tab clip to show while it plays. 1.3 Beta (39): every frame of every clip is rendered once
+/// ahead of time on a `fps` grid (ProMotion: 120) and playback only picks the cached image.
 enum TabIconPlayback {
-    static let fps: Double = 60
+    static let fps: Double = 120
+
+    /// Frames of a clip of `duration` seconds (icon time), frame 0 … last inclusive.
+    static func frameCount(duration: Double) -> Int { max(1, Int((duration * fps).rounded(.up)) + 1) }
 
     /// Clip time (s, in icon time) for the wall-clock time since the tap; nil once the clip is over (the rest
     /// image is shown again). `timeScale` stretches the wall clock (「舒缓动画节奏」 × 「动画速度」).

@@ -4,6 +4,8 @@ import SwiftUI
 /// or a homework by themselves, the user sees what the app filled in and decides. A stock sheet
 /// (full page: glass sections + the shared blur-in entrance); it cannot be swiped away — the user
 /// picks 「确认提交」 or 「暂不提交」, and the prompt is answered exactly once.
+/// 1.3 Beta (39) 「是否询问我提交」: same sheet (matched by the unchanged prompt title), shown as 「是否提交」
+/// with 是，提交 / 否，我自己提交; chapter quizzes no longer ask (review.js).
 struct SubmitReviewView: View {
     let prompt: PromptRequest
     let onAnswer: (Bool) -> Void
@@ -32,7 +34,7 @@ struct SubmitReviewView: View {
                 .padding(.horizontal, RowMetrics.horizontalPadding + RowMetrics.sideMargin)
                 .revealItem(.text, delay: 0)
                 if !answers.isEmpty {
-                    GlassSection("本软件填写的答案", footer: "取消后不会提交，网页上的答案会保留，用户可以逐题核对后自己提交。", order: 1) {
+                    GlassSection("本软件填写的答案", footer: "选「否」不会提交，网页上的答案会保留，可以逐题核对后自己提交。", order: 1) {
                         ForEach(Array(answers.enumerated()), id: \.offset) { _, line in
                             Text(line)
                                 .font(.subheadline)
@@ -50,7 +52,7 @@ struct SubmitReviewView: View {
             .background { AmbientBackground(animated: false) }
             .paletteTint()
             .pageEntrance()
-            .navigationTitle(SubmitReview.title)
+            .navigationTitle("是否提交")
             .navigationBarTitleDisplayMode(.inline)
         }
         .interactiveDismissDisabled(true)

@@ -9,6 +9,10 @@ import {
 } from "@injected/chaoxing/course/chapter/tasks/quiz.js";
 import { handleClassroom } from "@injected/chaoxing/course/chapter/tasks/classroom.js";
 import { handleDiscuss } from "@injected/chaoxing/course/chapter/tasks/discuss.js";
+import {
+  handleOtherQuestions,
+  otherTasksEnabled,
+} from "@injected/chaoxing/course/chapter/tasks/other.js";
 import { wait, assert, sleep } from "@injected/utils/async.js";
 import { SELECTORS } from "@injected/chaoxing/selectors.js";
 /**
@@ -128,6 +132,32 @@ export const handleTab = async (chapterDoc) => {
       console.info(
         `${taskInfo} 是讨论任务点，「讨论任务点自动回帖」未开启，跳过`,
       );
+      continue;
+    }
+
+    // uXueScript iOS 1.3 Beta (39)「其他任务点里的题也作答（实验）」（默认关闭）：
+    // 认得出题目就作答并提交，认不出照旧跳过并记日志。
+    if (type === "Other" && !debugging && (await otherTasksEnabled())) {
+      await cooldown();
+      await safeRun(async () => {
+        assert(config.hasBackend, "未开启后端服务，无法处理Other任务点");
+        const result = await handleOtherQuestions(taskDoc, container);
+        if (result === "none") {
+          console.info(
+            `${taskInfo} 是其他类型任务点，未识别到题目，跳过：${taskDoc.location.href}`,
+          );
+          return;
+        }
+        if (result === "quiz") return;
+        const done = await Promise.race([
+          taskPointComplete(container),
+          sleep(DISCUSS_COMPLETE_WAIT_MS).then(() => false),
+        ]);
+        if (!done)
+          console.warn(
+            `${taskInfo} 题目已处理，平台暂未标记完成，继续下一个任务点`,
+          );
+      }, `${taskInfo} 处理异常，自动跳过，任务点类别：${type}`);
       continue;
     }
 

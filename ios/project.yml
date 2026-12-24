@@ -9,7 +9,7 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     MARKETING_VERSION: "1.3"
-    CURRENT_PROJECT_VERSION: "38"
+    CURRENT_PROJECT_VERSION: "39"
     # Build 26: short commit hash CI builds from (xcodebuild UXS_BUILD_COMMIT=…); empty locally.
     UXS_BUILD_COMMIT: ""
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
@@ -59,6 +59,8 @@ targets:
         LSRequiresIPhoneOS: true
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
+        # 1.3 Beta (39): lets CADisplayLink run the tab icons at up to 120 Hz on ProMotion iPhones.
+        CADisableMinimumFrameDurationOnPhone: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UIBackgroundModes:
