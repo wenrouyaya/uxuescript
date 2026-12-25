@@ -681,20 +681,22 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...51).reversed()), "every build 51 → 1, newest first")
+    expect(all.map(\.build) == Array((1...52).reversed()), "every build 52 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 51 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4.1 (51)")
+    expect(ReleaseHistory.current.build == 52 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4.2 (52)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45,
-        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 from 51.
+        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 from 52.
         let expectedVersion: String
-        if release.build >= 51 {
+        if release.build >= 52 {
+            expectedVersion = "1.4.2"
+        } else if release.build >= 51 {
             expectedVersion = "1.4.1"
         } else if release.build >= 50 {
             expectedVersion = "1.4"
@@ -915,12 +917,23 @@ do {
     }
     expect(!b49.contains("你") && !b49.contains("我们") && !b49.contains("正式版"), "b49 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3.2", build: "49") == "1.3.2 (49)", "display 1.3.2 (49)")
+    // 1.4.2 (52): top-bar rewrite — declarative items, one glass surface, fixed bar,
+    // icon-only tap / entry motion; b51's known issue records its real-device findings.
+    let b52Release = ReleaseHistory.current
+    expect(b52Release.build == 52 && b52Release.title == "1.4.2 (52)" && b52Release.version == "1.4.2" && b52Release.commit == "06fed72", "b52 is 1.4.2 (52) (stores its parent)")
+    expect(b52Release.notes.count == 4, "b52 has four summary lines")
+    let b52 = (b52Release.notes + b52Release.sections.flatMap(\.items)).joined()
+    for phrase in ["1.4.2 (52)", "重写", "一层玻璃", "固定不动", "只让图标动", "声明式", "系统分享面板", "还没真机复测"] {
+        expect(b52.contains(phrase), "b52 describes \(phrase)")
+    }
+    expect(!b52.contains("你") && !b52.contains("我们") && !b52.contains("正式版"), "b52 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.4.2", build: "52") == "1.4.2 (52)", "display 1.4.2 (52)")
     // 1.4.1 (51): top-bar feedback fix — single glass pill, visible tap bounce, page entrance.
-    let b51Release = ReleaseHistory.current
+    let b51Release = ReleaseHistory.all.first { $0.build == 51 }!
     expect(b51Release.build == 51 && b51Release.title == "1.4.1 (51)" && b51Release.version == "1.4.1" && b51Release.commit == "c1ad9a3", "b51 is 1.4.1 (51) (stores its parent)")
     expect(b51Release.notes.count == 4, "b51 has four summary lines")
     let b51 = (b51Release.notes + b51Release.sections.flatMap(\.items)).joined()
-    for phrase in ["1.4.1 (51)", "两层玻璃", "弹跳", "再执行", "入场", "系统分享面板", "还没上真机复测"] {
+    for phrase in ["1.4.1 (51)", "两层玻璃", "弹跳", "再执行", "入场", "系统分享面板", "真机实测", "弹出动画", "1.4.2 (52)"] {
         expect(b51.contains(phrase), "b51 describes \(phrase)")
     }
     expect(!b51.contains("你") && !b51.contains("我们") && !b51.contains("正式版"), "b51 wording")

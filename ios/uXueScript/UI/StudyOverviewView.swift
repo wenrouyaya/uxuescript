@@ -72,21 +72,11 @@ struct StudyOverviewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            UXSTopBar(StudyOverviewText.title) {
-                UXSTopBackButton()
-            } trailing: {
-                if reading {
-                    ProgressView()
-                        .frame(width: 44, height: 44)
-                        .glassCapsule()
-                        .accessibilityLabel("正在刷新")
-                } else {
-                    UXSTopIconButton(symbol: "arrow.clockwise", label: "刷新", role: .refresh,
-                                     isEnabled: accountID != nil) {
-                        refresh()
-                    }
-                }
-            }
+            UXSTopBar(StudyOverviewText.title, leading: .back(haptic: true), trailing: reading ? [.progress] : [
+                .refresh(isEnabled: accountID != nil) {
+                    refresh()
+                },
+            ])
             GlassPageStack {
                 GlassSection(StudyOverviewText.unfinished, footer: StudyOverviewText.footer, order: 0) {
                     // One top-level VStack keeps the native picker and the list in a single GlassRow.

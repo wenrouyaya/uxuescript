@@ -6,6 +6,7 @@ struct LogView: View {
     @State private var filter = ""
     @State private var source: Source = .all
     @State private var confirmingClear = false
+    @State private var sharePayload: SharePayload?
 
     /// 全部 / 网页（页面 console）/ 保活（后台心跳诊断）.
     enum Source: String, CaseIterable, Identifiable {
@@ -29,19 +30,15 @@ struct LogView: View {
         let shownLines = Array(lines.prefix(Self.pageLimit))
         NavigationStack {
             VStack(spacing: 0) {
-                UXSTopBar("日志") {
-                    UXSTopHomeButton()
-                } trailing: {
-                    UXSTopActionPill {
-                        UXSTopShareButton(item: exportText, isEnabled: !log.entries.isEmpty)
-                        UXSTopIconButton(symbol: "trash", label: "清空日志", role: .trash,
-                                         isEnabled: !log.entries.isEmpty) {
-                            confirmingClear = true
-                        }
-                    }
-                }
+                UXSTopBar("日志", leading: .home, trailing: [
+                    .share(isEnabled: !log.entries.isEmpty) {
+                        sharePayload = SharePayload(text: exportText)
+                    },
+                    .clear(isEnabled: !log.entries.isEmpty) {
+                        confirmingClear = true
+                    },
+                ])
                 UXSTopSearchField(placeholder: "筛选日志", text: $filter)
-                    .revealItem(.card, delay: 0.02)
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 16) {
                         Picker("来源", selection: $source) {
@@ -69,6 +66,9 @@ struct LogView: View {
             }
             .workspacePage(.logs)
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(item: $sharePayload) { payload in
+                UXShareSheet(text: payload.text)
+            }
             .alert("清空日志？", isPresented: $confirmingClear) {
                 Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
                 Button("清除", role: .destructive) {
@@ -93,6 +93,11 @@ struct LogView: View {
         case .info: return .blue
         default: return .secondary
         }
+    }
+
+    private struct SharePayload: Identifiable {
+        let id = UUID()
+        let text: String
     }
 }
 

@@ -10,11 +10,7 @@ struct ProgressTabView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                UXSTopBar("进度") {
-                    UXSTopHomeButton()
-                } trailing: {
-                    EmptyView()
-                }
+                UXSTopBar("进度", leading: .home)
                 GlassPageStack {
                     if let session = app.activeSession {
                         GlassSection(nil, order: 0) {

@@ -130,11 +130,7 @@ struct AISettingsView: View {
     /// confirmation made the single expression too slow to type-check).
     private var page: some View {
         VStack(spacing: 0) {
-            UXSTopBar("AI 设置") {
-                UXSTopHomeButton()
-            } trailing: {
-                EmptyView()
-            }
+            UXSTopBar("AI 设置", leading: .home)
             GlassPageStack {
                 // 1.2 Beta (27): 「答题方式」 API / DeepSeek 网页版（实验）, default API.
                 // 1.3 Beta (39): each group is a drawer (title row + summary; tap to open / fold).

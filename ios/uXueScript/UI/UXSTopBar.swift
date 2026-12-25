@@ -1,115 +1,226 @@
 import SwiftUI
 import UIKit
 
-/// 1.4 (50): Telegram-style floating glass top bar for the native pages. The system
-/// navigation bar is hidden on these pages, so the leading home / back button, centred
-/// title and trailing glass action pill are drawn here over the page's ambient background.
-/// The 课程 web page keeps its own native `CourseToolbar` and is never touched by this.
-struct UXSTopBar<Leading: View, Trailing: View>: View {
-    let title: String
-    private let leading: Leading
-    private let trailing: Trailing
-    @Environment(\.pageReveal) private var reveal
+/// Where the top bar's single leading button goes. The bar draws its own glass surface;
+/// pages only pick the destination, so no page can add a second glass layer.
+enum UXSTopLeading {
+    case none
+    case home
+    case back(haptic: Bool)
+}
 
-    init(_ title: String, @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) {
+/// One trailing action. Values are built through the factories below; `progress` is the
+/// non-interactive loading state used by 学习总览. The bar caps the group at two items so
+/// the trailing side is either one standalone circle or one shared two-button capsule.
+struct UXSTopItem: Identifiable {
+    enum Kind: Hashable {
+        case share, clear, refresh, progress
+    }
+
+    let kind: Kind
+    var isEnabled: Bool
+    var action: () -> Void
+
+    var id: Kind { kind }
+
+    init(kind: Kind, isEnabled: Bool = true, action: @escaping () -> Void = {}) {
+        self.kind = kind
+        self.isEnabled = isEnabled
+        self.action = action
+    }
+
+    static func share(isEnabled: Bool = true, action: @escaping () -> Void) -> UXSTopItem {
+        UXSTopItem(kind: .share, isEnabled: isEnabled, action: action)
+    }
+
+    static func clear(isEnabled: Bool = true, action: @escaping () -> Void) -> UXSTopItem {
+        UXSTopItem(kind: .clear, isEnabled: isEnabled, action: action)
+    }
+
+    static func refresh(isEnabled: Bool = true, action: @escaping () -> Void) -> UXSTopItem {
+        UXSTopItem(kind: .refresh, isEnabled: isEnabled, action: action)
+    }
+
+    static var progress: UXSTopItem {
+        UXSTopItem(kind: .progress, isEnabled: false)
+    }
+}
+
+private enum UXSTopMetrics {
+    static let button: CGFloat = 44
+    static let minHeight: CGFloat = 48
+    static let side: CGFloat = 14
+    static let titlePadding: CGFloat = 58
+    static let pillInset: CGFloat = 3
+}
+
+/// 1.4.2 (52): rewritten declarative Telegram-style floating glass top bar for the native
+/// pages. The bar owns every glass surface and layout metric:
+/// - leading: one standalone circular glass button (home / back) or nothing;
+/// - trailing: zero items, one standalone glass button, or two bare icon buttons inside
+///   one shared glass capsule.
+/// The controls stay fixed where they are on page changes (no offset, scale, fade or
+/// stagger entrance). Only the glyphs animate: the leading icon gives one small pulse when
+/// a page comes in, and any button's glyph plays its keyframes on tap before the action
+/// runs. 课程 web pages keep their own native toolbar and never use this bar.
+struct UXSTopBar: View {
+    let title: String
+    let leading: UXSTopLeading
+    let trailing: [UXSTopItem]
+    @Environment(\.pageReveal) private var reveal
+    @State private var entryPulse = 0
+
+    init(_ title: String, leading: UXSTopLeading = .none, trailing: [UXSTopItem] = []) {
+        assert(trailing.count <= 2, "UXSTopBar supports at most two trailing items")
         self.title = title
-        self.leading = leading()
-        self.trailing = trailing()
+        self.leading = leading
+        self.trailing = trailing
     }
 
     var body: some View {
-        let hidden = reveal.enabled && !reveal.shown
-        // 1.4.1 (51): the controls pop in with the page entrance (transforms + opacity only;
-        // no blur over Liquid Glass). Plays per entry like the title and cards around it.
-        let entrance: Animation? = reveal.enabled && reveal.shown
-            ? .smooth(duration: MotionTiming.duration(0.45, calm: reveal.calm, speed: reveal.speed))
-                .delay(MotionTiming.stagger(0.04, calm: reveal.calm, speed: reveal.speed))
-            : nil
         ZStack {
             Text(title)
                 .font(.headline.weight(.semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .padding(.horizontal, 58)
-                .livelyText()
+                .padding(.horizontal, UXSTopMetrics.titlePadding)
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
-                leading
+                UXSTopLeadingView(leading: leading, entryPulse: entryPulse)
                 Spacer(minLength: 0)
-                trailing
+                trailingView
             }
-            .opacity(hidden ? 0 : 1)
-            .scaleEffect(hidden ? 0.88 : 1)
-            .offset(y: hidden ? -3 : 0)
-            .animation(entrance, value: reveal.shown)
         }
-        .frame(minHeight: 48)
-        .padding(.horizontal, 14)
+        .frame(minHeight: UXSTopMetrics.minHeight)
+        .padding(.horizontal, UXSTopMetrics.side)
         .padding(.top, 4)
         .padding(.bottom, 8)
-    }
-}
-
-/// The trailing glass pill that groups the page's action buttons, matching the
-/// screenshot's right-hand share / clear capsule. The pill owns the only glass surface;
-/// its buttons draw bare icons so no second circle stacks inside the capsule.
-struct UXSTopActionPill<Content: View>: View {
-    private let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
+        .onAppear {
+            if reveal.enabled && reveal.shown { entryPulse += 1 }
+        }
+        .onChange(of: reveal.shown) { _, shown in
+            if shown && reveal.enabled { entryPulse += 1 }
+        }
     }
 
-    var body: some View {
-        HStack(spacing: 0) { content }
-            .frame(height: 44)
-            .padding(.horizontal, 3)
+    @ViewBuilder
+    private var trailingView: some View {
+        if trailing.isEmpty {
+            EmptyView()
+        } else if trailing.count == 1 {
+            UXSTopItemView(item: trailing[0], standalone: true)
+        } else {
+            HStack(spacing: 0) {
+                ForEach(Array(trailing.prefix(2))) { item in
+                    UXSTopItemView(item: item, standalone: false)
+                }
+            }
+            .frame(height: UXSTopMetrics.button)
+            .padding(.horizontal, UXSTopMetrics.pillInset)
             .glassCapsule(interactive: true)
-    }
-}
-
-struct UXSTopHomeButton: View {
-    var body: some View {
-        UXSTopIconButton(symbol: "house", label: "欢迎区", role: .home) {
-            LayerModel.shared.showWelcome()
         }
     }
 }
 
-struct UXSTopBackButton: View {
-    var haptic = true
+/// Leading destination resolver: reads `dismiss` here so the action closure can just call
+/// it while `UXSTopActionButton` stays a plain fixed-geometry button.
+private struct UXSTopLeadingView: View {
+    let leading: UXSTopLeading
+    let entryPulse: Int
     @Environment(\.dismiss) private var dismiss
 
+    @ViewBuilder
     var body: some View {
-        UXSTopIconButton(symbol: "chevron.backward", label: "返回", role: .back, haptic: haptic) {
-            dismiss()
-        }
-    }
-}
-
-/// A top-bar button. Standalone controls get their own circular glass surface, applied
-/// inside the button label so the press scale moves the glass and glyph together. Buttons
-/// inside `UXSTopActionPill` pass `showsGlass: false` and rely on the pill's single surface.
-struct UXSTopIconButton: View {
-    enum Role {
-        case home, back, share, trash, refresh, plain
-
-        var haptic: UXSHapticStyle {
-            switch self {
-            case .home, .share, .plain: return .light
-            case .back: return .soft
-            case .trash: return .rigid
-            case .refresh: return .medium
+        switch leading {
+        case .none:
+            EmptyView()
+        case .home:
+            UXSTopActionButton(role: .home, standalone: true, entryPulse: entryPulse) {
+                LayerModel.shared.showWelcome()
+            }
+        case .back(let haptic):
+            UXSTopActionButton(role: .back, standalone: true, hapticEnabled: haptic, entryPulse: entryPulse) {
+                dismiss()
             }
         }
     }
+}
 
-    let symbol: String
-    let label: String
-    var role: Role = .plain
+private enum UXSTopButtonRole: Equatable {
+    case home, back, share, clear, refresh
+
+    var symbol: String {
+        switch self {
+        case .home: return "house"
+        case .back: return "chevron.backward"
+        case .share: return "square.and.arrow.up"
+        case .clear: return "trash"
+        case .refresh: return "arrow.clockwise"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .home: return "欢迎区"
+        case .back: return "返回"
+        case .share: return "分享日志"
+        case .clear: return "清空日志"
+        case .refresh: return "刷新"
+        }
+    }
+
+    var haptic: UXSHapticStyle {
+        switch self {
+        case .home, .share: return .light
+        case .back: return .soft
+        case .clear: return .rigid
+        case .refresh: return .medium
+        }
+    }
+
+    var isDestructive: Bool { self == .clear }
+}
+
+private extension UXSTopItem.Kind {
+    var role: UXSTopButtonRole {
+        switch self {
+        case .share: return .share
+        case .clear: return .clear
+        case .refresh, .progress: return .refresh
+        }
+    }
+}
+
+/// Renders one trailing item. `standalone` is true only when this is the whole trailing
+/// side: then the item owns the one circular glass surface. Inside a two-item capsule it
+/// is false, so the button draws only its glyph and the capsule's single glass shows.
+private struct UXSTopItemView: View {
+    let item: UXSTopItem
+    let standalone: Bool
+
+    @ViewBuilder
+    var body: some View {
+        if item.kind == .progress {
+            ProgressView()
+                .frame(width: UXSTopMetrics.button, height: UXSTopMetrics.button)
+                .modifier(UXSTopSurface(standalone: standalone, interactive: false))
+                .accessibilityLabel("正在刷新")
+        } else {
+            UXSTopActionButton(role: item.kind.role, isEnabled: item.isEnabled,
+                               standalone: standalone, action: item.action)
+        }
+    }
+}
+
+/// A fixed-geometry top-bar button. The glass (when standalone) lives inside the label so
+/// it stays exactly where it is; the button style adds no press scale or opacity. The
+/// glyph swaps in `UXSTopIcon` keyframes and nothing else moves.
+private struct UXSTopActionButton: View {
+    let role: UXSTopButtonRole
     var isEnabled = true
-    var haptic = true
-    var showsGlass = true
+    var standalone = true
+    var hapticEnabled = true
+    var entryPulse = 0
     let action: () -> Void
     @State private var replay = 0
     @State private var pendingWork: DispatchWorkItem?
@@ -117,7 +228,6 @@ struct UXSTopIconButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.motionClock) private var clock
 
-    /// The icon keyframes are gated by the same switch as before.
     private var iconAnimates: Bool {
         features.motion(\.symbolMotion, reduceMotion: reduceMotion)
     }
@@ -126,34 +236,32 @@ struct UXSTopIconButton: View {
         Button {
             performAction()
         } label: {
-            UXSTopIcon(symbol: symbol, replay: replay, role: role)
-                .frame(width: 44, height: 44)
+            UXSTopIcon(symbol: role.symbol, role: role, replay: replay, entryPulse: entryPulse)
+                .frame(width: UXSTopMetrics.button, height: UXSTopMetrics.button)
                 .contentShape(Circle())
-                .modifier(UXSTopButtonSurface(showsGlass: showsGlass, interactive: isEnabled))
+                .modifier(UXSTopSurface(standalone: standalone, interactive: isEnabled))
         }
-        .buttonStyle(UXSTopPressStyle())
+        .buttonStyle(UXSTopStaticButtonStyle())
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.36)
-        .accessibilityLabel(label)
+        .accessibilityLabel(role.label)
         .onDisappear {
             pendingWork?.cancel()
             pendingWork = nil
         }
     }
 
-    /// 1.4.1 (51): the old code ran the action in the same tap that started the keyframe, so
-    /// navigation, the alert, the share sheet or the loading spinner removed the icon before
-    /// any bounce was visible. Start the bounce first, then run the action at its peak; the
-    /// short lead scales with the motion clock and is skipped entirely when motion is off.
+    /// The glyph keyframes start first; the navigation / alert / refresh / share action
+    /// runs at their peak. When icon motion is off, the action fires immediately.
     private func performAction() {
         guard isEnabled, pendingWork == nil else { return }
         replay += 1
-        if haptic { UXSHaptic.play(role.haptic) }
+        if hapticEnabled { UXSHaptic.play(role.haptic) }
         guard iconAnimates else {
             action()
             return
         }
-        let lead = UXSTopTiming.actionLead(isDestructive: role == .trash, calm: clock.calm, speed: clock.speed)
+        let lead = UXSTopTiming.actionLead(isDestructive: role.isDestructive, calm: clock.calm, speed: clock.speed)
         guard lead > 0 else {
             action()
             return
@@ -167,36 +275,13 @@ struct UXSTopIconButton: View {
     }
 }
 
-/// Share uses the same top-bar button and bounce as the other actions; after the short lead
-/// it presents the native system share sheet through `UXShareSheet`.
-struct UXSTopShareButton: View {
-    let item: String
-    var isEnabled = true
-    @State private var payload: SharePayload?
-
-    var body: some View {
-        UXSTopIconButton(symbol: "square.and.arrow.up", label: "分享日志", role: .share,
-                         isEnabled: isEnabled, showsGlass: false) {
-            payload = SharePayload(text: item)
-        }
-        .sheet(item: $payload) { payload in
-            UXShareSheet(text: payload.text)
-        }
-    }
-
-    private struct SharePayload: Identifiable {
-        let id = UUID()
-        let text: String
-    }
-}
-
-private struct UXSTopButtonSurface: ViewModifier {
-    let showsGlass: Bool
+private struct UXSTopSurface: ViewModifier {
+    let standalone: Bool
     let interactive: Bool
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if showsGlass {
+        if standalone {
             content.glassCapsule(interactive: interactive)
         } else {
             content
@@ -204,19 +289,10 @@ private struct UXSTopButtonSurface: ViewModifier {
     }
 }
 
-/// Press scale for every top-bar control; off with 「全部动画」 / 「减弱动态效果」. Because
-/// the glass surface now lives inside the button label, a standalone button presses as one
-/// piece instead of shrinking only its glyph.
-private struct UXSTopPressStyle: ButtonStyle {
-    @Environment(\.features) private var features
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
+/// No visual press state on the glass or layout: the icon itself carries the motion.
+private struct UXSTopStaticButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        let on = features.motion(\.pressBounce, reduceMotion: reduceMotion)
         configuration.label
-            .scaleEffect(on && configuration.isPressed ? 0.9 : 1)
-            .opacity(configuration.isPressed ? 0.82 : 1)
-            .animation(on ? .spring(response: 0.22, dampingFraction: 0.7) : nil, value: configuration.isPressed)
     }
 }
 
@@ -226,18 +302,26 @@ private struct UXSTopIconPose {
     var rotation = 0.0
 }
 
-/// One drawn top-bar icon. Unlike SettingsIcon it is not gated by a scroll viewport:
-/// it plays only on tap (`replay`), or stays still when 「图标动效」 / 「全部动画」 /
-/// 「减弱动态效果」 is off. Transforms only — no SF Symbols effect.
-struct UXSTopIcon: View {
+private struct UXSTopEntryPose {
+    var scale = 1.0
+}
+
+/// One drawn top-bar glyph. Tap keyframes (`replay`) are the role-specific bounce; the
+/// entry keyframe (`entryPulse`, leading icon only) is a small scale pulse, never a move
+/// of the button or its glass. Both are transforms only, with no SF Symbols effect.
+private struct UXSTopIcon: View {
     let symbol: String
+    let role: UXSTopButtonRole
     let replay: Int
-    var role: UXSTopIconButton.Role = .plain
+    let entryPulse: Int
     @Environment(\.features) private var features
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.motionClock) private var clock
 
-    private var animated: Bool { features.motion(\.symbolMotion, reduceMotion: reduceMotion) }
+    private var animated: Bool {
+        features.motion(\.symbolMotion, reduceMotion: reduceMotion)
+    }
+
     private var pace: Double {
         max(0.3, MotionTiming.duration(1, calm: false, speed: clock.speed) * MotionTiming.iconPace(calm: clock.calm))
     }
@@ -255,7 +339,7 @@ struct UXSTopIcon: View {
                     } keyframes: { _ in
                         KeyframeTrack(\.scale) {
                             SpringKeyframe(0.86, duration: 0.09 * pace, spring: .bouncy(duration: 0.25))
-                            SpringKeyframe(role == .trash ? 1.1 : 1.14, duration: 0.16 * pace, spring: .bouncy(duration: 0.28))
+                            SpringKeyframe(role == .clear ? 1.1 : 1.14, duration: 0.16 * pace, spring: .bouncy(duration: 0.28))
                             SpringKeyframe(1, duration: 0.22 * pace, spring: .smooth(duration: 0.28))
                         }
                         KeyframeTrack(\.y) {
@@ -264,10 +348,18 @@ struct UXSTopIcon: View {
                         }
                         KeyframeTrack(\.rotation) {
                             SpringKeyframe(0, duration: 0.001, spring: .smooth(duration: 0.2))
-                            SpringKeyframe(role == .trash ? -10 : 0, duration: 0.1 * pace, spring: .bouncy(duration: 0.25))
-                            SpringKeyframe(role == .trash ? 8 : 0, duration: 0.16 * pace, spring: .bouncy(duration: 0.25))
-                            SpringKeyframe(role == .trash ? -4 : 0, duration: 0.16 * pace, spring: .smooth(duration: 0.25))
+                            SpringKeyframe(role == .clear ? -10 : 0, duration: 0.1 * pace, spring: .bouncy(duration: 0.25))
+                            SpringKeyframe(role == .clear ? 8 : 0, duration: 0.16 * pace, spring: .bouncy(duration: 0.25))
+                            SpringKeyframe(role == .clear ? -4 : 0, duration: 0.16 * pace, spring: .smooth(duration: 0.25))
                             SpringKeyframe(0, duration: 0.18 * pace, spring: .smooth(duration: 0.25))
+                        }
+                    }
+                    .keyframeAnimator(initialValue: UXSTopEntryPose(), trigger: entryPulse) { content, pose in
+                        content.scaleEffect(pose.scale)
+                    } keyframes: { _ in
+                        KeyframeTrack(\.scale) {
+                            SpringKeyframe(1.10, duration: 0.12 * pace, spring: .bouncy(duration: 0.22))
+                            SpringKeyframe(1, duration: 0.20 * pace, spring: .smooth(duration: 0.24))
                         }
                     }
             } else {
@@ -278,8 +370,8 @@ struct UXSTopIcon: View {
     }
 }
 
-/// Floating glass search field under the top bar (日志). It replaces the system
-/// `.searchable` field, so the filtering and export logic stay exactly where they were.
+/// Floating glass search field under the top bar (日志). It is static like the top bar:
+/// no entrance animation, no layout movement. Filtering and export logic stay unchanged.
 struct UXSTopSearchField: View {
     let placeholder: String
     @Binding var text: String
@@ -315,8 +407,8 @@ struct UXSTopSearchField: View {
     }
 }
 
-/// System share sheet wrapper for the top-bar share button. On iPad the popover gets an
-/// anchor inside its own view so presenting it never asks for a missing source view.
+/// System share sheet wrapper used by 日志's top-bar share item. On iPad the popover gets
+/// an anchor inside its own view so presenting it never asks for a missing source view.
 struct UXShareSheet: UIViewControllerRepresentable {
     let text: String
 

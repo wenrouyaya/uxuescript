@@ -19,11 +19,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack(path: $navigation.path) {
             VStack(spacing: 0) {
-                UXSTopBar("设置") {
-                    UXSTopHomeButton()
-                } trailing: {
-                    EmptyView()
-                }
+                UXSTopBar("设置", leading: .home)
                 GlassPageStack(lazy: true) {
                     ForEach(Array(SettingsPage.rootGroups.enumerated()), id: \.offset) { index, pages in
                         GlassSection(SettingsPage.rootTitles[index], explain: index == SettingsPage.rootGroups.count - 1 ? SettingsPageFooters.root : nil,
@@ -132,11 +128,7 @@ struct SettingsSubPage<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            UXSTopBar(page.title) {
-                UXSTopBackButton(haptic: false)
-            } trailing: {
-                EmptyView()
-            }
+            UXSTopBar(page.title, leading: .back(haptic: false))
             GlassPageStack(lazy: true) {
                 content
             }

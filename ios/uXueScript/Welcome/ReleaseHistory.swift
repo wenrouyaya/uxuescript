@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 52 { return "1.4.2" }
         if build >= 51 { return "1.4.1" }
         if build >= 50 { return "1.4" }
         if build >= 49 { return "1.3.2" }
@@ -97,6 +98,23 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 52, date: "2026-12-25", commit: "06fed72", notes: [
+            "顶栏这版整块重写，右侧分享和清空只剩一层玻璃",
+            "切换页面时顶栏固定不动，不再慢慢弹出或淡入",
+            "按钮点按只让图标动，玻璃按钮和胶囊留在原位",
+            "版本号升到 1.4.2 (52)",
+        ], sections: [
+            ReleaseSection(kind: .improved, items: [
+                "顶栏改成声明式结构：页面只声明需要主页或返回，以及分享、清空、刷新或加载图标，胶囊布局、玻璃、触感、点按延迟和分享弹层都由顶栏统一处理，页面不再自行拼胶囊或给内部按钮加玻璃。",
+                "切换页面、返回和切标签时，顶栏、标题、左右按钮和日志搜索条固定在原位直接出现，取消上移、缩放、淡入和错峰；点按时只有图标弹跳，主页上弹、分享上跳、清空左右摆、刷新转一下、返回轻按，圆形玻璃和胶囊不再跟着缩放。点按后先播图标动作再执行跳转、清空、刷新或打开系统分享面板，仍跟随舒缓动画节奏、动画速度和减弱动态效果。进入新页面时只有左侧主页或返回图标轻轻缩放一下，按钮和玻璃位置不动。",
+            ]),
+            ReleaseSection(kind: .fixed, items: [
+                "日志页右上角胶囊里的清空按钮不再带独立圆形玻璃，分享和清空共用整组胶囊的一层玻璃；主页、返回、刷新仍是独立圆形玻璃。1.4.1 (51) 真机反馈的双层玻璃问题解决。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "重写版还没真机复测：本地守卫、全部逻辑测试、Release 编译和 IPA 打包已通过；胶囊观感和顶栏图标动画待安装后确认。",
+            ]),
+        ]),
         BuildRelease(build: 51, date: "2026-12-25", commit: "c1ad9a3", notes: [
             "顶栏右侧胶囊不再叠出两层玻璃，分享和清空共用一层",
             "顶栏按钮点下去会先弹一下，再切页面、弹分享或清空确认",
@@ -115,7 +133,7 @@ enum ReleaseHistory {
                 "1.4 (50) 真机反馈的顶栏没有动画问题一并修好：旧版按钮点击后页面或弹窗立刻出现，弹跳来不及看到。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "修好后还没上真机复测：逻辑测试、守卫和 CI 编译已通过；新的胶囊观感和顶栏动画待安装后确认。",
+                "真机实测发现：日志页右上角胶囊里，清空按钮仍多叠了一层圆形玻璃，原因是清空按钮没有关闭单独玻璃层；顶栏切换页面时的弹出动画也被反馈认为不好看。两处在 1.4.2 (52) 重写顶栏时一并改掉；顶栏固定显示、点按图标动效和修正后的胶囊待再次确认。",
             ]),
         ]),
         BuildRelease(build: 50, date: "2026-12-25", commit: "415d637", notes: [
