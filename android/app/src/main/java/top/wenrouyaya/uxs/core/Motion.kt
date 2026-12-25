@@ -9,13 +9,18 @@ package top.wenrouyaya.uxs.core
  */
 object Motion {
     /** Bottom bar: selected icon pops a little, then springs back. */
-    const val TAB_ICON_PEAK = 1.12f
+    const val TAB_ICON_PEAK = 1.16f
     const val TAB_ICON_SETTLE_MS = 120
+    const val TAB_ICON_ROTATION_DEG = 9f
+    const val TAB_ITEM_PRESS_SCALE = 0.92f
+    const val TAB_INDICATOR_MS = 320
 
     /** Tab page switch: light fade and a small rise. */
     const val TAB_FADE_MS = 180
     const val TAB_EXIT_MS = 120
     const val TAB_SLIDE_DP = 8f
+    const val PAGE_BLUR_DP = 9f
+    const val PAGE_ENTER_SCALE = 0.97f
 
     /** Settings root <-> sub page: fade plus a short horizontal slide. */
     const val PAGE_FADE_MS = 200
@@ -31,6 +36,8 @@ object Motion {
     /** First-screen page title: fade plus a small rise, played once. */
     const val TITLE_FADE_MS = 220
     const val TITLE_RISE_DP = 6f
+    const val TITLE_BLUR_DP = 7f
+    const val DIALOG_BLUR_DP = 10f
 
     /** +distance when entering a deeper page, -distance when going back. */
     fun pageEnterOffset(forward: Boolean, distancePx: Int): Int = if (forward) distancePx else -distancePx

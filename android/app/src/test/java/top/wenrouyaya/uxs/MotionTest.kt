@@ -30,5 +30,8 @@ class MotionTest {
         assertTrue(Motion.PAGE_FADE_MS in 120..300)
         assertTrue(Motion.DIALOG_FADE_MS in 80..240)
         assertTrue(Motion.DIALOG_OUT_MS <= Motion.DIALOG_FADE_MS)
+        assertTrue(Motion.PAGE_BLUR_DP in 4f..16f)
+        assertTrue(Motion.TITLE_BLUR_DP in 3f..12f)
+        assertTrue(Motion.TAB_ITEM_PRESS_SCALE in 0.85f..0.99f)
     }
 }

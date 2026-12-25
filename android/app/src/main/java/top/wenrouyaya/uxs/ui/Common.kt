@@ -2,6 +2,7 @@ package top.wenrouyaya.uxs.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -58,6 +59,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -129,7 +131,7 @@ private fun OverlayHostItem(entry: OverlayEntry, state: OverlayHostState) {
     AnimatedVisibility(
         visible = entry.visible,
         enter = fadeIn(tween(Motion.DIALOG_FADE_MS)) +
-            scaleIn(initialScale = Motion.DIALOG_START_SCALE, animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)),
+            scaleIn(initialScale = Motion.DIALOG_START_SCALE, animationSpec = spring(dampingRatio = 0.74f, stiffness = 360f)),
         exit = fadeOut(tween(Motion.DIALOG_OUT_MS)) +
             scaleOut(targetScale = Motion.DIALOG_EXIT_SCALE, animationSpec = tween(Motion.DIALOG_OUT_MS)),
         label = "overlayDialog",
@@ -171,12 +173,16 @@ private fun DialogFrame(
     BackHandler(enabled = true) { onDismiss?.invoke() }
     val dark = isSystemInDarkTheme()
     val shape = RoundedCornerShape(28.dp)
+    val cardBlur = remember { Animatable(Motion.DIALOG_BLUR_DP) }
+    val blurPx = with(LocalDensity.current) { Motion.DIALOG_BLUR_DP.dp.toPx() }
+    LaunchedEffect(Unit) { cardBlur.animateTo(0f, tween(Motion.DIALOG_FADE_MS)) }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (dark) 0.62f else 0.32f)).blockTouches(),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (dark) 0.64f else 0.34f)).blockTouches(),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier
+                .uxsBlurLayer { cardBlur.value * blurPx }
                 .padding(20.dp)
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()

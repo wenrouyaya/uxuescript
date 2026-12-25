@@ -4,9 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -36,6 +40,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,18 +84,25 @@ fun SettingsScreen(model: AppModel, page: SettingsPage, onPage: (SettingsPage) -
     val parent = page.parent()
     BackHandler(enabled = parent != null) { parent?.let(onPage) }
     val pageSlide = with(LocalDensity.current) { Motion.PAGE_SLIDE_DP.dp.roundToPx() }
-    // 1.0 阿尔法测试版: root <-> sub page fades and slides a short distance; back plays in reverse.
+    val blurPx = with(LocalDensity.current) { Motion.PAGE_BLUR_DP.dp.toPx() }
+    val pageBlur = remember(page) { Animatable(if (page == SettingsPage.ROOT) 0f else Motion.PAGE_BLUR_DP) }
+    LaunchedEffect(page) {
+        if (page != SettingsPage.ROOT) pageBlur.animateTo(0f, tween(Motion.PAGE_FADE_MS))
+    }
+    // 1.0 Alpha 3: root <-> sub page slides with a soft scale and clears from blur; back plays in reverse.
     AnimatedContent(
         targetState = page,
         transitionSpec = {
             val forward = targetState.depth() >= initialState.depth()
             val enter = fadeIn(tween(Motion.PAGE_FADE_MS)) +
-                slideInHorizontally(tween(Motion.PAGE_FADE_MS)) { _ -> Motion.pageEnterOffset(forward, pageSlide) }
+                slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 340f)) { _ -> Motion.pageEnterOffset(forward, pageSlide) } +
+                scaleIn(initialScale = 0.985f, animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f))
             val exit = fadeOut(tween(Motion.PAGE_EXIT_MS)) +
-                slideOutHorizontally(tween(Motion.PAGE_EXIT_MS)) { _ -> Motion.pageExitOffset(forward, pageSlide) }
+                slideOutHorizontally(tween(Motion.PAGE_EXIT_MS)) { _ -> Motion.pageExitOffset(forward, pageSlide) } +
+                scaleOut(targetScale = 0.992f, animationSpec = tween(Motion.PAGE_EXIT_MS))
             enter togetherWith exit
         },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().uxsBlurLayer { pageBlur.value * blurPx },
         label = "settingsPage",
     ) { target ->
         SettingsPageContent(model, target, onPage)

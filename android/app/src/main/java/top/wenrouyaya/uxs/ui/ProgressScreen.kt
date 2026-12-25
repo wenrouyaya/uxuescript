@@ -37,6 +37,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -277,16 +279,17 @@ private fun LabeledLine(label: String, value: String) {
 
 @Composable
 fun PageTitle(text: String) {
-    // 1.0 阿尔法测试版: first-screen title fades and rises once; recycled list items show it at rest.
+    // 1.0 Alpha 3: first-screen title clears from a real blur while fading in and rising once.
     val risePx = with(LocalDensity.current) { Motion.TITLE_RISE_DP.dp.toPx() }
+    val blurPx = with(LocalDensity.current) { Motion.TITLE_BLUR_DP.dp.toPx() }
     var started by rememberSaveable(text) { mutableStateOf(false) }
-    val alpha = remember(text) { Animatable(if (started) 1f else 0f) }
+    val progress = remember(text) { Animatable(if (started) 1f else 0f) }
     LaunchedEffect(text) {
         if (started) {
-            alpha.snapTo(1f)
+            progress.snapTo(1f)
         } else {
             started = true
-            alpha.animateTo(1f, tween(Motion.TITLE_FADE_MS))
+            progress.animateTo(1f, tween(Motion.TITLE_FADE_MS))
         }
     }
     Text(
@@ -295,8 +298,11 @@ fun PageTitle(text: String) {
         modifier = Modifier
             .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 2.dp)
             .graphicsLayer {
-                this.alpha = alpha.value
-                translationY = (1f - alpha.value) * risePx
+                val p = progress.value
+                alpha = p
+                translationY = (1f - p) * risePx
+                val radius = (1f - p) * blurPx
+                renderEffect = if (radius > 0.05f) BlurEffect(radius, radius, TileMode.Clamp) else null
             },
     )
 }
