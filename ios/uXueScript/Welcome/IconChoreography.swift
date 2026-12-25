@@ -151,8 +151,8 @@ enum IconChoreography {
         "timer": IconChoreo(steps: [fx(0, .draw), fx(0.3, .rotateClockwise)], scale: [k(1, 0.55), k(0.9, 0.08), s(1.08, 0.14), s(1, 0.22)],
                             y: [k(0, 0.55), k(2, 0.08), s(-2, 0.14), s(0, 0.22)],
                             summary: "表圈逐笔画出，指针转一圈，顶上按钮被用力按下、整只表一震弹回"),
-        "speaker.slash.fill": IconChoreo(scale: squash(0.88, 1.1),
-                                         summary: "喇叭两半先向中间一夹，斜线转着落下盖住喇叭，变成静音"),
+        "speaker.slash.fill": IconChoreo(scale: squash(0.88, 1.1), y: hop(2),
+                                         summary: "喇叭两半先向中间一夹，整只图标轻跳一下，斜线转着落下盖住喇叭，变成静音"),
         "house.fill": IconChoreo(steps: [fx(0.2, .bounceUp)], y: dropIn(6), summary: "房子从上方落下，屋顶和烟囱先后落到墙上，门洞最后张开"),
         // 1.3 (46): the part drawing lives in PartIcons.swift (sunrise.fill); this entry describes it.
         "sunrise.fill": IconChoreo(steps: [fx(0.1, .bounceUp), fx(0.25, .breathe)], scale: squash(0.8, 1.15),

@@ -452,7 +452,7 @@ enum PartIconLibrary {
             part("机身", SFPhone.phoneBody, .fill, pivot: (12, 22),
                  [.sy: T(1, w(0.52), o(0.9, 0.08), sp(1, 0.32)), .sx: T(1, w(0.52), o(1.06, 0.08), sp(1, 0.32))]),
             part("灵动岛", SFPhone.phoneIsland, .fill, pivot: (12, 5.2),
-                 [.sx: T(1, w(0.08), o(2.3, 0.16), w(0.12), sp(1, 0.4)), .sy: T(1, w(0.08), o(1.9, 0.16), w(0.12), sp(1, 0.4)),
+                 [.sx: T(0.72, w(0.08), o(2.3, 0.16), w(0.12), sp(1, 0.4)), .sy: T(0.78, w(0.08), o(1.9, 0.16), w(0.12), sp(1, 0.4)),
                   .y: T(0, w(0.08), o(0.45, 0.16), w(0.12), sp(0, 0.4))]),
             part("小白条", SFPhone.phoneHomeBar, .fill, pivot: (12, 18.95), [.sx: T(1, w(0.32), o(0.25, 0.1), sp(1, 0.4))]),
         ], summary: "顶部灵动岛向两边、向下展开成实时活动，停一下再缩回胶囊，底部小白条一收再划出，机身落地一压一弹"),
@@ -704,14 +704,14 @@ enum PartIconLibrary {
         ], summary: "两个三角先后后撤再向前冲，一前一后回到原位"),
         // 1.4.3 (53): Apple SF gauge.with.needle — 完整圆环 + 水滴指针，不再塞圆点刻度；整只图标绕圆心转动时长出指针摆动。
         PartIcon(symbol: "gauge.with.needle", parts: [
-            part("表盘", [.circle(cx: 12, cy: 12, r: 8.82)], thin, [.trim: drawIn(0.4)]),
+            part("表盘", [.circle(cx: 12, cy: 12, r: 8.82)], thin, [.trim: drawIn(0.44)]),
             part("指针", [
                 .move(12, 13.44), .quad(11.6, 13.44, 11.28, 13.24), .quad(10.96, 13.04, 10.74, 12.71),
                 .line(7.54, 8.01), .quad(7.39, 7.79, 7.45, 7.61), .quad(7.51, 7.42, 7.7, 7.36),
                 .quad(7.89, 7.29, 8.1, 7.44), .line(12.82, 10.82), .quad(13.11, 11.02, 13.28, 11.32),
                 .quad(13.44, 11.63, 13.44, 12), .quad(13.44, 12.39, 13.25, 12.72), .quad(13.06, 13.05, 12.73, 13.24),
                 .quad(12.4, 13.44, 12, 13.44), .close
-            ], .fill, pivot: (12, 12), [.scale: T(0.6, w(0.16), sp(1, 0.32))]),
+            ], .fill, pivot: (12, 12), [.scale: T(0.6, w(0.2), sp(1, 0.34))]),
         ], summary: "圆环表盘逐笔画出，水滴形指针缩一下再弹回原角度"),
         // 1.4.3 (53): 按压回弹 — Apple SF hand.point.up.left.fill 原形（一整只指向手），不再用棒状手指加方块手掌。
         PartIcon(symbol: "hand.point.up.left.fill", parts: [
