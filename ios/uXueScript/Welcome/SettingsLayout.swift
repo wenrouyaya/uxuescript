@@ -73,6 +73,7 @@ enum SettingsLayout {
     static let runSection = "运行"
     static let generalSection = "读秒"
     static let automationSection = "任务点与提交"
+    static let answerFlowSection = "答题过程显示"
     static let accountsSection = "账号"
     static let masterSection = "总开关"
     static let pageMotionSection = "页面"

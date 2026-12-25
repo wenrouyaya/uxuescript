@@ -28,6 +28,13 @@ struct ManualAnswerButton: View {
     }
 }
 
+/// 1.5 (57): one streamed reasoning section (per batch) for the detailed view.
+struct ManualAnswerReasoningBlock: Identifiable, Equatable {
+    let source: String
+    var text: String
+    var id: String { source }
+}
+
 /// 1.4.5 (55): state of one account's manual 「识别本页题目并作答」 run. Kept per `AccountSession`,
 /// so switching accounts never crosses runs; views only project this state (top strip on 课程,
 /// compact docking pill on the other pages).
@@ -59,11 +66,26 @@ final class ManualAnswerController: ObservableObject {
     /// Completion is waiting for the user to come back to the 课程 page (a native prompt is open,
     /// another account is active, or the workspace is behind the welcome layer).
     @Published private(set) var awaitingReturn = false
+    /// 1.5 (57): true while a normal (automatic) task is projected through this controller.
+    @Published private(set) var isAuto = false
+    /// 1.5 (57): switches snapshotted at run start.
+    @Published private(set) var detailedReasoning = true
+    @Published private(set) var reasoningEnabled = true
+    @Published private(set) var showLiveAnswers = true
+    @Published private(set) var showFillProgress = true
+    @Published private(set) var expectPageFill = false
+    /// 1.5 (57): model started writing answers / per-batch reasoning blocks / page skipped count.
+    @Published private(set) var answering = false
+    @Published private(set) var reasoningBlocks: [ManualAnswerReasoningBlock] = []
+    @Published private(set) var skippedCount = 0
 
     private(set) var token = ""
     private var pendingReasoning = ""
+    private var pendingBlocks: [(String, String)] = []
     private var lastReasoningSource = ""
     private var flushScheduled = false
+    private var autoDismissTask: Task<Void, Never>?
+    private var autoFillTimeoutTask: Task<Void, Never>?
 
     var isActive: Bool {
         phase == .detecting || phase == .thinking || phase == .filling
@@ -84,7 +106,18 @@ final class ManualAnswerController: ObservableObject {
             return
         }
         let runToken = UUID().uuidString
+        cancelAutoTasks()
         token = runToken
+        isAuto = false
+        reasoningEnabled = true
+        detailedReasoning = session.app?.config.features.detailedReasoning ?? true
+        showLiveAnswers = session.app?.config.features.liveBatchAnswers ?? true
+        showFillProgress = true
+        expectPageFill = false
+        answering = false
+        reasoningBlocks = []
+        skippedCount = 0
+        pendingBlocks = []
         phase = .detecting
         total = 0
         filled = 0
@@ -121,6 +154,8 @@ final class ManualAnswerController: ObservableObject {
     /// Native-side dismissal of the completion / partial / failed panel; filled answers stay on the page.
     func dismiss() {
         guard !isActive else { return }
+        guard !isAuto else { autoDismiss(); return }
+        cancelAutoTasks()
         phase = .idle
         expanded = false
         awaitingReturn = false
@@ -131,16 +166,46 @@ final class ManualAnswerController: ObservableObject {
         finishedAt = nil
     }
 
-    /// Page navigation / refresh cancels the run (including a completion bar whose filled answers
-    /// just went away): late solver or script callbacks are ignored.
-    func cancel(reason: String) {
-        guard phase != .idle, phase != .submitted else { return }
-        logInfo("[识别本页题目] 已停止：\(reason)")
+    /// 1.5 (57): auto runs never wait for a submit click — they clear themselves when finished.
+    private func autoDismiss() {
+        cancelAutoTasks()
+        isAuto = false
         phase = .idle
         expanded = false
         awaitingReturn = false
         token = ""
         pendingReasoning = ""
+        pendingBlocks = []
+        lastReasoningSource = ""
+        flushScheduled = false
+        startedAt = nil
+        finishedAt = nil
+        total = 0
+        filled = 0
+        batchDone = 0
+        batchTotal = 0
+        reasoning = ""
+        reasoningBlocks = []
+        answers = []
+        skipped = []
+        skippedCount = 0
+        failure = ""
+        answering = false
+    }
+
+    /// Page navigation / refresh cancels the run (including a completion bar whose filled answers
+    /// just went away): late solver or script callbacks are ignored.
+    func cancel(reason: String) {
+        guard phase != .idle, phase != .submitted else { return }
+        logInfo("[识别本页题目] 已停止：\(reason)")
+        cancelAutoTasks()
+        isAuto = false
+        phase = .idle
+        expanded = false
+        awaitingReturn = false
+        token = ""
+        pendingReasoning = ""
+        pendingBlocks = []
         lastReasoningSource = ""
         startedAt = nil
         finishedAt = nil
@@ -149,9 +214,12 @@ final class ManualAnswerController: ObservableObject {
         batchDone = 0
         batchTotal = 0
         reasoning = ""
+        reasoningBlocks = []
         answers = []
         skipped = []
+        skippedCount = 0
         failure = ""
+        answering = false
     }
 
     /// The completion panel's 提交 button: runs the page's submit closure (existing review / submit
@@ -185,6 +253,7 @@ final class ManualAnswerController: ObservableObject {
     // MARK: Script status (bridge `manual_answer_status`)
 
     func handle(args: JSON, session: AccountSession) {
+        guard !isAuto else { return }
         guard let incoming = args["token"]?.stringValue, !token.isEmpty, incoming == token else { return }
         guard let event = args["event"]?.stringValue else { return }
         switch event {
@@ -226,12 +295,16 @@ final class ManualAnswerController: ObservableObject {
     }
 
     private func resetQuietly() {
+        cancelAutoTasks()
+        isAuto = false
         phase = .idle
         expanded = false
         awaitingReturn = false
         token = ""
         pendingReasoning = ""
+        pendingBlocks = []
         lastReasoningSource = ""
+        reasoningBlocks = []
         startedAt = nil
         finishedAt = nil
     }
@@ -260,26 +333,44 @@ final class ManualAnswerController: ObservableObject {
     }
 
     func noteSolveReturned() {
-        guard isActive else { return }
+        guard isActive, !isAuto else { return }
         flushReasoning()
         if phase == .thinking { phase = .filling }
     }
 
     func recordAnswers(_ items: [AnswerItem]) {
         guard phase != .idle, phase != .submitted else { return }
-        for item in items where !answers.contains(where: { $0.index == item.index }) {
-            answers.append(item)
+        var merged = answers
+        for item in items where !merged.contains(where: { $0.index == item.index }) {
+            merged.append(item)
         }
+        if merged.count != answers.count { answers = merged }
+    }
+
+    /// 1.5 (57): per-batch answers arrive as soon as that batch passed the self-check.
+    func recordBatchAnswers(source: String, items: [AnswerItem]) {
+        guard isActive || phase == .completed || phase == .partial else { return }
+        recordAnswers(items)
+    }
+
+    /// 1.5 (57): detailed stream only — the model moved from thinking to writing answers.
+    func contentStarted(source: String) {
+        guard isActive, detailedReasoning else { return }
+        if !answering { answering = true }
     }
 
     func appendReasoning(source: String, delta: String) {
-        guard isActive, !delta.isEmpty else { return }
+        guard isActive, reasoningEnabled, !delta.isEmpty else { return }
         if phase == .detecting { phase = .thinking }
-        if source != lastReasoningSource {
-            lastReasoningSource = source
-            pendingReasoning += (pendingReasoning.isEmpty ? "" : "\n\n") + source + "\n"
+        if detailedReasoning {
+            pendingBlocks.append((source, delta))
+        } else {
+            if source != lastReasoningSource {
+                lastReasoningSource = source
+                pendingReasoning += (pendingReasoning.isEmpty ? "" : "\n\n") + source + "\n"
+            }
+            pendingReasoning += delta
         }
-        pendingReasoning += delta
         if !flushScheduled {
             flushScheduled = true
             Task { @MainActor [weak self] in
@@ -291,10 +382,150 @@ final class ManualAnswerController: ObservableObject {
 
     private func flushReasoning() {
         flushScheduled = false
+        if detailedReasoning {
+            guard !pendingBlocks.isEmpty else { return }
+            var blocks = reasoningBlocks
+            for (source, delta) in pendingBlocks {
+                if let index = blocks.firstIndex(where: { $0.source == source }) {
+                    blocks[index].text += delta
+                } else {
+                    blocks.append(ManualAnswerReasoningBlock(source: source, text: delta))
+                }
+            }
+            pendingBlocks.removeAll()
+            // 1.5 (57): keep up to 60 000 characters, dropping the oldest text first.
+            var totalChars = blocks.reduce(0) { $0 + $1.source.count + $1.text.count + 1 }
+            while totalChars > 60_000, !blocks.isEmpty {
+                let overflow = totalChars - 60_000
+                if blocks[0].text.count <= overflow {
+                    totalChars -= blocks[0].source.count + blocks[0].text.count + 1
+                    blocks.removeFirst()
+                } else {
+                    blocks[0].text = String(blocks[0].text.dropFirst(overflow))
+                    totalChars = 60_000
+                }
+            }
+            reasoningBlocks = blocks
+            reasoning = blocks.map { "\($0.source)\n\($0.text)" }.joined(separator: "\n\n")
+            return
+        }
         guard !pendingReasoning.isEmpty else { return }
         let combined = reasoning + pendingReasoning
         pendingReasoning = ""
         reasoning = combined.count > 12_000 ? String(combined.suffix(10_000)) : combined
+    }
+
+    // MARK: 1.5 (57) automatic answer run
+
+    /// Starts projecting a normal `solve_questions` run (作业 / 考试 / 章节测验 / 讨论回帖).
+    /// Returns the run token; late callbacks from an older run are ignored.
+    @discardableResult
+    func beginAuto(total: Int, detailed: Bool, reasoning: Bool, liveAnswers: Bool,
+                   fillProgress: Bool, expectPageFill: Bool) -> String {
+        cancelAutoTasks()
+        let runToken = UUID().uuidString
+        token = runToken
+        isAuto = true
+        phase = .thinking
+        self.total = max(0, total)
+        filled = 0
+        batchDone = 0
+        batchTotal = 0
+        reasoning = ""
+        reasoningBlocks = []
+        answers = []
+        skipped = []
+        skippedCount = 0
+        failure = ""
+        expanded = false
+        awaitingReturn = false
+        startedAt = Date()
+        finishedAt = nil
+        detailedReasoning = detailed
+        reasoningEnabled = reasoning
+        showLiveAnswers = liveAnswers
+        showFillProgress = fillProgress
+        self.expectPageFill = expectPageFill
+        answering = false
+        pendingReasoning = ""
+        pendingBlocks = []
+        lastReasoningSource = ""
+        flushScheduled = false
+        return runToken
+    }
+
+    func isActiveAuto(_ runToken: String) -> Bool {
+        isAuto && isActive && token == runToken
+    }
+
+    /// Solver returned the full answer list; the page script now fills it (or the 讨论 reply is ready).
+    func autoSolverReturned(token runToken: String, answerCount: Int) {
+        guard isActiveAuto(runToken) else { return }
+        flushReasoning()
+        if !showFillProgress {
+            autoDismiss()
+            return
+        }
+        if expectPageFill {
+            phase = .filling
+            scheduleAutoFillTimeout(token: runToken)
+        } else {
+            filled = max(filled, answerCount)
+            phase = .completed
+            finishedAt = Date()
+            scheduleAutoDismiss(after: 3)
+        }
+    }
+
+    func autoSolverFailed(token runToken: String, message: String) {
+        guard isActiveAuto(runToken) else { return }
+        flushReasoning()
+        failure = message
+        phase = .failed
+        finishedAt = Date()
+        scheduleAutoDismiss(after: 6)
+    }
+
+    /// `[uxs:autoFill]` from questions/page.js (filled / total / skipped / done).
+    func autoFillProgress(filled count: Int, total pageTotal: Int, skipped: Int, done: Bool) {
+        guard isAuto, showFillProgress, phase == .filling else { return }
+        if pageTotal > 0 { total = pageTotal }
+        if count > filled { filled = min(count, max(total, count)) }
+        if skipped > skippedCount { skippedCount = skipped }
+        guard done else { return }
+        autoFillTimeoutTask?.cancel()
+        phase = skipped > 0 ? .partial : .completed
+        finishedAt = Date()
+        scheduleAutoDismiss(after: 4)
+    }
+
+    private func scheduleAutoFillTimeout(token runToken: String) {
+        autoFillTimeoutTask?.cancel()
+        autoFillTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            guard !Task.isCancelled, let self, self.isActiveAuto(runToken), self.phase == .filling else { return }
+            self.flushReasoning()
+            self.filled = max(self.filled, self.answers.count)
+            self.phase = self.skippedCount > 0 ? .partial : .completed
+            self.finishedAt = Date()
+            self.scheduleAutoDismiss(after: 4)
+        }
+    }
+
+    private func scheduleAutoDismiss(after seconds: Double) {
+        autoDismissTask?.cancel()
+        autoDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !Task.isCancelled, let self, self.isAuto, !self.isActive else { return }
+            self.autoDismiss()
+        }
+    }
+
+    private func cancelAutoTasks() {
+        autoDismissTask?.cancel()
+        autoDismissTask = nil
+        autoFillTimeoutTask?.cancel()
+        autoFillTimeoutTask = nil
     }
 }
 

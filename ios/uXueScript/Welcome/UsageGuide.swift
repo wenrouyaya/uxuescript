@@ -103,6 +103,7 @@ enum UsageGuide {
             GuideTopic(title: "网页版登录",
                        body: "建议用手机号验证码或密码登录（微信扫码需要另一台设备）。对话太长时，可以在页面里新开一个对话，再发一句话。「退出登录」会清掉本机保存的 DeepSeek 登录状态，并切回 API。"),
         ]),
+        GuideSection(title: "答题过程显示", symbol: "text.bubble.fill", topics: FeatureCatalog.guideTopics(.answerFlow)),
         GuideSection(title: "讨论自动回帖规则", symbol: "bubble.left.and.bubble.right", topics: [
             GuideTopic(title: "什么时候回帖",
                        body: "只在开了「讨论任务点自动回帖」时生效。本软件会打开讨论任务点对应的话题页，回完帖自动回章节继续；回去后不会再打开同一个话题。"),
@@ -180,6 +181,7 @@ enum SettingsFooters {
     static let motion = "只用于本软件自己的页面，课程网页不加动画；减弱动态效果时自动关闭。"
     static let liveActivity = "完成时静默收起、不响铃；后台被暂停时提示回到前台，不发通知。"
     static let answerCache = "只存通过自查的答案，日志不记答案；清空前会先确认。"
+    static let answerFlow = "自动提示、思考、批次答案、填写进度和详细思考流；默认全开，关闭后退回旧表现。"
 
     static let provider = "带图片的题需要模型支持识图；章节测验填完会自动提交。"
     static let customModels = "左滑（或长按）模型可以重命名或删除。"
@@ -195,6 +197,6 @@ enum SettingsFooters {
     static var all: [String] {
         [course, automation, accounts(limit: 10), welcome, device, general, guideRow, provider, customModels,
          builtinModels, connection, global, solverMode, deepseekLogin, progressHint, speedSheet,
-         motion, liveActivity, answerCache, StudyOverviewText.footer]
+         motion, liveActivity, answerCache, answerFlow, StudyOverviewText.footer]
     }
 }

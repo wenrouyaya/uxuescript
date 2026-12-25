@@ -193,6 +193,7 @@ export const askAiReply = async (topic) => {
       ],
       font: null,
       context: { title: topic.title },
+      origin: "discuss",
     },
     allowPartial: false,
   });

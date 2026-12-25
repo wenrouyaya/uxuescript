@@ -731,7 +731,21 @@ extension AccountSession: WKScriptMessageHandler {
             }
             let tracker = SolveTracker(accountID: id)
             var observer = tracker.observer
-            if manualAnswer.isActive {
+            let features = app.config.features
+            observer.detailedReasoning = features.detailedReasoning
+            // 1.5 (57): 手动识别走原控制器；其余自动任务在「自动答题过程提示」开启时投影到同一套悬浮层。
+            var autoRunToken: String?
+            if !manualAnswer.isActive && features.autoSolveStatus {
+                let expectFill = args["payload"]?["origin"]?.stringValue != "discuss"
+                autoRunToken = manualAnswer.beginAuto(
+                    total: folio.questionCount,
+                    detailed: features.detailedReasoning,
+                    reasoning: features.autoSolveReasoning,
+                    liveAnswers: features.liveBatchAnswers,
+                    fillProgress: features.fillProgressDisplay,
+                    expectPageFill: expectFill)
+            }
+            if manualAnswer.isActive && !manualAnswer.isAuto {
                 let manual = manualAnswer
                 let baseStarted = observer.started
                 let baseBatch = observer.batchFinished
@@ -746,7 +760,50 @@ extension AccountSession: WKScriptMessageHandler {
                 observer.reasoning = { @MainActor source, delta in
                     manual.appendReasoning(source: source, delta: delta)
                 }
+                if features.liveBatchAnswers {
+                    observer.batchAnswers = { @MainActor source, items in
+                        manual.recordBatchAnswers(source: source, items: items)
+                    }
+                }
+                if features.detailedReasoning {
+                    observer.contentStarted = { @MainActor source in
+                        manual.contentStarted(source: source)
+                    }
+                }
+            } else if let autoRunToken {
+                let manual = manualAnswer
+                let baseStarted = observer.started
+                let baseBatch = observer.batchFinished
+                observer.started = { @MainActor questions, batches in
+                    await baseStarted(questions, batches)
+                    guard manual.isActiveAuto(autoRunToken) else { return }
+                    manual.solverStarted(questions: questions, batches: batches)
+                }
+                observer.batchFinished = { @MainActor answered, failed in
+                    await baseBatch(answered, failed)
+                    guard manual.isActiveAuto(autoRunToken) else { return }
+                    manual.solverBatchFinished(answered: answered, failed: failed)
+                }
+                if features.autoSolveReasoning {
+                    observer.reasoning = { @MainActor source, delta in
+                        guard manual.isActiveAuto(autoRunToken) else { return }
+                        manual.appendReasoning(source: source, delta: delta)
+                    }
+                }
+                if features.liveBatchAnswers {
+                    observer.batchAnswers = { @MainActor source, items in
+                        guard manual.isActiveAuto(autoRunToken) else { return }
+                        manual.recordBatchAnswers(source: source, items: items)
+                    }
+                }
+                if features.detailedReasoning {
+                    observer.contentStarted = { @MainActor source in
+                        guard manual.isActiveAuto(autoRunToken) else { return }
+                        manual.contentStarted(source: source)
+                    }
+                }
             }
+            let launchedAutoToken = autoRunToken
             solvingCount += 1
             app.beginSolving()
             Task {
@@ -758,7 +815,13 @@ extension AccountSession: WKScriptMessageHandler {
                         DailyStatsStore.shared.addQuestions(self.id, answers.count)
                         if self.manualAnswer.isActive {
                             self.manualAnswer.recordAnswers(answers)
-                            self.manualAnswer.noteSolveReturned()
+                            if self.manualAnswer.isAuto {
+                                if let autoRunToken = launchedAutoToken {
+                                    self.manualAnswer.autoSolverReturned(token: autoRunToken, answerCount: answers.count)
+                                }
+                            } else {
+                                self.manualAnswer.noteSolveReturned()
+                            }
                         }
                         self.solvingCount = max(0, self.solvingCount - 1)
                         app.endSolving()
@@ -769,6 +832,10 @@ extension AccountSession: WKScriptMessageHandler {
                     logError("求解失败，耗时 \(Int(Date().timeIntervalSince(started) * 1000)) ms: \(message)")
                     await MainActor.run {
                         tracker.finish(error: message)
+                        if self.manualAnswer.isAuto, let autoRunToken = launchedAutoToken,
+                           self.manualAnswer.isActiveAuto(autoRunToken) {
+                            self.manualAnswer.autoSolverFailed(token: autoRunToken, message: message)
+                        }
                         self.solvingCount = max(0, self.solvingCount - 1)
                         app.endSolving()
                         done(.failure(error))

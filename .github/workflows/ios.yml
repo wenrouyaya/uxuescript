@@ -142,7 +142,8 @@ jobs:
           # other.js / manual-answer.js; checked in detail in the 1.3 Beta (39) block below.
           B39_INJECTED='injected/chaoxing/course/chapter/tasks\.js|injected/chaoxing/questions/review\.js|injected/chaoxing/course/chapter/tasks/other\.js|injected/chaoxing/manual-answer\.js'
           # 1.3 Beta (41): exam auto-submit / ask before submit, detection prompt, manual answer submits, page flag reader.
-          B41_INJECTED='injected/chaoxing/page-flags\.js|injected/chaoxing/exam\.js|injected/chaoxing/exam/paged\.js|injected/chaoxing/exam/submit\.js|injected/chaoxing/course/chapter/tasks/other\.js|injected/chaoxing/manual-answer\.js'
+          # 1.5 (57): questions/page.js additionally reports auto-fill progress (`[uxs:autoFill]`) through the log channel only.
+          B41_INJECTED='injected/chaoxing/page-flags\.js|injected/chaoxing/exam\.js|injected/chaoxing/exam/paged\.js|injected/chaoxing/exam/submit\.js|injected/chaoxing/course/chapter/tasks/other\.js|injected/chaoxing/manual-answer\.js|injected/chaoxing/questions/page\.js'
           # 1.3 Beta (38): the last three are upstream v2.6.1 (928f780, PR #78 / issue #77) verbatim — the only
           # injected/ changes between upstream v2.6.0 and v2.6.1. 928f780 is not in this branch's history, so
           # the files are pinned by their upstream blob ids instead.
@@ -163,7 +164,7 @@ jobs:
           test "$(git diff --name-only 656b43d HEAD -- ios/uXueScript/Web)" = "ios/uXueScript/Web/AccountSession.swift"
           # 1.4.5 (55): AccountSession gains ONLY the manual-answer controller bridge (manual_answer_status,
           # solve observer reasoning hooks, completion records, navigation cancel); WebStage and all other Web files stay untouched.
-          if git diff -U0 656b43d HEAD -- ios/uXueScript/Web/AccountSession.swift | grep -E '^[-+][^-+]' | grep -vE 'ScrollFix|pageScrollFix|^\+ *\}$|"(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)": \.bool\(options\.(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)\),$|1\.4\.5 \(55\)|manualAnswer|ManualAnswer|manual_answer_status|let manual = manualAnswer|let baseStarted = observer\.started|let baseBatch = observer\.batchFinished|let observer = tracker\.observer|observer\.(started|batchFinished|reasoning) = |manual\.solverStarted|manual\.solverBatchFinished|manual\.appendReasoning|baseStarted|baseBatch|self\.manualAnswer|^\+ *done\(\.success\(\.null\)\)$|^\+ *var observer = tracker\.observer$'; then
+          if git diff -U0 656b43d HEAD -- ios/uXueScript/Web/AccountSession.swift | grep -E '^[-+][^-+]' | grep -vE 'ScrollFix|pageScrollFix|^\+ *\}$|"(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)": \.bool\(options\.(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)\),$|1\.4\.5 \(55\)|manualAnswer|ManualAnswer|manual_answer_status|let manual = manualAnswer|let baseStarted = observer\.started|let baseBatch = observer\.batchFinished|let observer = tracker\.observer|observer\.(started|batchFinished|reasoning|batchAnswers|contentStarted|detailedReasoning) = |manual\.solverStarted|manual\.solverBatchFinished|manual\.appendReasoning|baseStarted|baseBatch|self\.manualAnswer|^\+ *done\(\.success\(\.null\)\)$|^\+ *var observer = tracker\.observer$|1\.5 \(57\)|features|autoRunToken|launchedAutoToken|expectFill|expectPageFill|beginAuto|solverReturned|solverFailed|isActiveAuto|recordBatchAnswers|contentStarted|batchAnswers|autoSolve|liveBatchAnswers|fillProgressDisplay|detailedReasoning|total: folio|^\+ *detailed:|^\+ *reasoning:|^\+ *liveAnswers:|^\+ *fillProgress:|^\+ *let manual = manualAnswer|^\+ *let base|^\+ *let launched|^\+ *var autoRunToken|^\+ *if !manualAnswer|^\+ *if manualAnswer|^\+ *\} else if let autoRunToken|^\+ *\} else|^\+ *if let autoRunToken|^\+ *guard manual|^\+ *await base|^\+ *if self\.manualAnswer|^\+ *if features\.|^\+ *let expectFill|^\+ *try\? await Task|^\+ *message: message\)$|^[-+] *\}$|^[-+] *\)$|^[-+] *$|^\+ *manual\.(solverStarted|solverBatchFinished|appendReasoning|recordBatchAnswers|contentStarted)'; then
             echo "ios/uXueScript/Web changed beyond the scroll-fix registration, 1.1 option flags and 1.4.5 (55) manual-answer hooks"; exit 1; fi
           grep -q 'case "manual_answer_status":' ios/uXueScript/Web/AccountSession.swift
           grep -q 'manualAnswer.handle(args: args, session: self)' ios/uXueScript/Web/AccountSession.swift
@@ -496,6 +497,25 @@ jobs:
             echo "ManualAnswerToolbarBadge must not add glass inside the system toolbar"; exit 1; fi
           grep -q 'enum AnswerText' ios/uXueScript/Quiz/AnswerCheck.swift
           grep -q '此问题可以这样回答' ios/uXueScript/Quiz/Prompt.swift
+          # 1.5 (57): automatic answer overlay + five switches + detailed reasoning; page.js only logs fill progress.
+          grep -q "var autoSolveStatus = true" ios/uXueScript/Welcome/Features.swift
+          grep -q "var autoSolveReasoning = true" ios/uXueScript/Welcome/Features.swift
+          grep -q "var liveBatchAnswers = true" ios/uXueScript/Welcome/Features.swift
+          grep -q "var fillProgressDisplay = true" ios/uXueScript/Welcome/Features.swift
+          grep -q "var detailedReasoning = true" ios/uXueScript/Welcome/Features.swift
+          grep -q 'enum AutoFillMessage' ios/Shared/LiveStage.swift
+          grep -q 'AppLog.autoFillTap = { \[weak app\] line in' ios/uXueScript/App/RunActivityController.swift
+          grep -q 'origin: "page"' injected/chaoxing/questions/page.js
+          grep -q 'origin: "discuss"' injected/chaoxing/course/chapter/tasks/discuss.js
+          test "$(grep -c 'uxs:autoFill' injected/chaoxing/questions/page.js)" = "1"
+          if git diff -U0 6242a74 HEAD -- injected/chaoxing/questions/page.js | grep -E '^\+[^+]' | grep -E 'location\.|window\.open|fetch\(|XMLHttpRequest|localStorage|\.click\(|setTimeout|sleep\(|submit\(|confirm\('; then
+            echo "questions/page.js: auto-fill progress only (no navigation, network, clicks or waits)"; exit 1; fi
+          if git diff -U0 6242a74 HEAD -- injected/chaoxing/course/chapter/tasks/discuss.js | grep -E '^[-+][^-+]' | grep -vE '^\+ *origin: "discuss",$|^[-+] *\}$|^[-+] *$'; then
+            echo "discuss.js: only the origin marker for the auto-answer overlay may change"; exit 1; fi
+          grep -q 'func beginAuto(total:' ios/uXueScript/UI/ManualAnswer.swift
+          grep -q 'func autoFillProgress(filled count:' ios/uXueScript/UI/ManualAnswer.swift
+          grep -q 'reasoningBlocks' ios/uXueScript/UI/ManualAnswerOverlay.swift
+          grep -q 'manual.isAuto' ios/uXueScript/UI/ManualAnswerOverlay.swift
           # 1.3 Beta (45): study overview is a native pushed page (no sheet / detents); two launch welcome switches.
           grep -q "NavigationLink {" ios/uXueScript/UI/StudyOverviewView.swift
           if grep -nE "presentationDetents|\.sheet\(" ios/uXueScript/UI/StudyOverviewView.swift | grep -vE "^[0-9]+: *//"; then echo "study overview must be a native push page"; exit 1; fi

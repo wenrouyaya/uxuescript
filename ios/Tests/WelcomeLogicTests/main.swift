@@ -681,20 +681,22 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...56).reversed()), "every build 56 → 1, newest first")
+    expect(all.map(\.build) == Array((1...57).reversed()), "every build 57 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 56 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4.6 (56)")
+    expect(ReleaseHistory.current.build == 57 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.5 (57)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45,
-        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 for 53, 1.4.4 for 54, 1.4.5 for 55, 1.4.6 from 56.
+        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 for 53, 1.4.4 for 54, 1.4.5 for 55, 1.4.6 for 56, 1.5 from 57.
         let expectedVersion: String
-        if release.build >= 56 {
+        if release.build >= 57 {
+            expectedVersion = "1.5"
+        } else if release.build >= 56 {
             expectedVersion = "1.4.6"
         } else if release.build >= 55 {
             expectedVersion = "1.4.5"
@@ -949,7 +951,7 @@ do {
     expect(ReleaseHistory.displayVersion(marketing: "1.4.5", build: "55") == "1.4.5 (55)", "display 1.4.5 (55)")
     // 1.4.6 (56): toolbar badge drops its own glass in system navigation bars; text-answer prompts
     // forbid meta lead-ins and the fill step strips them (including cached answers).
-    let b56Release = ReleaseHistory.current
+    let b56Release = ReleaseHistory.all.first { $0.build == 56 }!
     expect(b56Release.build == 56 && b56Release.title == "1.4.6 (56)" && b56Release.version == "1.4.6" && b56Release.commit == "17691a4", "b56 is 1.4.6 (56) (stores its parent)")
     expect(b56Release.notes.count == 4, "b56 has four summary lines")
     let b56 = (b56Release.notes + b56Release.sections.flatMap(\.items)).joined()
@@ -958,6 +960,16 @@ do {
     }
     expect(!b56.contains("你") && !b56.contains("我们") && !b56.contains("正式版"), "b56 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.4.6", build: "56") == "1.4.6 (56)", "display 1.4.6 (56)")
+    // 1.5 (57): auto-run thinking/answers/fill progress, detailed reasoning, five switches.
+    let b57Release = ReleaseHistory.current
+    expect(b57Release.build == 57 && b57Release.title == "1.5 (57)" && b57Release.version == "1.5" && b57Release.commit == "6242a74", "b57 is 1.5 (57) (stores its parent)")
+    expect(b57Release.notes.count == 4, "b57 has four summary lines")
+    let b57 = (b57Release.notes + b57Release.sections.flatMap(\.items)).joined()
+    for phrase in ["1.5 (57)", "自动答题过程提示", "思考过程", "填写进度", "批次答案", "详细思考流", "五个开关", "自动收起", "待真机确认"] {
+        expect(b57.contains(phrase), "b57 describes \(phrase)")
+    }
+    expect(!b57.contains("你") && !b57.contains("我们") && !b57.contains("正式版"), "b57 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.5", build: "57") == "1.5 (57)", "display 1.5 (57)")
     // 1.4.3 (53): settings badge icons redrawn from Apple SF Symbols (gauge, number, number.circle,
     // iphone.gen3, house.fill, speaker.slash.fill, hand.point.up.left.fill, hand.tap.fill), with
     // b52's known issue updated to the real-device 「双层玻璃已解决」 result, and b53's known
@@ -1736,12 +1748,13 @@ do {
     // Every switch: catalog entry, default, wording.
     let defaults = FeaturesConfig()
     let entries = FeatureCatalog.entries
-    expect(entries.count == 29, "29 switches (\(entries.count))")
+    expect(entries.count == 34, "34 switches (\(entries.count))")
     expect(Set(entries.map(\.id)).count == entries.count && Set(entries.map(\.title)).count == entries.count, "unique ids / titles")
     let offByDefault = entries.filter { !$0.defaultOn }.map(\.id).sorted()
     expect(offByDefault == ["coverParallax", "mixPlayback", "studyOverview"], "only 封面视差, 混音播放（实验） and 学习总览 default off: \(offByDefault)")
     expect(FeatureCatalog.entries(in: .motion).count == 20 && FeatureCatalog.entries(in: .liveActivity).count == 6
-           && FeatureCatalog.entries(in: .ai).count == 1 && FeatureCatalog.entries(in: .course).count == 1
+           && FeatureCatalog.entries(in: .ai).count == 1 && FeatureCatalog.entries(in: .answerFlow).count == 5
+           && FeatureCatalog.entries(in: .course).count == 1
            && FeatureCatalog.entries(in: .run).count == 1, "groups")
     for entry in entries {
         let body = entry.guideBody
@@ -1874,7 +1887,7 @@ do {
     }
 
     // Footers of this build are short; the guide covers the new rules.
-    for footer in [SettingsFooters.motion, SettingsFooters.liveActivity, SettingsFooters.answerCache, StudyOverviewText.footer] {
+    for footer in [SettingsFooters.motion, SettingsFooters.liveActivity, SettingsFooters.answerCache, SettingsFooters.answerFlow, StudyOverviewText.footer] {
         expect(footer.count <= 50, "b30 footer short: \(footer)")
     }
     let guide = UsageGuide.allText
@@ -2544,6 +2557,20 @@ do {
     }
     expect(!guide.contains("你") && !guide.contains("Telegram"), "guide wording")
     expect(SettingsFooters.welcome.contains("底栏") && SettingsFooters.welcome.count <= 50, "欢迎区与外观 footer mentions the bar")
+}
+
+do {
+    // 1.5 (57): auto-fill log parsing and the five answer-flow switches default on.
+    let line = #"[uxs:autoFill] {"type":"autoFill","filled":3,"total":12,"skipped":1,"done":false,"webview":"third-party-11111111-1111-1111-1111-111111111111"}"#
+    let parsed = AutoFillMessage.parse(line)
+    expect(parsed?.filled == 3 && parsed?.total == 12 && parsed?.skipped == 1 && parsed?.done == false
+           && parsed?.account.uuidString == "11111111-1111-1111-1111-111111111111", "auto fill progress parses")
+    expect(AutoFillMessage.parse("[uxs:autoFill] {bad") == nil && AutoFillMessage.parse("no") == nil, "bad auto fill lines ignored")
+    expect(AutoFillMessage.parse(#"[uxs:autoFill] {"type":"autoFill","filled":3,"total":12,"webview":"other"}"#) == nil, "only third-party webviews")
+    let f = FeaturesConfig()
+    expect(f.autoSolveStatus && f.autoSolveReasoning && f.liveBatchAnswers && f.fillProgressDisplay && f.detailedReasoning, "five answer-flow switches default on")
+    let old = try! JSONDecoder().decode(FeaturesConfig.self, from: Data(#"{"answerCache":false}"#.utf8))
+    expect(old.autoSolveStatus && old.autoSolveReasoning && old.liveBatchAnswers && old.fillProgressDisplay && old.detailedReasoning, "old config migrates with 1.5 switches on")
 }
 
 if failures == 0 {

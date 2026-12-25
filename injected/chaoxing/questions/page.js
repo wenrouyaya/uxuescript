@@ -16,6 +16,35 @@ export const lastFilled = [];
 /** @type {string[]} */
 const lastRejected = [];
 
+/**
+ * 1.5 (57)：自动答题填写进度，只经日志通道回报给应用（不碰页面 UI、不发起网络请求）。
+ * @param {number} filled @param {number} total @param {number} skipped @param {boolean} done
+ */
+const reportAutoFill = (filled, total, skipped, done) => {
+  try {
+    const internals =
+      /** @type {Window & {__TAURI_INTERNALS__?: {metadata?: {currentWebview?: {label?: string}}}}} */ (
+        window
+      ).__TAURI_INTERNALS__;
+    const webview = internals?.metadata?.currentWebview?.label ?? "";
+    const message = JSON.stringify({
+      type: "autoFill",
+      filled,
+      total,
+      skipped,
+      done,
+      webview,
+    });
+    const sent = invoke?.("plugin:log|log", {
+      level: 3,
+      message: `[uxs:autoFill] ${message}`,
+    });
+    if (sent && typeof sent.catch === "function") sent.catch(() => {});
+  } catch {
+    // 进度只是显示用，出错就不报。
+  }
+};
+
 /** @param {import("./folio.js").Entry[]} entries @returns {import("./folio.js").Entry[]} */
 const supportedEntries = (entries) =>
   entries.flatMap(
@@ -37,7 +66,7 @@ export const solveFolio = async (folio, allowPartial) => {
   const entries = supportedEntries(folio.entries);
   return entries.length
     ? invoke("solve_questions", {
-        payload: { ...folio, entries },
+        payload: { ...folio, entries, origin: "page" },
         allowPartial,
       })
     : [];
@@ -87,9 +116,11 @@ export const applyAnswers = async (folio, anchors, answers) => {
       kind: question.kind,
       content: answer.content,
     });
+    reportAutoFill(lastFilled.length, leaves.length, skipped.length, false);
   }
   lastRejected.length = 0;
   lastRejected.push(...rejected);
+  reportAutoFill(lastFilled.length, leaves.length, skipped.length, true);
   return skipped;
 };
 

@@ -295,6 +295,10 @@ struct AutomationSettingsPage: View {
                 // 1.3 Beta (39): experimental, default off; also shows the 课程 toolbar's 「识别本页题目并作答」.
                 optionToggle("其他任务点里的题也作答（实验）", id: "answerOtherTasks", color: .teal, value: \.answerOtherTasks)
             }
+            // 1.5 (57): 答题过程显示 (five switches, default on).
+            GlassSection(SettingsLayout.answerFlowSection, explain: SettingsFooters.answerFlow, order: 1) {
+                FeatureRows(page: .ai, section: SettingsLayout.answerFlowSection)
+            }
         }
     }
 

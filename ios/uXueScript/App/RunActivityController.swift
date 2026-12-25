@@ -160,6 +160,16 @@ final class RunActivityController {
                 MainActor.assumeIsolated { RunActivityController.shared.pageFillProgress(parsed) }
             }
         }
+        // 1.5 (57): automatic answer fill progress (questions/page.js → native overlay only).
+        AppLog.autoFillTap = { [weak app] line in
+            guard let parsed = AutoFillMessage.parse(line) else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    app?.sessions[parsed.account]?.manualAnswer.autoFillProgress(
+                        filled: parsed.filled, total: parsed.total, skipped: parsed.skipped, done: parsed.done)
+                }
+            }
+        }
         // 1.3 Beta (39): the course script asks for the 「其他任务点里的题也作答」 switch through its log.
         AppLog.flagRequestTap = { [weak app] in
             DispatchQueue.main.async {

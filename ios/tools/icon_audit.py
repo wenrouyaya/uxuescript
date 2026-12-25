@@ -236,6 +236,8 @@ for f, src in SOURCES.items():
             if mm:
                 if mm.group(1) == "run":
                     group = {"SettingsLayout.courseSection": "course", "SettingsLayout.runSection": "run"}.get(mm.group(2))
+                elif mm.group(1) == "ai":
+                    group = {"SettingsLayout.answerFlowSection": "answerFlow"}.get(mm.group(2))
                 else:
                     group = {"motion": "motion", "liveActivity": "liveActivity"}.get(mm.group(1))
             if group is None:

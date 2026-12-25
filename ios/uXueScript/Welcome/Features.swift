@@ -66,6 +66,12 @@ struct FeaturesConfig: Codable, Equatable {
     var liveQuickEnd = true
     // AI.
     var answerCache = true
+    // 1.5 (57): 答题过程显示 — all default on.
+    var autoSolveStatus = true
+    var autoSolveReasoning = true
+    var liveBatchAnswers = true
+    var fillProgressDisplay = true
+    var detailedReasoning = true
     // 课程.
     var studyOverview = false
     // 1.2 (31): 「全部动画」 master switch (off → every animation of this app off; the sub-switches keep
@@ -90,6 +96,7 @@ struct FeaturesConfig: Codable, Equatable {
         case livelyText, numberRoll, countUp, symbolMotion, haptics, glassMorph, progressRing, elasticScroll
         case zoomTransition, pressBounce, tabBlur, celebration, shimmer, listCascade, coverFlow, coverParallax
         case toastBlur, liveVideo, livePhaseIcons, liveQuickEnd, answerCache, studyOverview
+        case autoSolveStatus, autoSolveReasoning, liveBatchAnswers, fillProgressDisplay, detailedReasoning
         case allMotion, settingsIconMotion, liveQuestion, liveBackgroundPause, liveVideoRealtime, calmMotion, mixPlayback
     }
 
@@ -120,6 +127,11 @@ struct FeaturesConfig: Codable, Equatable {
         livePhaseIcons = v(.livePhaseIcons, d.livePhaseIcons)
         liveQuickEnd = v(.liveQuickEnd, d.liveQuickEnd)
         answerCache = v(.answerCache, d.answerCache)
+        autoSolveStatus = v(.autoSolveStatus, d.autoSolveStatus)
+        autoSolveReasoning = v(.autoSolveReasoning, d.autoSolveReasoning)
+        liveBatchAnswers = v(.liveBatchAnswers, d.liveBatchAnswers)
+        fillProgressDisplay = v(.fillProgressDisplay, d.fillProgressDisplay)
+        detailedReasoning = v(.detailedReasoning, d.detailedReasoning)
         studyOverview = v(.studyOverview, d.studyOverview)
         allMotion = v(.allMotion, d.allMotion)
         settingsIconMotion = v(.settingsIconMotion, d.settingsIconMotion)
@@ -159,13 +171,14 @@ struct FeaturesConfig: Codable, Equatable {
 
 /// Where a switch is shown in 设置.
 enum FeatureGroup: String, CaseIterable {
-    case motion, liveActivity, ai, course, run
+    case motion, liveActivity, ai, answerFlow, course, run
 
     var title: String {
         switch self {
         case .motion: return "动效与触感"
         case .liveActivity: return "实时活动"
         case .ai: return "本地答案缓存"
+        case .answerFlow: return "答题过程显示"
         case .course: return "学习总览"
         case .run: return "运行"
         }
@@ -305,6 +318,32 @@ enum FeatureCatalog {
                      what: "通过自查的答案会按题型、题干和选项的哈希存在本机，下次遇到一模一样的题就直接用，不再问模型。",
                      when: "想少花模型费用、少等一会儿，就开着。",
                      risk: "缓存里如果存的是错答案，会被反复使用；可以在 AI 设置里清空（会先确认），恢复出厂设置也会清空。日志只记题数，不记答案。"),
+        // 1.5 (57): 答题过程显示 (设置 › AI).
+        FeatureEntry(key: \.autoSolveStatus, id: "autoSolveStatus", title: "自动答题过程提示", symbol: "text.bubble.fill", color: "blue",
+                     group: .answerFlow, isMotion: false,
+                     what: "作业、考试、章节测验和讨论回帖等自动调用 AI 时，在课程页顶部状态条或其他页面的胶囊里显示正在思考、正在整理答案、正在填写和已填完 N 题；展开后可以查看思考过程和答案。关闭后自动任务回到原来的表现，不显示这层提示。",
+                     when: "想在自动答题时知道 AI 在做什么，就开着。",
+                     risk: "不改变原来的自动提交、复核和保存流程，也不向网页注入界面；自动完成后短暂显示就收起。"),
+        FeatureEntry(key: \.autoSolveReasoning, id: "autoSolveReasoning", title: "自动答题思考过程", symbol: "sparkles", color: "purple",
+                     group: .answerFlow, isMotion: false,
+                     what: "自动答题时以流式方式读取模型返回的思考内容，并实时显示在可展开的面板里；模型开始写答案时显示正在整理答案。",
+                     when: "想看到自动任务的思考过程，就开着。",
+                     risk: "关闭后不再为自动任务开启流式请求，只显示阶段、批次和进度；DeepSeek 网页版和模型本身不返回思考内容时没有思考可显示，不编造内容。"),
+        FeatureEntry(key: \.liveBatchAnswers, id: "liveBatchAnswers", title: "显示批次答案", symbol: "list.bullet.rectangle.portrait.fill", color: "teal",
+                     group: .answerFlow, isMotion: false,
+                     what: "每批答案通过自查返回时，立刻把题号、答案和解析列在展开面板里，不必等整页作答结束；手动识别题目也会显示。",
+                     when: "想一边思考一边核对已经返回的答案，就开着。",
+                     risk: "只是提前显示，最终仍由原来的自查和填写流程决定哪些答案会填进页面。"),
+        FeatureEntry(key: \.fillProgressDisplay, id: "fillProgressDisplay", title: "显示填写进度", symbol: "checklist", color: "green",
+                     group: .answerFlow, isMotion: false,
+                     what: "自动答题返回答案后显示正在把答案填到页面、已填多少题；页面填完时显示已填完 N 题和需人工处理题数，然后自动收起。讨论回帖会显示回答已生成。",
+                     when: "想知道答案有没有真正填进页面，就开着。",
+                     risk: "关闭后自动提示在模型返回答案时直接收起，不再显示填写阶段；网页脚本仍会正常填写和提交。"),
+        FeatureEntry(key: \.detailedReasoning, id: "detailedReasoning", title: "详细思考流", symbol: "textformat", color: "orange",
+                     group: .answerFlow, isMotion: false,
+                     what: "手动和自动答题的思考流都按批次分组显示，不再把并发批次混成一段；保留文字上限提高到约 6 万字，面板可滚动区域加大，并解析 OpenRouter reasoning_details、OpenAI Responses 推理摘要和 Gemini thought 等更多思考字段。模型开始写答案时单独显示正在整理答案。",
+                     when: "觉得思考过程太短、太乱或不够详细，就开着。",
+                     risk: "关闭后回到 1.4.6 的合并文本、约 1.2 万字保留上限和旧解析；模型或服务商不返回思考内容时，两种模式都只显示等待状态。"),
         FeatureEntry(key: \.studyOverview, id: "studyOverview", title: "学习总览", symbol: "list.bullet.rectangle.portrait.fill", color: "indigo",
                      group: .course, isMotion: false,
                      what: "「进度」页会多一张「学习总览」卡片，点开后按课程、作业、考试列出还没完成的项目。只有点「刷新」时，才用单独的隐藏网页读一次列表，不会碰正在运行的课程网页；不读姓名、学号和手机号，数据只存在本机。",

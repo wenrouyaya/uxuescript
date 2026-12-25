@@ -20,6 +20,12 @@ struct SolveObserver {
     var returned: ((_ answered: Int) async -> Void)? = nil
     /// 1.4.5 (55): streamed model reasoning (仅手动「识别本页题目」开启时传入；自动任务保持普通请求).
     var reasoning: ((_ source: String, _ delta: String) async -> Void)? = nil
+    /// 1.5 (57): one batch's answers as soon as they passed the self-check.
+    var batchAnswers: ((_ source: String, _ answers: [AnswerItem]) async -> Void)? = nil
+    /// 1.5 (57): the model started writing the answer (not thinking) for one batch.
+    var contentStarted: ((_ source: String) async -> Void)? = nil
+    /// 1.5 (57): detailed reasoning parsing (OpenRouter reasoning_details / answer stage).
+    var detailedReasoning: Bool = false
 }
 
 /// Ports of llm/protocol/{chat,responses,gemini,error}.rs, llm.rs and quiz.rs.
@@ -186,6 +192,8 @@ enum Solver {
         let requestBody = streamBody
         var content = ""
         var finalContent = ""
+        var answerStarted = false
+        let detailed = observer?.detailedReasoning == true
         let (data, response) = try await pool.sendStreaming({ jsonRequest(url: url, body: requestBody, headers: headers) }) { line in
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("data:") else { return }
@@ -193,11 +201,17 @@ enum Solver {
             guard !payload.isEmpty, payload != "[DONE]" else { return }
             guard let chunk = try? JSON.parse(Data(payload.utf8)) else { return }
             if let delta = chunk.pointer("/choices/0/delta") {
-                let reason = reasoningText(delta)
+                let reason = reasoningText(delta, detailed: detailed)
                 if !reason.isEmpty {
                     await observer?.reasoning?(source, reason)
                 }
-                if let piece = delta["content"]?.stringValue { content += piece }
+                if let piece = delta["content"]?.stringValue, !piece.isEmpty {
+                    if !answerStarted, detailed {
+                        answerStarted = true
+                        await observer?.contentStarted?(source)
+                    }
+                    content += piece
+                }
             }
             if let message = chunk.pointer("/choices/0/message/content")?.stringValue, !message.isEmpty {
                 finalContent = message
@@ -216,14 +230,27 @@ enum Solver {
         return try PromptBuilder.parseAnswerList(text)
     }
 
-    /// Only the known reasoning fields of an OpenAI-compatible chunk (string or text-part array).
-    private static func reasoningText(_ object: JSON) -> String {
+    /// Reasoning fields of an OpenAI-compatible chunk (string or text-part array). 1.5 (57) also reads
+    /// OpenRouter `reasoning_details` (summary / text) only when the 详细思考流 switch is on.
+    private static func reasoningText(_ object: JSON, detailed: Bool = false) -> String {
         for key in ["reasoning_content", "reasoning", "thinking"] {
             if let text = object[key]?.stringValue, !text.isEmpty { return text }
             if let parts = object[key]?.arrayValue {
                 let joined = parts.compactMap { $0["text"]?.stringValue ?? $0.stringValue }.joined()
                 if !joined.isEmpty { return joined }
             }
+        }
+        if detailed, let details = object["reasoning_details"]?.arrayValue {
+            let joined = details.compactMap { item -> String? in
+                if let text = item["text"]?.stringValue, !text.isEmpty { return text }
+                if let summary = item["summary"]?.stringValue, !summary.isEmpty { return summary }
+                if let parts = item["summary"]?.arrayValue {
+                    let text = parts.compactMap { $0["text"]?.stringValue ?? $0.stringValue }.joined()
+                    return text.isEmpty ? nil : text
+                }
+                return nil
+            }.joined()
+            if !joined.isEmpty { return joined }
         }
         return ""
     }
@@ -284,6 +311,8 @@ enum Solver {
         let requestBody = streamBody
         var content = ""
         var finalText = ""
+        var answerStarted = false
+        let detailed = observer?.detailedReasoning == true
         let (data, response) = try await pool.sendStreaming({ jsonRequest(url: url, body: requestBody, headers: headers) }) { line in
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("data:") else { return }
@@ -291,7 +320,11 @@ enum Solver {
             guard !payload.isEmpty, payload != "[DONE]" else { return }
             guard let event = try? JSON.parse(Data(payload.utf8)) else { return }
             let type = event["type"]?.stringValue ?? ""
-            if type == "response.output_text.delta", let delta = event["delta"]?.stringValue {
+            if type == "response.output_text.delta", let delta = event["delta"]?.stringValue, !delta.isEmpty {
+                if !answerStarted, detailed {
+                    answerStarted = true
+                    await observer?.contentStarted?(source)
+                }
                 content += delta
             } else if type.contains("reasoning"), let delta = event["delta"]?.stringValue, !delta.isEmpty {
                 await observer?.reasoning?(source, delta)
@@ -371,6 +404,8 @@ enum Solver {
                                              pool: RequestPool, source: String, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         let requestBody = body
         var content = ""
+        var answerStarted = false
+        let detailed = observer?.detailedReasoning == true
         let (data, response) = try await pool.sendStreaming({ jsonRequest(url: url, body: requestBody, headers: headers) }) { line in
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("data:") else { return }
@@ -383,6 +418,10 @@ enum Solver {
                 if part["thought"]?.boolValue == true {
                     await observer?.reasoning?(source, text)
                 } else {
+                    if !answerStarted, detailed {
+                        answerStarted = true
+                        await observer?.contentStarted?(source)
+                    }
                     content += text
                 }
             }
@@ -553,7 +592,10 @@ enum Solver {
                 collected[offset] = result
                 if let observer {
                     switch result {
-                    case .success(let items): await observer.batchFinished(items.answers.count, items.answers.isEmpty)
+                    case .success(let items):
+                        await observer.batchFinished(items.answers.count, items.answers.isEmpty)
+                        let batch = batches[offset]
+                        await observer.batchAnswers?("第 \(batch.firstID)–\(batch.lastID) 题", items.answers)
                     case .failure: await observer.batchFinished(0, true)
                     }
                 }

@@ -433,3 +433,37 @@ enum LivePause {
         return nil
     }
 }
+
+/// 1.5 (57): the page's answer-fill progress. questions/page.js logs
+/// `[uxs:autoFill] {"type":"autoFill","filled":3,"total":12,"skipped":1,"done":false,"webview":"third-party-<id>"}`
+/// after each real fill and once with `"done":true` at the end; the app only displays it, never changes filling.
+enum AutoFillMessage {
+    static let prefix = "[uxs:autoFill] "
+    static let labelPrefix = "third-party-"
+
+    struct Parsed: Equatable {
+        var account: UUID
+        var filled: Int
+        var total: Int
+        var skipped: Int
+        var done: Bool
+    }
+
+    static func parse(_ line: String) -> Parsed? {
+        guard line.hasPrefix(prefix) else { return nil }
+        let body = line.dropFirst(prefix.count)
+        guard let data = body.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              object["type"] as? String == "autoFill",
+              let label = object["webview"] as? String, label.hasPrefix(labelPrefix),
+              let account = UUID(uuidString: String(label.dropFirst(labelPrefix.count))),
+              let filled = (object["filled"] as? NSNumber)?.intValue,
+              let total = (object["total"] as? NSNumber)?.intValue,
+              filled >= 0, total >= 0 else { return nil }
+        return Parsed(account: account,
+                      filled: filled,
+                      total: total,
+                      skipped: (object["skipped"] as? NSNumber)?.intValue ?? 0,
+                      done: object["done"] as? Bool ?? false)
+    }
+}
