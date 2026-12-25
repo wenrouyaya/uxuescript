@@ -31,7 +31,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .run: return "play.circle.fill"
         case .ai: return "brain.head.profile"
         case .motion: return "wand.and.stars.inverse"
-        case .liveActivity: return "platter.filled.top.iphone"
+        case .liveActivity: return "iphone.gen3"
         case .welcome: return "paintbrush.fill"
         case .privacy: return "lock.shield.fill"
         case .about: return "info.circle.fill"

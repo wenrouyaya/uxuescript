@@ -321,7 +321,7 @@ enum FeatureCatalog {
                      what: "设置、关于、使用说明和进度页的图标各有一小段动作：图标由本软件自己按线条画成，几个部件分开动（画线、弹出、摆动、旋转、展开），错开节奏，播完回到原样。图标真正滚进屏幕才播一次，开关这一行时也会再播一次。图标不接点按，点一行就是执行这一行。",
                      when: "喜欢设置页更生动一点，就开着。",
                      risk: "只播屏幕上看得到的图标，每段约 1 秒；关掉后图标保持静止。"),
-        FeatureEntry(key: \.liveQuestion, id: "liveQuestion", title: "实时题号", symbol: "list.number", color: "green",
+        FeatureEntry(key: \.liveQuestion, id: "liveQuestion", title: "实时题号", symbol: "number.circle", color: "green",
                      group: .liveActivity, isMotion: false,
                      what: "作业和考试作答时，灵动岛显示已填写的题数「12/40」，展开和锁屏显示「已答 12 题 · 还差 28 题」和进度条。从 0 开始，只数真正填进页面的题；跳过或需要人工处理的题不算。考试逐题填写时每填一题加一；作业整页填写，填完一次更新。",
                      when: "想在锁屏上看到答了多少题，就开着。",

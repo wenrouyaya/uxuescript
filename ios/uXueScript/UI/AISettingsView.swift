@@ -456,7 +456,7 @@ struct AISettingsView: View {
                     .multilineTextAlignment(.trailing)
                     .onSubmit(saveGeneral)
             } label: {
-                SettingsIcon("请求并发数", symbol: "gauge.with.dots.needle.67percent", color: .teal)
+                SettingsIcon("请求并发数", symbol: "gauge.with.needle", color: .teal)
             }
             .iconRow()
             LabeledContent {
@@ -466,7 +466,7 @@ struct AISettingsView: View {
                     .multilineTextAlignment(.trailing)
                     .onSubmit(saveGeneral)
             } label: {
-                SettingsIcon("每批题数", symbol: "list.number", color: .orange)
+                SettingsIcon("每批题数", symbol: "number", color: .orange)
             }
             .iconRow()
             Button("保存") {

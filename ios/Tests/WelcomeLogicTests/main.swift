@@ -681,20 +681,22 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...52).reversed()), "every build 52 → 1, newest first")
+    expect(all.map(\.build) == Array((1...53).reversed()), "every build 53 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 52 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4.2 (52)")
+    expect(ReleaseHistory.current.build == 53 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4.3 (53)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45,
-        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 from 52.
+        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 from 53.
         let expectedVersion: String
-        if release.build >= 52 {
+        if release.build >= 53 {
+            expectedVersion = "1.4.3"
+        } else if release.build >= 52 {
             expectedVersion = "1.4.2"
         } else if release.build >= 51 {
             expectedVersion = "1.4.1"
@@ -917,13 +919,29 @@ do {
     }
     expect(!b49.contains("你") && !b49.contains("我们") && !b49.contains("正式版"), "b49 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3.2", build: "49") == "1.3.2 (49)", "display 1.3.2 (49)")
+    // 1.4.3 (53): settings badge icons redrawn from Apple SF Symbols (gauge, number, number.circle,
+    // iphone.gen3, house.fill, speaker.slash.fill, hand.point.up.left.fill, hand.tap.fill), with
+    // b52's known issue updated to the real-device 「双层玻璃已解决」 result.
+    let b53Release = ReleaseHistory.current
+    expect(b53Release.build == 53 && b53Release.title == "1.4.3 (53)" && b53Release.version == "1.4.3" && b53Release.commit == "c7a1da1", "b53 is 1.4.3 (53) (stores its parent)")
+    expect(b53Release.notes.count == 4, "b53 has four summary lines")
+    let b53 = (b53Release.notes + b53Release.sections.flatMap(\.items)).joined()
+    for phrase in ["1.4.3 (53)", "苹果", "gauge.with.needle", "number.circle", "iphone.gen3", "speaker.slash.fill", "house.fill", "还没真机复测"] {
+        expect(b53.contains(phrase), "b53 describes \(phrase)")
+    }
+    expect(!b53.contains("你") && !b53.contains("我们") && !b53.contains("正式版"), "b53 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.4.3", build: "53") == "1.4.3 (53)", "display 1.4.3 (53)")
+    expect(PartIconLibrary.icon("iphone.gen3") != nil && PartIconLibrary.icon("gauge.with.needle") != nil && PartIconLibrary.icon("number.circle") != nil, "new Apple symbols are part-drawn")
+    expect(PartIconLibrary.icon("house.fill")?.parts.count == 4 && PartIconLibrary.icon("speaker.slash.fill")?.parts.count == 3, "house and speaker keep parts")
+    expect(PartIconLibrary.icon("hand.point.up.left.fill")?.parts.count == 2 && PartIconLibrary.icon("hand.tap.fill")?.parts.count == 2, "hand icons keep a transient ring / ripple")
+    expect(PartIconLibrary.rootSymbols.contains("iphone.gen3"), "live activity root uses iphone.gen3")
     // 1.4.2 (52): top-bar rewrite — declarative items, one glass surface, fixed bar,
-    // icon-only tap / entry motion; b51's known issue records its real-device findings.
-    let b52Release = ReleaseHistory.current
+    // icon-only tap / entry motion; its known issue records the real-device finding.
+    let b52Release = ReleaseHistory.all.first { $0.build == 52 }!
     expect(b52Release.build == 52 && b52Release.title == "1.4.2 (52)" && b52Release.version == "1.4.2" && b52Release.commit == "06fed72", "b52 is 1.4.2 (52) (stores its parent)")
     expect(b52Release.notes.count == 4, "b52 has four summary lines")
     let b52 = (b52Release.notes + b52Release.sections.flatMap(\.items)).joined()
-    for phrase in ["1.4.2 (52)", "重写", "一层玻璃", "固定不动", "只让图标动", "声明式", "系统分享面板", "还没真机复测"] {
+    for phrase in ["1.4.2 (52)", "重写", "一层玻璃", "固定不动", "只让图标动", "声明式", "系统分享面板", "双层玻璃已解决", "1.4.3 (53)"] {
         expect(b52.contains(phrase), "b52 describes \(phrase)")
     }
     expect(!b52.contains("你") && !b52.contains("我们") && !b52.contains("正式版"), "b52 wording")
@@ -1918,7 +1936,7 @@ do {
         expect(SettingsSymbols.fixedRows[id] != nil, "row \(id) has an icon")
     }
     expect(IconChoreography.choreo("info.circle.fill")!.steps.map(\.fx) == [.draw, .bounceDown], "关于: stem draws, dot drops and bounces")
-    expect(IconChoreography.choreo("gauge.with.dots.needle.67percent")!.rotation.contains { $0.value > 0 } && IconChoreography.choreo("gauge.with.dots.needle.67percent")!.rotation.contains { $0.value < 0 }, "needle overshoots")
+    expect(IconChoreography.choreo("gauge.with.needle")!.rotation.contains { $0.value > 0 } && IconChoreography.choreo("gauge.with.needle")!.rotation.contains { $0.value < 0 }, "needle overshoots")
 
     // 实时题号 — 1.2 (32): questions actually FILLED so far, 「已答 n 题 · 还差 m−n 题」, compact n/m.
     let exam = LiveQuestion.make(step: "填写第 12/40 题", pageFilled: 0, pageTotal: 0)

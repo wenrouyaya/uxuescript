@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 53 { return "1.4.3" }
         if build >= 52 { return "1.4.2" }
         if build >= 51 { return "1.4.1" }
         if build >= 50 { return "1.4" }
@@ -98,6 +99,24 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 53, date: "2026-12-25", commit: "c7a1da1", notes: [
+            "设置图标按苹果原形重新画了一遍，拥挤的仪表盘和数字列表都换掉了",
+            "实时活动换成苹果自带的小 iPhone，自动静音和旧版主页也改用官方轮廓",
+            "动画仍按原来的分部件节奏走，图标会动，界面布局和帧率没有动",
+            "版本号升到 1.4.3 (53)",
+        ], sections: [
+            ReleaseSection(kind: .improved, items: [
+                "请求并发数改用 Apple SF Symbols 的 gauge.with.needle：完整圆环配水滴形指针，原来挤在表盘里的四个圆点和轴心去掉；同一符号也用于视频倍速。每批题数改用 number（单个井号），实时题号改用 number.circle（圆环加井号），数字滚动保持原样。",
+                "实时活动设置页和使用说明改成 Apple iphone.gen3 小 iPhone 原形：机身环、标准灵动岛和底部小白条都按官方轮廓分开画。自动静音改用 Apple speaker.slash.fill 的喇叭上下两半和独立斜线；使用旧版主页改用 Apple house.fill 的墙体、屋顶、烟囱和门洞；按压回弹与触感反馈改用 Apple 指向手轮廓，去掉棒状手指和方块手掌。",
+                "这些图标继续使用原来的分部件动画和舒缓节奏：仪表盘圆环画出、指针摆动，实时活动的灵动岛向两边展开再缩回，房子分层落下后开出圆角门洞，喇叭两半夹一下、斜线转着落下。动画时长、帧率和管线与其他设置图标一致，界面布局没有改动。",
+            ]),
+            ReleaseSection(kind: .fixed, items: [
+                "复查设置徽章时顺手把按压回弹和触感反馈两只仍然像棒状手指配方块手掌的图标换回 Apple 原形，其余图标没有发现明显拥挤或轮廓不合理的情况。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "图标重画后还没真机复测：Apple 官方轮廓、图标审计和本地守卫已检查，实际动画手感待安装后确认。",
+            ]),
+        ]),
         BuildRelease(build: 52, date: "2026-12-25", commit: "06fed72", notes: [
             "顶栏这版整块重写，右侧分享和清空只剩一层玻璃",
             "切换页面时顶栏固定不动，不再慢慢弹出或淡入",
@@ -109,10 +128,10 @@ enum ReleaseHistory {
                 "切换页面、返回和切标签时，顶栏、标题、左右按钮和日志搜索条固定在原位直接出现，取消上移、缩放、淡入和错峰；点按时只有图标弹跳，主页上弹、分享上跳、清空左右摆、刷新转一下、返回轻按，圆形玻璃和胶囊不再跟着缩放。点按后先播图标动作再执行跳转、清空、刷新或打开系统分享面板，仍跟随舒缓动画节奏、动画速度和减弱动态效果。进入新页面时只有左侧主页或返回图标轻轻缩放一下，按钮和玻璃位置不动。",
             ]),
             ReleaseSection(kind: .fixed, items: [
-                "日志页右上角胶囊里的清空按钮不再带独立圆形玻璃，分享和清空共用整组胶囊的一层玻璃；主页、返回、刷新仍是独立圆形玻璃。1.4.1 (51) 真机反馈的双层玻璃问题解决。",
+                "日志页右上角胶囊里的清空按钮不再带独立圆形玻璃，分享和清空共用整组胶囊的一层玻璃；主页、返回、刷新仍是独立圆形玻璃。1.4.2 (52) 真机确认双层玻璃已解决。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "重写版还没真机复测：本地守卫、全部逻辑测试、Release 编译和 IPA 打包已通过；胶囊观感和顶栏图标动画待安装后确认。",
+                "1.4.2 (52) 真机安装后确认日志页胶囊的双层玻璃已解决；其余观感与动画反馈在 1.4.3 (53) 继续跟进。",
             ]),
         ]),
         BuildRelease(build: 51, date: "2026-12-25", commit: "c1ad9a3", notes: [

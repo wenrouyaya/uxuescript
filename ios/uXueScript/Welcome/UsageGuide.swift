@@ -120,7 +120,7 @@ enum UsageGuide {
             GuideTopic(title: "页面入场动画、动画速度与背景流动",
                        body: "「页面入场动画」让卡片和文字挨个浮出来，「动画速度」管它快慢，「背景流动」让背景的彩色渐变慢慢流；三项默认开启（动画速度默认「标准」），都受「全部动画」管。觉得晃眼或者耗电，可以关掉。"),
         ] + FeatureCatalog.motionSubEntries.map { GuideTopic(title: $0.title, body: $0.guideBody) }),
-        GuideSection(title: "实时活动", symbol: "platter.filled.top.iphone", topics: [
+        GuideSection(title: "实时活动", symbol: "iphone.gen3", topics: [
             GuideTopic(title: "共同说明",
                        body: "运行中，灵动岛和锁屏会显示实时进度：课程名、账号、第几章、任务点、视频进度、课程进度和今日统计（只显示本软件实际记到的数字）。可以在系统「设置 › uXueScript › 实时活动」里整体关掉。"),
             GuideTopic(title: "任务结束后",
