@@ -692,9 +692,11 @@ do {
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45,
-        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 for 53, 1.4.4 for 54, 1.4.5 from 55.
+        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 for 53, 1.4.4 for 54, 1.4.5 for 55, 1.4.6 from 56.
         let expectedVersion: String
-        if release.build >= 55 {
+        if release.build >= 56 {
+            expectedVersion = "1.4.6"
+        } else if release.build >= 55 {
             expectedVersion = "1.4.5"
         } else if release.build >= 54 {
             expectedVersion = "1.4.4"
