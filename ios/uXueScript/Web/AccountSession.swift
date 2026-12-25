@@ -141,6 +141,8 @@ final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
 @MainActor
 final class AccountSession: NSObject, ObservableObject, Identifiable {
     let id: UUID
+    /// 1.4.5 (55): per-account manual 「识别本页题目并作答」 run state (status strip / reasoning / answers).
+    let manualAnswer = ManualAnswerController()
     let webView: WKWebView
     weak var app: AppModel?
 
@@ -240,12 +242,14 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     // MARK: Toolbar navigation (commands/webview.rs + navigation.rs): clears the task session.
 
     func goHome(_ url: URL) {
+        manualAnswer.cancel(reason: "已回到主页")
         RunActivityController.shared.markStopped(id)
         task.clear()
         load(url)
     }
 
     func reload() {
+        manualAnswer.cancel(reason: "页面已刷新")
         RunActivityController.shared.markStopped(id)
         task.clear()
         if webView.url == nil, let current = history.current {
@@ -256,6 +260,7 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     }
 
     func goBack() {
+        manualAnswer.cancel(reason: "页面已后退")
         RunActivityController.shared.markStopped(id)
         task.clear()
         guard let url = history.back() else { return }
@@ -263,6 +268,7 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     }
 
     func goForward() {
+        manualAnswer.cancel(reason: "页面已前进")
         RunActivityController.shared.markStopped(id)
         task.clear()
         guard let url = history.forward() else { return }
@@ -694,6 +700,10 @@ extension AccountSession: WKScriptMessageHandler {
             app.refreshRunningState()
             done(.success(.null))
 
+        case "manual_answer_status":
+            manualAnswer.handle(args: args, session: self)
+            done(.success(.null))
+
         case "solve_questions":
             let allowPartial = args["allowPartial"]?.boolValue ?? false
             let folio: Folio
@@ -720,7 +730,23 @@ extension AccountSession: WKScriptMessageHandler {
             default: break
             }
             let tracker = SolveTracker(accountID: id)
-            let observer = tracker.observer
+            var observer = tracker.observer
+            if manualAnswer.isActive {
+                let manual = manualAnswer
+                let baseStarted = observer.started
+                let baseBatch = observer.batchFinished
+                observer.started = { @MainActor questions, batches in
+                    await baseStarted(questions, batches)
+                    manual.solverStarted(questions: questions, batches: batches)
+                }
+                observer.batchFinished = { @MainActor answered, failed in
+                    await baseBatch(answered, failed)
+                    manual.solverBatchFinished(answered: answered, failed: failed)
+                }
+                observer.reasoning = { @MainActor source, delta in
+                    manual.appendReasoning(source: source, delta: delta)
+                }
+            }
             solvingCount += 1
             app.beginSolving()
             Task {
@@ -730,6 +756,10 @@ extension AccountSession: WKScriptMessageHandler {
                     await MainActor.run {
                         tracker.finish(error: nil)
                         DailyStatsStore.shared.addQuestions(self.id, answers.count)
+                        if self.manualAnswer.isActive {
+                            self.manualAnswer.recordAnswers(answers)
+                            self.manualAnswer.noteSolveReturned()
+                        }
                         self.solvingCount = max(0, self.solvingCount - 1)
                         app.endSolving()
                         done(.success(.array(answers.map { $0.json })))
@@ -776,6 +806,9 @@ extension AccountSession: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if manualAnswer.isVisible {
+            manualAnswer.cancel(reason: "页面已刷新或跳转")
+        }
         isLoading = true
     }
 

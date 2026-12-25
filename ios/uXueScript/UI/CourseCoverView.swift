@@ -49,6 +49,12 @@ struct CourseCoverView: View {
         // Build 21: the cover's own items float in like every native page, each time the cover is in
         // front (课程 selected in the workspace). Only the cover — the web page below is untouched.
         .pageEntrance(active: layer.layer == .workspace && app.selectedTab == .course)
+        // 1.4.5 (55): 封面盖住课程页时，识别本页题目胶囊落在封面底部标签栏上方。
+        .overlay(alignment: .bottom) {
+            if let session = app.activeSession {
+                ManualAnswerDock(session: session, placement: .bottomCenter)
+            }
+        }
     }
 }
 

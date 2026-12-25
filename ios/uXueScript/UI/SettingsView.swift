@@ -38,6 +38,12 @@ struct SettingsView: View {
                 }
             }
             .workspacePage(.settings)
+            // 1.4.5 (55): 设置首页顶栏右侧空闲区放识别本页题目胶囊；推入子页后改由系统导航栏右侧显示。
+            .overlay(alignment: .topTrailing) {
+                if navigation.path.isEmpty, let session = app.activeSession {
+                    ManualAnswerDock(session: session, placement: .topBarTrailing)
+                }
+            }
             .pageVisitScope(trigger: rootEntryToken)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SettingsPage.self) { page in
@@ -117,6 +123,7 @@ struct SettingsNavRow: View {
 /// Shared frame of every sub-page: lazy lightweight stack, static background, the shared entrance,
 /// one visit per appearance (icons / first title play once per visit).
 struct SettingsSubPage<Content: View>: View {
+    @EnvironmentObject private var app: AppModel
     let page: SettingsPage
     var content: Content
     @Environment(\.settingsEntryToken) private var entryToken
@@ -140,6 +147,14 @@ struct SettingsSubPage<Content: View>: View {
         .navigationTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        // 1.4.5 (55): 系统导航栏右侧空闲位显示识别本页题目状态。
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if let session = app.activeSession {
+                    ManualAnswerToolbarBadge(session: session)
+                }
+            }
+        }
     }
 }
 

@@ -137,4 +137,61 @@ final class RequestPool {
             retry += 1
         }
     }
+
+    /// 1.4.5 (55): streaming variant of `send`, used only by the manual 识别本页题目 run when the
+    /// provider returns model reasoning. Same concurrency slots, serial 429 shrink / Retry-After
+    /// and cooldown as `send`; each SSE line is handed to `onLine` as it arrives, while the raw
+    /// body is also kept so error messages and non-stream JSON responses still work.
+    func sendStreaming(_ build: () -> URLRequest,
+                       onLine: @escaping (String) async throws -> Void) async throws -> (Data, HTTPURLResponse) {
+        let maxRetries = 3
+        var retry = 0
+        while true {
+            await slots.acquire()
+            let usesSerial = serial.isSet
+            if usesSerial { await serialSlot.acquire() }
+            do {
+                await cooldown.wait()
+                let (bytes, response) = try await session.bytes(for: build())
+                guard let http = response as? HTTPURLResponse else {
+                    throw QuizError("模型服务返回了无效响应")
+                }
+                if http.statusCode == 429 {
+                    if usesSerial { await serialSlot.release() }
+                    await slots.release()
+                    let header = http.value(forHTTPHeaderField: "Retry-After")?.trimmingCharacters(in: .whitespaces)
+                    let delay: TimeInterval
+                    if let header, let seconds = UInt64(header) {
+                        delay = TimeInterval(seconds)
+                    } else {
+                        delay = TimeInterval(1 << retry)
+                    }
+                    await cooldown.postpone(delay)
+                    shrink()
+                    if retry == maxRetries {
+                        return (Data(), http)
+                    }
+                    logWarn("触发 API 限流 (429)，将在 \(delay)s 后进行第 \(retry + 1)/\(maxRetries) 次重试...")
+                    retry += 1
+                    continue
+                }
+                var raw = Data()
+                if (200..<300).contains(http.statusCode) {
+                    for try await line in bytes.lines {
+                        raw.append(Data((line + "\n").utf8))
+                        try await onLine(line)
+                    }
+                } else {
+                    for try await byte in bytes { raw.append(byte) }
+                }
+                if usesSerial { await serialSlot.release() }
+                await slots.release()
+                return (raw, http)
+            } catch {
+                if usesSerial { await serialSlot.release() }
+                await slots.release()
+                throw error
+            }
+        }
+    }
 }

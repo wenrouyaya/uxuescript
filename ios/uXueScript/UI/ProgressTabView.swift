@@ -47,6 +47,12 @@ struct ProgressTabView: View {
                 }
             }
             .workspacePage(.progress)
+            // 1.4.5 (55): 识别本页题目紧凑胶囊放在固定顶栏右侧空闲区。
+            .overlay(alignment: .topTrailing) {
+                if let session = app.activeSession {
+                    ManualAnswerDock(session: session, placement: .topBarTrailing)
+                }
+            }
             .pageVisitScope()
             .toolbar(.hidden, for: .navigationBar)
         }

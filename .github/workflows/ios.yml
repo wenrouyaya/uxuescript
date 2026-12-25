@@ -161,8 +161,12 @@ jobs:
           if git diff -U0 8819833 HEAD -- injected/chaoxing/runtime.js | grep -E '^[-+][^-+]' | grep -vE 'autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz|flags|unknown|Record<string|^\+ *\);?$|^\+ *\*/$|^\+ *(/\*\*|//).*$|^\+ *$'; then
             echo "runtime.js changed beyond the 1.1 option flags"; exit 1; fi
           test "$(git diff --name-only 656b43d HEAD -- ios/uXueScript/Web)" = "ios/uXueScript/Web/AccountSession.swift"
-          if git diff -U0 656b43d HEAD -- ios/uXueScript/Web | grep -E '^[-+][^-+]' | grep -vE 'ScrollFix|pageScrollFix|^\+ *\}$|"(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)": \.bool\(options\.(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)\),$'; then
-            echo "ios/uXueScript/Web changed beyond the scroll-fix registration and the 1.1 option flags"; exit 1; fi
+          # 1.4.5 (55): AccountSession gains ONLY the manual-answer controller bridge (manual_answer_status,
+          # solve observer reasoning hooks, completion records, navigation cancel); WebStage and all other Web files stay untouched.
+          if git diff -U0 656b43d HEAD -- ios/uXueScript/Web/AccountSession.swift | grep -E '^[-+][^-+]' | grep -vE 'ScrollFix|pageScrollFix|^\+ *\}$|"(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)": \.bool\(options\.(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)\),$|1\.4\.5 \(55\)|manualAnswer|ManualAnswer|manual_answer_status|let manual = manualAnswer|let baseStarted = observer\.started|let baseBatch = observer\.batchFinished|let observer = tracker\.observer|observer\.(started|batchFinished|reasoning) = |manual\.solverStarted|manual\.solverBatchFinished|manual\.appendReasoning|baseStarted|baseBatch|self\.manualAnswer'; then
+            echo "ios/uXueScript/Web changed beyond the scroll-fix registration, 1.1 option flags and 1.4.5 (55) manual-answer hooks"; exit 1; fi
+          grep -q 'case "manual_answer_status":' ios/uXueScript/Web/AccountSession.swift
+          grep -q 'manualAnswer.handle(args: args, session: self)' ios/uXueScript/Web/AccountSession.swift
           # 1.2 Beta (29): media.js keeps the user's rate only (never its own default); interactive.js
           # logs / popups carry no answers or Ext snapshot.
           if git diff -U0 8819833 HEAD -- injected/chaoxing/course/chapter/tasks/media.js | grep -E '^\+' | grep -E 'lockSpeed|= *2;'; then exit 1; fi
@@ -372,8 +376,10 @@ jobs:
           grep -q "guard iconsPlay else { return }" ios/uXueScript/App/UXSApp.swift
           if grep -rn "reportsTabBarScroll\|onScrollGeometryChange" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/UI/CourseCoverView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
             echo "no scroll observation on the 课程 page"; exit 1; fi
-          git diff --quiet b123332 HEAD -- ios/uXueScript/Web ios/uXueScript/UI/PromptTransition.swift ios/uXueScript/App/AppModel.swift ios/uXueScript/UI/GlassPage.swift \
-            || { echo "Web / PromptTransition / AppModel / GlassPage unchanged since 1.2 (36)"; exit 1; }
+          # 1.4.5 (55): Web/AccountSession has its own explicit allow-list above; WebStage, PromptTransition,
+          # AppModel and GlassPage still stay untouched since 1.2 (36).
+          git diff --quiet b123332 HEAD -- ios/uXueScript/Web/WebStage.swift ios/uXueScript/UI/PromptTransition.swift ios/uXueScript/App/AppModel.swift ios/uXueScript/UI/GlassPage.swift \
+            || { echo "WebStage / PromptTransition / AppModel / GlassPage unchanged since 1.2 (36)"; exit 1; }
           # 1.4 (50): Telegram-style top bar on native pages; the 课程 web layer stays untouched.
           # The bar itself is native SwiftUI (public glassEffect only, no private API, no gestures)
           # and its icons reuse the existing symbol-motion switch / clock.
@@ -428,9 +434,11 @@ jobs:
           grep -q '\.clear(isEnabled:' ios/uXueScript/UI/LogView.swift
           # 1.3 Beta (39): CourseTabView.swift gains ONLY the 「识别本页题目并作答」 button line (+ its comment) in the
           # CourseToolbar struct; the CourseTabView struct itself, the web stage and the prompts are untouched.
-          test -z "$(git diff -U0 b123332 HEAD -- ios/uXueScript/UI/CourseTabView.swift | grep -E '^[-+][^-+]' | grep -vE '^\+ *// 1\.3 Beta \(39\): 「识别本页题目并作答」' | grep -vxE '\+ *ManualAnswerButton\(session: session\)')" \
-            || { echo "CourseTabView changed beyond the 1.3 Beta (39) toolbar button"; exit 1; }
-          test "$(awk '/^struct CourseTabView: View/{f=1} f{print} f&&/^}/{exit}' ios/uXueScript/UI/CourseTabView.swift)" = "$(git show b123332:ios/uXueScript/UI/CourseTabView.swift | awk '/^struct CourseTabView: View/{f=1} f{print} f&&/^}/{exit}')"
+          # 1.4.5 (55): CourseTabView adds only the native top overlay (ManualAnswerCourseOverlay) over
+          # WebStageView; the web stage, toolbar and prompt layers are otherwise untouched.
+          test -z "$(git diff -U0 b123332 HEAD -- ios/uXueScript/UI/CourseTabView.swift | grep -E '^[-+][^-+]' | grep -vE '^\+ *// 1\.3 Beta \(39\): 「识别本页题目并作答」' | grep -vxE '\+ *ManualAnswerButton\(session: session\)' | grep -vE '^\+ *// 1\.4\.5 \(55\): 识别本页题目状态条' | grep -vE '^\+ *\.overlay\(alignment: \.top\) \{$' | grep -vxE '\+ *if let session = app\.activeSession \{' | grep -vxE '\+ *ManualAnswerCourseOverlay\(session: session\)' | grep -vxE '\+ *\}')" \
+            || { echo "CourseTabView changed beyond the toolbar button and the 1.4.5 (55) top overlay"; exit 1; }
+          grep -q 'ManualAnswerCourseOverlay(session: session)' ios/uXueScript/UI/CourseTabView.swift
           # injected/ frozen since 1.2 (36) except the three upstream v2.6.1 scripts (pinned above) and the 1.3 Beta (39) files.
           test -z "$(git diff --name-only b123332 HEAD -- injected | grep -vxE 'injected/chaoxing/(iframe-init|questions/extract|questions/folio)\.js' | grep -vxE "$B39_INJECTED" | grep -vxE "$B41_INJECTED")" || { echo "injected/ is frozen"; exit 1; }
           # 1.3 Beta (39) block.
@@ -474,7 +482,15 @@ jobs:
           # AI 设置 drawers: system spring gated by 减弱动态效果 / 「全部动画」.
           grep -q "reduceMotion ? nil : .spring(" ios/uXueScript/UI/SettingsDrawer.swift
           grep -q "app.config.features.animates(reduceMotion: systemReduceMotion)" ios/uXueScript/UI/AISettingsView.swift
-          if grep -nE "symbolEffect|onTapGesture|Gesture\(" ios/uXueScript/UI/SettingsDrawer.swift ios/uXueScript/UI/ManualAnswer.swift | grep -vE "^[0-9]+: *//"; then exit 1; fi
+          if grep -nE "symbolEffect|onTapGesture|Gesture\(" ios/uXueScript/UI/SettingsDrawer.swift ios/uXueScript/UI/ManualAnswer.swift ios/uXueScript/UI/ManualAnswerOverlay.swift | grep -vE "^[0-9]+: *//"; then exit 1; fi
+          # 1.4.5 (55): manual answer native overlay + streaming reasoning (manual run only; auto runs unchanged).
+          if grep -nE "WKWebView|evaluateJavaScript|UIGestureRecognizer|DragGesture|symbolEffect|onTapGesture" ios/uXueScript/UI/ManualAnswerOverlay.swift | grep -vE "^[0-9]+: *//"; then
+            echo "ManualAnswerOverlay: native projections only, no web view access or gestures"; exit 1; fi
+          grep -q 'window.__uxsManualAnswerSubmit' ios/uXueScript/UI/ManualAnswer.swift
+          grep -q 'func sendStreaming' ios/uXueScript/Quiz/RequestPool.swift
+          grep -q 'var reasoning: ((_ source: String, _ delta: String) async -> Void)?' ios/uXueScript/Quiz/Solver.swift
+          grep -q '"manual_answer_status"' injected/chaoxing/manual-answer.js
+          grep -q '__uxsManualAnswerSubmit' injected/chaoxing/manual-answer.js
           # 1.3 Beta (45): study overview is a native pushed page (no sheet / detents); two launch welcome switches.
           grep -q "NavigationLink {" ios/uXueScript/UI/StudyOverviewView.swift
           if grep -nE "presentationDetents|\.sheet\(" ios/uXueScript/UI/StudyOverviewView.swift | grep -vE "^[0-9]+: *//"; then echo "study overview must be a native push page"; exit 1; fi

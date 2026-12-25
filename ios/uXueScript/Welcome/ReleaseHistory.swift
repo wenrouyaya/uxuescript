@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 55 { return "1.4.5" }
         if build >= 54 { return "1.4.4" }
         if build >= 53 { return "1.4.3" }
         if build >= 52 { return "1.4.2" }
@@ -100,6 +101,25 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 55, date: "2026-12-25", commit: "664618c", notes: [
+            "点识别本页题目后马上出现悬浮状态条，识别、思考、填写都有提示和计时",
+            "AI 返回思考内容时可以在面板里实时展开查看，完成后能回看答案和解析",
+            "切到设置、AI、进度、日志或课程封面时，胶囊按页面空位停靠，同样能看到思考状态",
+            "作答完成会自动回到课程网页并询问是否提交；版本号升到 1.4.5 (55)",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "手动「识别本页题目并作答」新增原生悬浮状态条：点击后立刻显示正在识别，不再静默等待；随后依次显示 AI 正在思考（批次与已等待时间）和正在填写答案。",
+                "展开面板可查看实时思考过程（所选模型或接口返回思考内容时显示）；作答完成可查看每题的答案与解析。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "悬浮层不注入学习通网页：课程网页悬在工具栏下方；进度、AI 设置和设置首页放在固定顶栏右侧空位；日志和课程封面放在底部标签栏上方；设置子页和学习总览放在系统导航栏右侧。切到其他标签时任务继续，胶囊按当前页面排版停靠。",
+                "作答完成后自动切回课程页并收起课程封面，显示「已作答 N 道题 · 是否提交？」；点提交才进入原有提交前复核或直接提交，有题目需人工处理时只提示题号和原因，不自动提交。",
+                "没有识别到题目时收起悬浮条，保留原来的「本页没有识别到可作答的题目」提示；刷新、回主页、前进后退或页面跳转会停止本次识别并丢弃旧结果。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版悬浮条停靠位置、跨标签胶囊、流式思考过程和自动回页效果待真机确认；不同服务商的流式与思考内容格式有差异，没有返回思考内容时面板会显示等待状态。1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+            ]),
+        ]),
         BuildRelease(build: 54, date: "2026-12-25", commit: "5389d93", notes: [
             "设置子页和学习总览换回系统导航栏，iOS 26 屏幕中间右滑也能返回上一级",
             "左边缘右滑和原生返回键一起恢复，自绘顶栏不再隐藏系统导航栏",

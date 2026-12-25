@@ -65,6 +65,12 @@ struct LogView: View {
                 }
             }
             .workspacePage(.logs)
+            // 1.4.5 (55): 日志页顶栏被分享/清空占用，识别本页题目胶囊落在底部标签栏上方。
+            .overlay(alignment: .bottom) {
+                if let session = app.activeSession {
+                    ManualAnswerDock(session: session, placement: .bottomCenter)
+                }
+            }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $sharePayload) { payload in
                 UXShareSheet(text: payload.text)

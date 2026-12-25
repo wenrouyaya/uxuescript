@@ -18,6 +18,8 @@ struct SolveObserver {
     /// 1.2 (32): the page's question list arrived (its leaf question count) / answers go back to it.
     var received: ((_ questions: Int) async -> Void)? = nil
     var returned: ((_ answered: Int) async -> Void)? = nil
+    /// 1.4.5 (55): streamed model reasoning (仅手动「识别本页题目」开启时传入；自动任务保持普通请求).
+    var reasoning: ((_ source: String, _ delta: String) async -> Void)? = nil
 }
 
 /// Ports of llm/protocol/{chat,responses,gemini,error}.rs, llm.rs and quiz.rs.
@@ -114,7 +116,8 @@ enum Solver {
 
     // MARK: protocol/chat.rs
 
-    private static func solveChat(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool) async throws -> [AnswerItem] {
+    private static func solveChat(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool,
+                                  streaming: Bool = false, source: String = "", observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         var body = try JSON.parse(templateChat)
         setting(&body, "model", .string(model))
         let userContent: [JSON] = prompt.parts.map { part in
@@ -160,6 +163,10 @@ enum Solver {
             headers["Authorization"] = "Bearer \(key)"
         }
         let requestBody = body
+        if streaming {
+            return try await solveChatStreaming(snapshot, url: url, body: requestBody, headers: headers,
+                                                pool: pool, source: source, observer: observer)
+        }
         let (data, response) = try await pool.send { jsonRequest(url: url, body: requestBody, headers: headers) }
         try check(data, response, snapshot)
         let json = try parseBody(data)
@@ -169,9 +176,62 @@ enum Solver {
         return try PromptBuilder.parseAnswerList(content)
     }
 
+    /// 1.4.5 (55): streaming OpenAI Chat Completions (SSE). Reasoning fields seen in the wild:
+    /// `reasoning_content` (DeepSeek / GLM / Qwen), `reasoning`, `thinking`; they are forwarded to
+    /// the manual answer panel. The final answer JSON is still assembled from `delta.content`.
+    private static func solveChatStreaming(_ snapshot: ProviderSnapshot, url: URL, body: JSON, headers: [String: String],
+                                           pool: RequestPool, source: String, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
+        var streamBody = body
+        setting(&streamBody, "stream", .bool(true))
+        let requestBody = streamBody
+        var content = ""
+        var finalContent = ""
+        let (data, response) = try await pool.sendStreaming(jsonRequest(url: url, body: requestBody, headers: headers)) { line in
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix("data:") else { return }
+            let payload = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !payload.isEmpty, payload != "[DONE]" else { return }
+            guard let chunk = try? JSON.parse(Data(payload.utf8)) else { return }
+            if let delta = chunk.pointer("/choices/0/delta") {
+                let reason = reasoningText(delta)
+                if !reason.isEmpty {
+                    await observer?.reasoning?(source, reason)
+                }
+                if let piece = delta["content"]?.stringValue { content += piece }
+            }
+            if let message = chunk.pointer("/choices/0/message/content")?.stringValue, !message.isEmpty {
+                finalContent = message
+            }
+        }
+        try check(data, response, snapshot)
+        var text = content.isEmpty ? finalContent : content
+        if text.isEmpty {
+            let json = try parseBody(data)
+            text = (json.pointer("/choices/0/message/content") ?? json.pointer("/message/content"))?.stringValue ?? ""
+        }
+        guard !text.isEmpty else {
+            let raw = String(decoding: data.prefix(4000), as: UTF8.self)
+            throw QuizError("无法从 \(snapshot.provider.name) 流式响应提取文本。原始响应: \(raw)")
+        }
+        return try PromptBuilder.parseAnswerList(text)
+    }
+
+    /// Only the known reasoning fields of an OpenAI-compatible chunk (string or text-part array).
+    private static func reasoningText(_ object: JSON) -> String {
+        for key in ["reasoning_content", "reasoning", "thinking"] {
+            if let text = object[key]?.stringValue, !text.isEmpty { return text }
+            if let parts = object[key]?.arrayValue {
+                let joined = parts.compactMap { $0["text"]?.stringValue ?? $0.stringValue }.joined()
+                if !joined.isEmpty { return joined }
+            }
+        }
+        return ""
+    }
+
     // MARK: protocol/responses.rs
 
-    private static func solveResponses(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool) async throws -> [AnswerItem] {
+    private static func solveResponses(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool,
+                                       streaming: Bool = false, source: String = "", observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         var body = try JSON.parse(templateResponses)
         setting(&body, "model", .string(model))
         setting(&body, "instructions", .string("\(prompt.system)\n本次输出遵循 JSON Schema，将答案数组放在 answers 字段中。"))
@@ -192,22 +252,70 @@ enum Solver {
             headers["Authorization"] = "Bearer \(key)"
         }
         let requestBody = body
+        if streaming {
+            return try await solveResponsesStreaming(snapshot, url: url, body: requestBody, headers: headers,
+                                                     pool: pool, source: source, observer: observer)
+        }
         let (data, response) = try await pool.send { jsonRequest(url: url, body: requestBody, headers: headers) }
         try check(data, response, snapshot)
         let json = try parseBody(data)
-        var text = json.pointer("/output/1/content/0/text")?.stringValue
-        if text == nil, let outputs = json["output"]?.arrayValue {
-            text = outputs.first(where: { $0["type"]?.stringValue == "message" })?.pointer("/content/0/text")?.stringValue
-        }
-        guard let text else {
+        guard let text = responsesText(json) else {
             throw QuizError("无法从 OpenAI 响应提取文本。原始响应: \(json.serialized)")
+        }
+        return try PromptBuilder.parseAnswerList(text)
+    }
+
+    private static func responsesText(_ json: JSON) -> String? {
+        if let text = json.pointer("/output/1/content/0/text")?.stringValue { return text }
+        if let outputs = json["output"]?.arrayValue {
+            for output in outputs where output["type"]?.stringValue == "message" {
+                if let text = output.pointer("/content/0/text")?.stringValue { return text }
+            }
+        }
+        return json.pointer("/output_text")?.stringValue
+    }
+
+    /// 1.4.5 (55): streaming OpenAI Responses (SSE). Text deltas build the final answer JSON;
+    /// reasoning-summary / reasoning-text deltas go to the manual answer panel.
+    private static func solveResponsesStreaming(_ snapshot: ProviderSnapshot, url: URL, body: JSON, headers: [String: String],
+                                                pool: RequestPool, source: String, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
+        var streamBody = body
+        setting(&streamBody, "stream", .bool(true))
+        let requestBody = streamBody
+        var content = ""
+        var finalText = ""
+        let (data, response) = try await pool.sendStreaming(jsonRequest(url: url, body: requestBody, headers: headers)) { line in
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix("data:") else { return }
+            let payload = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !payload.isEmpty, payload != "[DONE]" else { return }
+            guard let event = try? JSON.parse(Data(payload.utf8)) else { return }
+            let type = event["type"]?.stringValue ?? ""
+            if type == "response.output_text.delta", let delta = event["delta"]?.stringValue {
+                content += delta
+            } else if type.contains("reasoning"), let delta = event["delta"]?.stringValue, !delta.isEmpty {
+                await observer?.reasoning?(source, delta)
+            } else if type == "response.completed", let response = event["response"], let text = responsesText(response) {
+                finalText = text
+            }
+        }
+        try check(data, response, snapshot)
+        var text = content.isEmpty ? finalText : content
+        if text.isEmpty {
+            let json = try parseBody(data)
+            text = responsesText(json) ?? ""
+        }
+        guard !text.isEmpty else {
+            let raw = String(decoding: data.prefix(4000), as: UTF8.self)
+            throw QuizError("无法从 OpenAI 流式响应提取文本。原始响应: \(raw)")
         }
         return try PromptBuilder.parseAnswerList(text)
     }
 
     // MARK: protocol/gemini.rs
 
-    private static func solveGemini(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool) async throws -> [AnswerItem] {
+    private static func solveGemini(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool,
+                                    streaming: Bool = false, source: String = "", observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         var body = try JSON.parse(templateGemini)
         let parts: [JSON] = prompt.parts.map { part in
             switch part {
@@ -227,36 +335,102 @@ enum Solver {
             headers["x-goog-api-key"] = key
         }
         let requestBody = body
+        if streaming {
+            guard let streamURL = URL(string: "\(snapshot.provider.baseUrl)/\(model):streamGenerateContent?alt=sse") else {
+                throw QuizError("builder error: 无效的接口地址 \(snapshot.provider.baseUrl)")
+            }
+            // 1.4.5 (55): ask Gemini thinking models for thought summaries; older models that reject
+            // this key fail the streaming request and fall back to the normal request below.
+            var streamBody = requestBody
+            if case .object(var config)? = streamBody["generationConfig"] {
+                config["includeThoughts"] = .bool(true)
+                setting(&streamBody, "generationConfig", .object(config))
+            }
+            return try await solveGeminiStreaming(snapshot, url: streamURL, body: streamBody, headers: headers,
+                                                  pool: pool, source: source, observer: observer)
+        }
         let (data, response) = try await pool.send { jsonRequest(url: url, body: requestBody, headers: headers) }
         try check(data, response, snapshot)
         let json = try parseBody(data)
-        guard let text = json.pointer("/candidates/0/content/parts/0/text")?.stringValue else {
+        guard let text = geminiText(json) else {
             throw QuizError("无法从 Google 响应提取文本。原始响应: \(json.serialized)")
         }
         return try PromptBuilder.parseAnswerList(text)
     }
 
+    private static func geminiText(_ json: JSON) -> String? {
+        let parts = json.pointer("/candidates/0/content/parts")?.arrayValue ?? []
+        let text = parts.filter { $0["thought"]?.boolValue != true }
+            .compactMap { $0["text"]?.stringValue }.joined()
+        return text.isEmpty ? nil : text
+    }
+
+    /// 1.4.5 (55): streaming Gemini (`:streamGenerateContent?alt=sse`). Parts marked `thought: true`
+    /// go to the manual answer panel; the other text parts build the answer JSON.
+    private static func solveGeminiStreaming(_ snapshot: ProviderSnapshot, url: URL, body: JSON, headers: [String: String],
+                                             pool: RequestPool, source: String, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
+        let requestBody = body
+        var content = ""
+        let (data, response) = try await pool.sendStreaming(jsonRequest(url: url, body: requestBody, headers: headers)) { line in
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.hasPrefix("data:") else { return }
+            let payload = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !payload.isEmpty, payload != "[DONE]" else { return }
+            guard let chunk = try? JSON.parse(Data(payload.utf8)) else { return }
+            let parts = chunk.pointer("/candidates/0/content/parts")?.arrayValue ?? []
+            for part in parts {
+                guard let text = part["text"]?.stringValue, !text.isEmpty else { continue }
+                if part["thought"]?.boolValue == true {
+                    await observer?.reasoning?(source, text)
+                } else {
+                    content += text
+                }
+            }
+        }
+        try check(data, response, snapshot)
+        guard !content.isEmpty else {
+            let raw = String(decoding: data.prefix(4000), as: UTF8.self)
+            throw QuizError("无法从 Google 流式响应提取文本。原始响应: \(raw)")
+        }
+        return try PromptBuilder.parseAnswerList(content)
+    }
+
     // MARK: llm.rs
 
-    private static func dispatch(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool) async throws -> [AnswerItem] {
+    private static func dispatch(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool,
+                                 streaming: Bool = false, source: String = "", observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         switch snapshot.provider.proto {
         case .openAIChatCompletions:
-            return try await solveChat(snapshot, model: model, batch: batch, prompt: prompt, pool: pool)
+            return try await solveChat(snapshot, model: model, batch: batch, prompt: prompt, pool: pool,
+                                       streaming: streaming, source: source, observer: observer)
         case .openAIResponses:
-            return try await solveResponses(snapshot, model: model, batch: batch, prompt: prompt, pool: pool)
+            return try await solveResponses(snapshot, model: model, batch: batch, prompt: prompt, pool: pool,
+                                            streaming: streaming, source: source, observer: observer)
         case .googleGemini:
-            return try await solveGemini(snapshot, model: model, batch: batch, prompt: prompt, pool: pool)
+            return try await solveGemini(snapshot, model: model, batch: batch, prompt: prompt, pool: pool,
+                                         streaming: streaming, source: source, observer: observer)
         }
     }
 
     /// Only answer-format errors (unparsable reply) are re-requested, at most twice per request.
     /// 1.2 Beta (29): the prompt (pictures loaded) is built once by the caller (`PromptBuilder.prepare`).
     private static func requestAnswers(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt,
-                                       pool: RequestPool) async throws -> [AnswerItem] {
+                                       pool: RequestPool, observer: SolveObserver? = nil,
+                                       source: String = "") async throws -> [AnswerItem] {
         let maxRetries = 2
         var attempt = 0
         while true {
             do {
+                if observer?.reasoning != nil {
+                    do {
+                        return try await dispatch(snapshot, model: model, batch: batch, prompt: prompt, pool: pool,
+                                                  streaming: true, source: source, observer: observer)
+                    } catch let error as AnswerError {
+                        throw error
+                    } catch {
+                        logWarn("流式请求失败，改用普通请求重试：\(describe(error))")
+                    }
+                }
                 return try await dispatch(snapshot, model: model, batch: batch, prompt: prompt, pool: pool)
             } catch let error as AnswerError where attempt < maxRetries {
                 logWarn("题号 \(batch.firstID)–\(batch.lastID) 的批次\(error.description)，重试 \(attempt + 1)/\(maxRetries)")
@@ -279,7 +453,7 @@ enum Solver {
     /// asking, like a question that fails the self-check; the rest of the batch is asked as usual.
     /// A batch whose every question was skipped for pictures sends nothing and is not an error.
     private static func solveBatch(_ snapshot: ProviderSnapshot, model: String, batch: Batch, pool: RequestPool,
-                                   original: [String: String]) async throws -> BatchAnswers {
+                                   original: [String: String], observer: SolveObserver? = nil) async throws -> BatchAnswers {
         func list(_ failed: [(id: String, reason: String)]) -> String {
             failed.map { "\(QuestionAliases.describe($0.id, original: original))：\($0.reason)" }.joined(separator: "；")
         }
@@ -292,7 +466,8 @@ enum Solver {
         }
         let work = prepared.batch
         let questions = work.questions.map { $0.question }
-        var review = AnswerCheck.review(try await requestAnswers(snapshot, model: model, batch: work, prompt: prompt, pool: pool),
+        var review = AnswerCheck.review(try await requestAnswers(snapshot, model: model, batch: work, prompt: prompt, pool: pool,
+                                                                observer: observer, source: "第 \(batch.firstID)–\(batch.lastID) 题"),
                                         questions: questions)
         var imageSkipped = prepared.skipped.count
         if !review.failed.isEmpty {
@@ -308,7 +483,8 @@ enum Solver {
                 }
                 if let retryPrompt = again.prompt {
                     let checked = AnswerCheck.review(
-                        try await requestAnswers(snapshot, model: model, batch: again.batch, prompt: retryPrompt, pool: pool),
+                        try await requestAnswers(snapshot, model: model, batch: again.batch, prompt: retryPrompt, pool: pool,
+                                                 observer: observer, source: "第 \(batch.firstID)–\(batch.lastID) 题（重试）"),
                         questions: again.batch.questions.map { $0.question })
                     review.answers += checked.answers
                     review.failed = checked.failed + again.skipped
@@ -362,7 +538,7 @@ enum Solver {
                 group.addTask {
                     do {
                         let answers = try await solveBatch(snapshot, model: model, batch: batch, pool: pool,
-                                                           original: original)
+                                                           original: original, observer: observer)
                         return (offset, .success(answers))
                     } catch {
                         let first = original[batch.firstID] ?? batch.firstID

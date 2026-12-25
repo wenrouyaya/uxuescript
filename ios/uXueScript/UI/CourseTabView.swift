@@ -13,6 +13,12 @@ struct CourseTabView: View {
             }
             WebStageView()
                 .ignoresSafeArea(.container, edges: .bottom)
+                // 1.4.5 (55): 识别本页题目状态条，悬在网页顶部（工具栏下方），不注入网页。
+                .overlay(alignment: .top) {
+                    if let session = app.activeSession {
+                        ManualAnswerCourseOverlay(session: session)
+                    }
+                }
         }
     }
 }

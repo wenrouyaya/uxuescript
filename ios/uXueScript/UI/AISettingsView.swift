@@ -145,6 +145,12 @@ struct AISettingsView: View {
             }
         }
         .workspacePage(.ai)
+        // 1.4.5 (55): 识别本页题目紧凑胶囊放在固定顶栏右侧空闲区。
+        .overlay(alignment: .topTrailing) {
+            if let session = app.activeSession {
+                ManualAnswerDock(session: session, placement: .topBarTrailing)
+            }
+        }
         // 1.3 (46): result feedback — success / error / warning, only when a result message changes.
         .uxsHaptic(trigger: message?.title) { _, new in
             guard let new else { return nil }

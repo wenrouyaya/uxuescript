@@ -121,6 +121,12 @@ struct StudyOverviewView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
+            // 1.4.5 (55): 系统导航栏右侧显示识别本页题目状态（与刷新按钮并排）。
+            ToolbarItem(placement: .topBarTrailing) {
+                if let session = app.activeSession {
+                    ManualAnswerToolbarBadge(session: session)
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 if reading {
                     ProgressView()
