@@ -189,6 +189,21 @@ enum MotionTiming {
     static func iconPace(calm on: Bool) -> Double { on ? 1.15 : 1 }
 }
 
+/// 1.4.1 (51): the top-bar buttons play their bounce before the action (navigation / alert /
+/// share sheet) covers the bar. The lead follows 「舒缓动画节奏」 and 「动画速度」; the view passes
+/// 0 when 「封面图标动效」 or Reduce Motion is off, so taps stay immediate there.
+enum UXSTopTiming {
+    static let maxLead: TimeInterval = 0.36
+    static let tapLead: TimeInterval = 0.20
+    static let destructiveLead: TimeInterval = 0.28
+
+    static func actionLead(isDestructive: Bool, calm: Bool, speed: Double) -> TimeInterval {
+        let base = isDestructive ? destructiveLead : tapLead
+        let scaled = base * MotionTiming.duration(1, calm: false, speed: max(0, speed)) * MotionTiming.iconPace(calm: calm)
+        return min(maxLead, max(0, scaled))
+    }
+}
+
 /// 「动画速度」 (设置 → 欢迎区与外观): scales the page entrances (stagger + duration) of the
 /// workspace pages and the welcome items. The 「欢迎回来」 intro and the layer cross-fade keep their
 /// own timing. Stored by raw value; unknown / missing values decode as 标准.

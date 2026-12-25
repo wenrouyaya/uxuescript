@@ -41,6 +41,7 @@ struct LogView: View {
                     }
                 }
                 UXSTopSearchField(placeholder: "筛选日志", text: $filter)
+                    .revealItem(.card, delay: 0.02)
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 16) {
                         Picker("来源", selection: $source) {

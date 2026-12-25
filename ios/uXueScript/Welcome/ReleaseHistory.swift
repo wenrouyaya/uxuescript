@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 51 { return "1.4.1" }
         if build >= 50 { return "1.4" }
         if build >= 49 { return "1.3.2" }
         if build >= 48 { return "1.3.1" }
@@ -96,6 +97,27 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 51, date: "2026-12-25", commit: "c1ad9a3", notes: [
+            "顶栏右侧胶囊不再叠出两层玻璃，分享和清空共用一层",
+            "顶栏按钮点下去会先弹一下，再切页面、弹分享或清空确认",
+            "顶栏按钮和日志搜索条跟着页面一起出现，日志页也有了入场动画",
+            "版本号升到 1.4.1 (51)",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "日志顶部搜索条、主页、返回和刷新按钮现在跟着页面入场一起出现：轻微缩放、淡入并上浮，每次进入页面都会播一遍，日志搜索条和页面卡片同步出现。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "顶栏按钮点按后先播放图标弹跳：主页向上弹、分享向上跳、清空左右摆、刷新转一下、返回轻按；整套动作播到刚起势再执行跳转、返回、清空确认、刷新或打开系统分享面板，操作不会被页面切换抢在前面。",
+                "整块玻璃按钮现在连同圆形背景一起按下回弹，不再只缩里面的图标；分享改为和其余按钮同一套点击流程，打开系统分享面板前也会先跳一下。延迟时间继续跟随舒缓动画节奏、动画速度和减弱动态效果；封面图标动效关闭或减弱动态效果开启时立即执行。",
+            ]),
+            ReleaseSection(kind: .fixed, items: [
+                "日志页右上角操作胶囊里，清空按钮不再多叠一层圆形玻璃；分享和清空并排共用整组玻璃胶囊，和左侧圆形主页按钮统一。",
+                "1.4 (50) 真机反馈的顶栏没有动画问题一并修好：旧版按钮点击后页面或弹窗立刻出现，弹跳来不及看到。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "修好后还没上真机复测：逻辑测试、守卫和 CI 编译已通过；新的胶囊观感和顶栏动画待安装后确认。",
+            ]),
+        ]),
         BuildRelease(build: 50, date: "2026-12-25", commit: "415d637", notes: [
             "日志、设置、进度和 AI 设置换成了 Telegram 式悬浮玻璃顶栏",
             "顶栏按钮点一下会弹，首页、分享、刷新和清空各有自己的小动作",
@@ -112,7 +134,7 @@ enum ReleaseHistory {
                 "动效继续遵守设置里的全部动画、舒缓动画节奏、动画速度和减弱动态效果；课程网页、答题脚本和现有提示弹窗不参与顶栏动画，课程页自己的工具栏暂时保持原样。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "本版还没上真机试：已跑逻辑测试、图标审计和 CI 编译；顶栏的玻璃观感、返回按钮、日志搜索聚焦和键盘弹出效果待真机确认。",
+                "真机实测发现：日志页右上角操作胶囊里，清空按钮多叠了一层圆形玻璃；顶栏按钮点完后页面、弹窗或分享面板立刻出现，图标弹跳来不及看到。两处已在 1.4.1 (51) 修好；日志搜索聚焦和键盘弹出仍待确认。",
             ]),
         ]),
         BuildRelease(build: 49, date: "2026-12-24", commit: "bebbeeb", notes: [

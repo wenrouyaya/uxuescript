@@ -681,20 +681,22 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...50).reversed()), "every build 50 → 1, newest first")
+    expect(all.map(\.build) == Array((1...51).reversed()), "every build 51 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 50 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4 (50)")
+    expect(ReleaseHistory.current.build == 51 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4.1 (51)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45,
-        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 from 50.
+        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 from 51.
         let expectedVersion: String
-        if release.build >= 50 {
+        if release.build >= 51 {
+            expectedVersion = "1.4.1"
+        } else if release.build >= 50 {
             expectedVersion = "1.4"
         } else if release.build >= 49 {
             expectedVersion = "1.3.2"
@@ -913,12 +915,23 @@ do {
     }
     expect(!b49.contains("你") && !b49.contains("我们") && !b49.contains("正式版"), "b49 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3.2", build: "49") == "1.3.2 (49)", "display 1.3.2 (49)")
-    // 1.4 (50): Telegram-style floating glass top bars on native pages.
-    let b50Release = ReleaseHistory.current
+    // 1.4.1 (51): top-bar feedback fix — single glass pill, visible tap bounce, page entrance.
+    let b51Release = ReleaseHistory.current
+    expect(b51Release.build == 51 && b51Release.title == "1.4.1 (51)" && b51Release.version == "1.4.1" && b51Release.commit == "c1ad9a3", "b51 is 1.4.1 (51) (stores its parent)")
+    expect(b51Release.notes.count == 4, "b51 has four summary lines")
+    let b51 = (b51Release.notes + b51Release.sections.flatMap(\.items)).joined()
+    for phrase in ["1.4.1 (51)", "两层玻璃", "弹跳", "再执行", "入场", "系统分享面板", "还没上真机复测"] {
+        expect(b51.contains(phrase), "b51 describes \(phrase)")
+    }
+    expect(!b51.contains("你") && !b51.contains("我们") && !b51.contains("正式版"), "b51 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.4.1", build: "51") == "1.4.1 (51)", "display 1.4.1 (51)")
+    // 1.4 (50): Telegram-style floating glass top bars on native pages; its known issue records
+    // the real-device findings and the 1.4.1 (51) fix.
+    let b50Release = ReleaseHistory.all.first { $0.build == 50 }!
     expect(b50Release.build == 50 && b50Release.title == "1.4 (50)" && b50Release.version == "1.4" && b50Release.commit == "415d637", "b50 is 1.4 (50) (stores its parent)")
     expect(b50Release.notes.count == 4, "b50 has four summary lines")
     let b50 = (b50Release.notes + b50Release.sections.flatMap(\.items)).joined()
-    for phrase in ["Telegram", "顶栏", "日志", "搜索", "玻璃", "课程网页", "还没上真机试", "1.4 (50)"] {
+    for phrase in ["Telegram", "顶栏", "日志", "搜索", "玻璃", "课程网页", "真机实测", "叠了一层圆形玻璃", "1.4.1 (51)", "1.4 (50)"] {
         expect(b50.contains(phrase), "b50 describes \(phrase)")
     }
     expect(!b50.contains("你") && !b50.contains("我们") && !b50.contains("正式版"), "b50 wording")
@@ -1626,6 +1639,16 @@ do {
     expect(MotionTiming.stagger(0.05, calm: false, speed: 1) == 0.05, "off: 1.2 (34) stagger")
     expect(MotionTiming.iconPace(calm: false) == 1 && MotionTiming.iconPace(calm: true) > 1, "icon clips slowed only when on")
     expect(FeaturesConfig().calmMotion && FeatureCatalog.entry(\.calmMotion)?.isMotion == true, "舒缓动画节奏: default on, a motion switch")
+    // 1.4.1 (51): top-bar action lead scales with the motion clock and stays short.
+    let topTap = UXSTopTiming.actionLead(isDestructive: false, calm: true, speed: 1)
+    let topTrash = UXSTopTiming.actionLead(isDestructive: true, calm: true, speed: 1)
+    expect(abs(topTap - UXSTopTiming.tapLead * MotionTiming.iconPace(calm: true)) < 1e-9, "top tap lead follows calm pace (\(topTap))")
+    expect(abs(topTrash - UXSTopTiming.destructiveLead * MotionTiming.iconPace(calm: true)) < 1e-9, "top destructive lead follows calm pace (\(topTrash))")
+    expect(UXSTopTiming.actionLead(isDestructive: false, calm: true, speed: 0.6) < topTap, "快 shortens the top-bar lead")
+    expect(UXSTopTiming.actionLead(isDestructive: false, calm: true, speed: 1.4) > topTap, "柔和 lengthens the top-bar lead")
+    expect(UXSTopTiming.actionLead(isDestructive: true, calm: true, speed: 1.4) <= UXSTopTiming.maxLead + 1e-9, "top-bar lead is capped")
+    expect(UXSTopTiming.actionLead(isDestructive: false, calm: false, speed: 1) == UXSTopTiming.tapLead, "calm off uses base tap lead")
+    expect(UXSTopTiming.actionLead(isDestructive: true, calm: false, speed: 1) == UXSTopTiming.destructiveLead, "calm off uses base destructive lead")
     expect(FeatureCatalog.entry(\.liveVideoRealtime)?.title == "视频实时进度" && FeaturesConfig().liveVideoRealtime, "视频实时进度 default on")
     expect(FeatureCatalog.entry(\.mixPlayback)?.title == "混音播放（实验）" && !FeaturesConfig().mixPlayback, "混音播放（实验） default off")
     let old = try! JSONDecoder().decode(FeaturesConfig.self, from: Data(#"{"liveBackgroundPause":true}"#.utf8))
