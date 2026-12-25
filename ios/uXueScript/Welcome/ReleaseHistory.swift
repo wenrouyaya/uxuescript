@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 59 { return "1.5.2" }
         if build >= 58 { return "1.5.1" }
         if build >= 57 { return "1.5" }
         if build >= 56 { return "1.4.6" }
@@ -104,6 +105,25 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.5.2 (59): 灵动岛卡片信息风排版；锁屏和图标保持不变.
+        BuildRelease(
+            build: 59, date: "2026-12-25", commit: "6f2f307",
+            notes: [
+                "灵动岛实时活动改成卡片信息风：展开后是偏方形圆角卡片，课程、章节、任务点、视频进度、作业批次和题号进度都放进卡片",
+                "锁屏实时活动保持不变；紧凑态仍是左图标右题号，最小态去掉进度圆环只留阶段图标",
+                "所有上灵动岛的实时活动统一使用新排版，图标、颜色和 SF Symbols 全部沿用 1.5.1 (58)，没有改动",
+                "版本号升到 1.5.2 (59)",
+            ],
+            sections: [
+                ReleaseSection(kind: .improved, items: [
+                    "灵动岛展开态重排为偏方形圆角信息卡：顶部显示阶段图标、阶段文案和计时；卡片内按任务类型显示课程名、第几章、章节标题、任务点，或作业 / 考试页面标题、批次、当前第几题、已答与还差、已识别题数；底部保留账号、任务类型和今日统计。",
+                    "课程视频在卡片内显示视频进度、倍速和预计剩余时间；作业、考试、章节测验和手动作答显示题号、百分比与进度条；完成后显示已答 N 题、还有 M 题需人工处理或失败原因。",
+                    "作业、考试和手动作答补上当前页面标题；紧凑态保持左侧阶段图标、右侧实时题号；最小态去掉进度圆环，只显示阶段图标。所有阶段图标、颜色和 SF Symbols 沿用 1.5.1 (58)，锁屏实时活动布局不变。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "灵动岛新卡片在长标题和长时间运行下的显示效果待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+                ]),
+            ]),
         // 1.5.1 (58): 手动作答接入实时活动、后台保活与识别/思考图标.
         BuildRelease(
             build: 58, date: "2026-12-25", commit: "d872262",
@@ -127,7 +147,7 @@ enum ReleaseHistory {
                     "真机确认：1.5 (57) 的「识别本页题目并作答」没有实时活动，也不会后台保活；原因是手动作答状态没有接进运行快照和实时活动控制器，本版已接入，并保留原有悬浮条、思考过程、自动返回网页和询问提交。",
                 ]),
                 ReleaseSection(kind: .known, items: [
-                    "本版手动作答的实时活动各阶段、灵动岛题号、完成后人工处理提示、后台暂停提示待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+                    "真机确认：手动作答实时活动与图标正常，图标观感满意；灵动岛展开排版偏空，1.5.2 (59) 已改成卡片信息风。后台暂停提示与 1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
                 ]),
             ]),
         BuildRelease(

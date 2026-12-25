@@ -19,10 +19,10 @@ struct TaskLiveActivity: Widget {
                     HStack(spacing: 6) {
                         StateIcon(state: state)
                             .font(.title3)
-                        Text(verbatim: state.pausedShown ? LivePause.compact : (state.manualStatus ?? state.stage?.title ?? state.kind))
+                        Text(verbatim: islandTitle(state))
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .minimumScaleFactor(0.75)
                     }
                     .padding(.leading, 4)
                 }
@@ -32,15 +32,8 @@ struct TaskLiveActivity: Widget {
                         .foregroundStyle(state.isFinished ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
                         .padding(.trailing, 4)
                 }
-                DynamicIslandExpandedRegion(.center) {
-                    Text(verbatim: state.accountLine)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    IslandDetail(state: state, isStale: context.isStale)
+                    IslandCard(state: state, isStale: context.isStale)
                         .padding(.horizontal, 4)
                 }
             } compactLeading: {
@@ -271,15 +264,8 @@ private struct MinimalView: View {
     let state: SolveActivityAttributes.ContentState
 
     var body: some View {
-        if !state.pausedShown && state.phase == .running && (state.question != nil || state.aiActive || state.chapterTotal > 0) {
-            ProgressView(value: state.fraction) {
-                Image(systemName: state.symbol).font(.system(size: 9, weight: .bold))
-            }
-            .progressViewStyle(.circular)
-            .tint(state.tint)
-        } else {
-            StateIcon(state: state)
-        }
+        // 1.5.2 (59): no circular progress ring; the existing stage icon alone (same SF Symbol / tint).
+        StateIcon(state: state)
     }
 }
 
@@ -391,44 +377,455 @@ private struct NoteLine: View {
     }
 }
 
-/// Expanded Dynamic Island bottom region: kept to about three short lines.
-private struct IslandDetail: View {
+/// 1.5.2 (59): Dynamic Island expanded card (card-info layout). The Lock Screen views above stay
+/// unchanged; only these island views are re-laid out. Every stage still uses `StateIcon` with the
+/// same SF Symbols and colours (no new / redrawn icons).
+private struct IslandCard: View {
     let state: SolveActivityAttributes.ContentState
     let isStale: Bool
+
+    private var hasNote: Bool { state.pausedShown || state.phase == .waiting || isStale }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if state.isFinished {
-                FinalView(state: state, compact: true)
+                IslandFinishedCard(state: state)
             } else {
-                if let course = state.course, state.isCourse {
-                    Text(verbatim: [course, state.chapterTitle].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                }
-                if let question = state.question {
-                    QuestionRow(state: state, question: question)
-                } else if state.aiActive {
-                    AIProgressView(state: state)
-                } else if let video = state.video {
-                    VideoRow(video: video, trailingExtra: state.chapterLine)
-                } else {
-                    if state.isCourse && state.chapterTotal > 0 {
-                        ProgressView(value: state.chapterFraction)
-                            .tint(state.tint)
-                    }
-                    if let line = state.progressLine {
-                        Text(verbatim: line)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                }
+                IslandRunningCard(state: state)
+            }
+            // Stay inside the island's 160 pt cap: the pause / waiting note takes the footer's row.
+            if hasNote {
                 NoteLine(state: state, isStale: isStale)
+            } else {
+                IslandFoot(state: state)
             }
         }
     }
+}
+
+private extension View {
+    func islandCardSurface() -> some View {
+        self
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.075)))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5))
+    }
+}
+
+private struct IslandChip: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2.5)
+            .background(Capsule().fill(Color.white.opacity(0.10)))
+    }
+}
+
+private struct IslandRunningCard: View {
+    let state: SolveActivityAttributes.ContentState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(verbatim: islandKicker(state))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 4)
+                if let chip = islandChip(state) {
+                    IslandChip(text: chip)
+                }
+            }
+            if let question = state.question {
+                IslandQuestionBody(state: state, question: question)
+            } else if state.aiActive {
+                IslandAIBody(state: state)
+            } else if state.isCourse {
+                IslandCourseBody(state: state)
+            } else {
+                IslandPlainBody(state: state)
+            }
+        }
+        .islandCardSurface()
+    }
+}
+
+private struct IslandQuestionBody: View {
+    let state: SolveActivityAttributes.ContentState
+    let question: LiveQuestion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: islandQuestionLine(question))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 4)
+                Text(verbatim: islandPercent(question.fraction))
+                    .font(.caption2.monospacedDigit().weight(.bold))
+                    .foregroundStyle(state.tint)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(state.tint.opacity(0.16)))
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(verbatim: question.line)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 4)
+                if let right = islandQuestionDetail(state, question) {
+                    Text(verbatim: right)
+                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .foregroundStyle(state.failedBatches > 0 ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+            }
+            ProgressView(value: question.fraction)
+                .tint(state.tint)
+        }
+    }
+}
+
+private struct IslandAIBody: View {
+    let state: SolveActivityAttributes.ContentState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: "AI 正在答题")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(verbatim: islandPercent(state.aiFraction))
+                    .font(.caption2.monospacedDigit().weight(.bold))
+                    .foregroundStyle(state.tint)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(state.tint.opacity(0.16)))
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(verbatim: state.aiLine)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 4)
+                if state.failedBatches > 0 {
+                    Text(verbatim: "失败 \(state.failedBatches) 批")
+                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                }
+            }
+            ProgressView(value: state.aiFraction)
+                .tint(state.tint)
+        }
+    }
+}
+
+private struct IslandCourseBody: View {
+    let state: SolveActivityAttributes.ContentState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: islandCourseTitle(state))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 4)
+                if let point = state.taskPoint {
+                    Text(verbatim: "任务点 \(point)")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            if let video = state.video {
+                VideoRow(video: video)
+            } else {
+                if let detail = islandCourseDetail(state) {
+                    Text(verbatim: detail)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                if state.chapterTotal > 0 {
+                    ProgressView(value: state.chapterFraction)
+                        .tint(state.tint)
+                }
+            }
+        }
+    }
+}
+
+private struct IslandPlainBody: View {
+    let state: SolveActivityAttributes.ContentState
+
+    var body: some View {
+        Text(verbatim: state.step ?? state.phaseTitle)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+}
+
+private struct IslandFinishedCard: View {
+    let state: SolveActivityAttributes.ContentState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(verbatim: islandFinishedKicker(state))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 4)
+                if let chip = islandChip(state) {
+                    IslandChip(text: chip)
+                }
+            }
+            if state.kind == "识别题目" {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: "已答 \(state.manualFilled) 题")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if state.manualTotal > 0 {
+                        Text(verbatim: islandPercent(Double(state.manualFilled) / Double(max(state.manualTotal, 1))))
+                            .font(.caption2.monospacedDigit().weight(.bold))
+                            .foregroundStyle(state.tint)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(Capsule().fill(state.tint.opacity(0.16)))
+                    }
+                }
+                if let line = islandManualFinishedDetail(state) {
+                    Text(verbatim: line)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(state.manualSkipped > 0 ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                if state.manualTotal > 0 {
+                    ProgressView(value: min(1, max(0, Double(state.manualFilled) / Double(state.manualTotal))))
+                        .tint(state.tint)
+                }
+            } else {
+                Text(verbatim: state.summary)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                if let detail = state.detail, !detail.isEmpty {
+                    Text(verbatim: detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                if state.isCourse && state.chapterTotal > 0 {
+                    ProgressView(value: state.chapterFraction)
+                        .tint(state.tint)
+                }
+            }
+        }
+        .islandCardSurface()
+    }
+}
+
+private struct IslandFoot: View {
+    let state: SolveActivityAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(verbatim: state.accountLine)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Text(verbatim: "· \(state.kind)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(verbatim: islandFootRight(state))
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(islandFootColor(state))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(.horizontal, 2)
+    }
+}
+
+// MARK: 1.5.2 (59) Dynamic Island text helpers
+
+private func islandTitle(_ state: SolveActivityAttributes.ContentState) -> String {
+    if state.pausedShown { return LivePause.compact }
+    if let manual = state.manualStatus { return manual }
+    if state.isFinished || state.phase == .waiting { return state.phaseTitle }
+    if state.aiActive { return "AI 答题中" }
+    if state.isCourse, let video = state.video { return video.paused ? "视频已暂停" : "视频播放中" }
+    if let stage = state.stage {
+        switch stage {
+        case .video: return "视频播放中"
+        case .document: return "文档学习"
+        case .audio: return "音频学习"
+        case .loading: return "加载中"
+        default: return stage.title
+        }
+    }
+    return state.isCourse ? "课程学习中" : state.kind
+}
+
+private func islandKicker(_ state: SolveActivityAttributes.ContentState) -> String {
+    if state.isCourse {
+        if let course = state.course, !course.isEmpty { return "课程 · \(course)" }
+        if let page = state.pageTitle, !page.isEmpty { return "课程 · \(page)" }
+        return "课程"
+    }
+    if state.kind == "识别题目" {
+        if let page = state.pageTitle, !page.isEmpty { return "识别题目 · \(page)" }
+        return "识别题目"
+    }
+    if let page = state.pageTitle, !page.isEmpty { return "\(state.kind) · \(page)" }
+    return state.kind
+}
+
+private func islandManualFinishedDetail(_ state: SolveActivityAttributes.ContentState) -> String? {
+    let detail = state.detail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let parts = [state.manualSkipped > 0 ? "还有 \(state.manualSkipped) 题需人工处理" : nil,
+                 detail.isEmpty ? nil : detail].compactMap { $0 }
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
+}
+
+private func islandFinishedKicker(_ state: SolveActivityAttributes.ContentState) -> String {
+    if state.kind == "识别题目" {
+        return state.phase == .failed ? "识别题目 · 失败" : "识别题目 · 全部完成"
+    }
+    return "\(state.kind) · \(state.phaseTitle)"
+}
+
+private func islandChip(_ state: SolveActivityAttributes.ContentState) -> String? {
+    if state.isFinished {
+        if state.kind == "识别题目" {
+            let total = state.manualTotal > 0 ? state.manualTotal : (state.question?.total ?? 0)
+            return total > 0 ? "共 \(total) 题" : nil
+        }
+        if state.isCourse, let chip = islandChapterChip(state) { return chip }
+        if let question = state.question, question.total > 0 { return "共 \(question.total) 题" }
+        return nil
+    }
+    if state.isCourse {
+        if let chip = islandChapterChip(state) { return chip }
+        if let chip = islandBatchChip(state) { return chip }
+        return nil
+    }
+    if state.kind == "识别题目" {
+        let total = state.manualTotal > 0 ? state.manualTotal : (state.question?.total ?? 0)
+        return total > 0 ? "共 \(total) 题" : nil
+    }
+    if let chip = islandBatchChip(state) { return chip }
+    if let question = state.question, question.total > 0 { return "共 \(question.total) 题" }
+    if state.totalQuestions > 0 { return "共 \(state.totalQuestions) 题" }
+    return nil
+}
+
+private func islandChapterChip(_ state: SolveActivityAttributes.ContentState) -> String? {
+    guard state.chapterTotal > 0 else { return nil }
+    if state.isFinished {
+        return "章节 \(min(max(state.chapterDone, 0), state.chapterTotal))/\(state.chapterTotal)"
+    }
+    let current = min(max(state.chapterDone + 1, 1), state.chapterTotal)
+    return "第 \(current) 章 / \(state.chapterTotal) 章"
+}
+
+private func islandBatchChip(_ state: SolveActivityAttributes.ContentState) -> String? {
+    guard state.totalBatches > 0 else { return nil }
+    let current = min(max(state.doneBatches + 1, 1), state.totalBatches)
+    return "批次 \(current) / \(state.totalBatches)"
+}
+
+private func islandQuestionLine(_ question: LiveQuestion) -> String {
+    guard question.total > 0 else { return "已答 \(question.answered) 题" }
+    let current = question.current ?? min(max(question.answered + 1, 1), question.total)
+    return "第 \(min(max(current, 1), question.total)) / \(question.total) 题"
+}
+
+private func islandQuestionDetail(_ state: SolveActivityAttributes.ContentState, _ question: LiveQuestion) -> String? {
+    if state.kind == "识别题目" {
+        let seen = max(state.manualTotal, question.total)
+        return seen > 0 ? "已识别 \(seen) 题" : nil
+    }
+    if state.aiActive {
+        if state.failedBatches > 0 { return "失败 \(state.failedBatches) 批" }
+        return "AI 正在作答"
+    }
+    if state.isCourse {
+        if let step = state.step, !step.isEmpty { return step }
+        return state.chapterLine
+    }
+    if let step = state.step, !step.isEmpty { return step }
+    return nil
+}
+
+private func islandCourseTitle(_ state: SolveActivityAttributes.ContentState) -> String {
+    if let title = state.chapterTitle, !title.isEmpty { return title }
+    if let step = state.step, !step.isEmpty { return step }
+    if let course = state.course, !course.isEmpty { return course }
+    return "课程学习"
+}
+
+private func islandCourseDetail(_ state: SolveActivityAttributes.ContentState) -> String? {
+    if let step = state.step, !step.isEmpty { return step }
+    if let line = state.progressLine, !line.isEmpty { return line }
+    return nil
+}
+
+private func islandPercent(_ fraction: Double) -> String {
+    let value = Int((min(1, max(0, fraction)) * 100).rounded())
+    return "\(value)%"
+}
+
+private func islandTodayLine(_ state: SolveActivityAttributes.ContentState) -> String? {
+    let chapters = state.todayChapters ?? 0
+    let questions = state.todayQuestions ?? 0
+    guard chapters > 0 || questions > 0 else { return nil }
+    if chapters > 0 && questions > 0 { return "今日 \(chapters) 章 · 答题 \(questions)" }
+    if questions > 0 { return "今日答题 \(questions)" }
+    return "今日 \(chapters) 章"
+}
+
+private func islandFootRight(_ state: SolveActivityAttributes.ContentState) -> String {
+    if state.pausedShown { return "已暂停" }
+    if state.phase == .waiting { return "等待确认" }
+    if state.isFinished {
+        return state.phase == .succeeded || state.phase == .partial ? "可返回查看" : state.phaseTitle
+    }
+    if let today = islandTodayLine(state) { return today }
+    if state.kind == "识别题目" { return "后台保活中" }
+    if state.isCourse, let video = state.video, !state.aiActive {
+        return video.paused ? "视频已暂停" : "播放中"
+    }
+    return state.kind
+}
+
+private func islandFootColor(_ state: SolveActivityAttributes.ContentState) -> Color {
+    if state.pausedShown || state.phase == .waiting { return .orange }
+    return state.tint
 }
 
 /// 1.2 Beta (30): compact Lock Screen card after la_lock3.png (user 13:00), within the system's

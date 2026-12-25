@@ -48,6 +48,8 @@ struct LiveRunSnapshot: Equatable {
     var chapterSource: String?
     var step: String?
     var waitingConfirm = false
+    /// 1.5.2 (59): the page title shown for 作业 / 考试 / 识别题目 on the Dynamic Island card.
+    var pageTitle: String?
     /// 1.5.1 (58): manual 「识别本页题目并作答」 state (nil = not a manual run).
     var manual: ManualLiveSnapshot?
 }
@@ -342,7 +344,10 @@ final class RunActivityController {
         for account in app.accounts {
             let id = account.id
             guard let session = app.sessions[id] else { continue }
-            let snapshot = session.liveSnapshot
+            var snapshot = session.liveSnapshot
+            // 1.5.2 (59): native page title gives 作业 / 考试 / 识别题目 cards a title (no web change).
+            let pageTitle = session.pageTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !pageTitle.isEmpty { snapshot.pageTitle = pageTitle }
             // 1.2 (35): the REAL running state (LiveRunState.swift), not just the session's flag.
             let signals = Self.signals(session, snapshot: snapshot)
             let key = LiveRunRules.signature(running: snapshot.running, kind: snapshot.kind.rawValue, step: snapshot.step,
@@ -658,6 +663,7 @@ final class RunActivityController {
             merged.chapter.completed = old.chapter.completed
         }
         if merged.step == nil { merged.step = old.step }
+        if merged.pageTitle == nil { merged.pageTitle = old.pageTitle }
         return merged
     }
 
@@ -958,7 +964,8 @@ final class RunActivityController {
             manualStatus: manualStatus,
             manualFilled: manual?.filled ?? 0,
             manualTotal: manual?.total ?? 0,
-            manualSkipped: manual?.skipped ?? 0)
+            manualSkipped: manual?.skipped ?? 0,
+            pageTitle: Self.short(snapshot.pageTitle, 22))
     }
 
     /// 1.2 (34): whether 「后台中断提示」 is on (short stale date + 20 s heartbeat).
