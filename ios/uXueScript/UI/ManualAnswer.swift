@@ -35,6 +35,15 @@ struct ManualAnswerReasoningBlock: Identifiable, Equatable {
     var id: String { source }
 }
 
+/// 1.5.1 (58): how a manual run ended — the session turns it into the Live Activity's final state.
+enum ManualAnswerFinish: Equatable {
+    case completed(filled: Int, total: Int, skipped: Int)
+    case partial(filled: Int, total: Int, skipped: Int, message: String)
+    case failed(message: String, filled: Int, total: Int, skipped: Int)
+    case stopped(reason: String, filled: Int, total: Int, skipped: Int)
+    case discarded
+}
+
 /// 1.4.5 (55): state of one account's manual 「识别本页题目并作答」 run. Kept per `AccountSession`,
 /// so switching accounts never crosses runs; views only project this state (top strip on 课程,
 /// compact docking pill on the other pages).
@@ -87,6 +96,21 @@ final class ManualAnswerController: ObservableObject {
     private var autoDismissTask: Task<Void, Never>?
     private var autoFillTimeoutTask: Task<Void, Never>?
 
+    /// 1.5.1 (58): phase changes of a manual run (refresh the Live Activity / keep-alive).
+    var onChange: (() -> Void)?
+    /// 1.5.1 (58): the manual run reached a final state.
+    var onFinish: ((ManualAnswerFinish) -> Void)?
+
+    private func notifyChange() {
+        guard !isAuto else { return }
+        onChange?()
+    }
+
+    private func finish(_ outcome: ManualAnswerFinish) {
+        guard !isAuto else { return }
+        onFinish?(outcome)
+    }
+
     var isActive: Bool {
         phase == .detecting || phase == .thinking || phase == .filling
     }
@@ -134,6 +158,7 @@ final class ManualAnswerController: ObservableObject {
         awaitingReturn = false
         startedAt = Date()
         finishedAt = nil
+        notifyChange()
         logInfo("[识别本页题目] 开始识别当前页面")
         let tokenLiteral = JSON.string(runToken).serialized
         let script = "window.__uxsManualAnswerToken = \(tokenLiteral);\nwindow.__uxsManualAnswerSubmit = null;\n" + source + "\n;undefined;"
@@ -146,6 +171,8 @@ final class ManualAnswerController: ObservableObject {
                 self.failure = message
                 self.phase = .failed
                 self.finishedAt = Date()
+                self.notifyChange()
+                self.finish(.failed(message: message, filled: self.filled, total: self.total, skipped: self.skippedCount))
                 self.offerReturn(session)
             }
         }
@@ -197,6 +224,10 @@ final class ManualAnswerController: ObservableObject {
     /// just went away): late solver or script callbacks are ignored.
     func cancel(reason: String) {
         guard phase != .idle, phase != .submitted else { return }
+        let wasManualActive = !isAuto && isActive
+        let stoppedFilled = filled
+        let stoppedTotal = total
+        let stoppedSkipped = skippedCount
         logInfo("[识别本页题目] 已停止：\(reason)")
         cancelAutoTasks()
         isAuto = false
@@ -220,6 +251,10 @@ final class ManualAnswerController: ObservableObject {
         skippedCount = 0
         failure = ""
         answering = false
+        notifyChange()
+        if wasManualActive {
+            finish(.stopped(reason: reason, filled: stoppedFilled, total: stoppedTotal, skipped: stoppedSkipped))
+        }
     }
 
     /// The completion panel's 提交 button: runs the page's submit closure (existing review / submit
@@ -260,25 +295,36 @@ final class ManualAnswerController: ObservableObject {
         case "identified":
             total = args["total"]?.intValue ?? total
             if phase == .detecting { phase = .thinking }
+            notifyChange()
         case "filling":
+            total = args["total"]?.intValue ?? total
+            filled = args["filled"]?.intValue ?? filled
             if isActive { phase = .filling }
+            notifyChange()
         case "completed":
             total = args["total"]?.intValue ?? total
             filled = args["filled"]?.intValue ?? filled
+            skipped = []
+            skippedCount = 0
             flushReasoning()
             phase = .completed
             finishedAt = Date()
             logInfo("[识别本页题目] 已填写 \(filled) 道题，等待确认提交")
+            notifyChange()
+            finish(.completed(filled: filled, total: total, skipped: 0))
             offerReturn(session)
         case "partial":
             total = args["total"]?.intValue ?? total
             filled = args["filled"]?.intValue ?? filled
             skipped = args["skipped"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            skippedCount = skipped.count
             failure = args["failed"]?.stringValue ?? ""
             flushReasoning()
             phase = .partial
             finishedAt = Date()
             logWarn("[识别本页题目] 已填写 \(filled) 道题，需人工处理 \(skipped.count) 道，未自动提交")
+            notifyChange()
+            finish(.partial(filled: filled, total: total, skipped: skippedCount, message: failure))
             offerReturn(session)
         case "failed":
             failure = args["message"]?.stringValue ?? "作答没有完成"
@@ -286,9 +332,12 @@ final class ManualAnswerController: ObservableObject {
             phase = .failed
             finishedAt = Date()
             logError("[识别本页题目] 失败：\(failure)")
+            notifyChange()
+            finish(.failed(message: failure, filled: filled, total: total, skipped: skippedCount))
             offerReturn(session)
         case "no_questions":
             resetQuietly()
+            finish(.discarded)
         default:
             break
         }
@@ -307,6 +356,7 @@ final class ManualAnswerController: ObservableObject {
         reasoningBlocks = []
         startedAt = nil
         finishedAt = nil
+        notifyChange()
     }
 
     private func offerReturn(_ session: AccountSession) {
@@ -325,6 +375,7 @@ final class ManualAnswerController: ObservableObject {
         batchDone = 0
         if total == 0 { total = questions }
         if phase == .detecting || phase == .filling { phase = .thinking }
+        notifyChange()
     }
 
     func solverBatchFinished(answered: Int, failed: Bool) {
@@ -335,7 +386,10 @@ final class ManualAnswerController: ObservableObject {
     func noteSolveReturned() {
         guard isActive, !isAuto else { return }
         flushReasoning()
-        if phase == .thinking { phase = .filling }
+        if phase == .thinking {
+            phase = .filling
+            notifyChange()
+        }
     }
 
     func recordAnswers(_ items: [AnswerItem]) {
@@ -361,7 +415,10 @@ final class ManualAnswerController: ObservableObject {
 
     func appendReasoning(source: String, delta: String) {
         guard isActive, reasoningEnabled, !delta.isEmpty else { return }
-        if phase == .detecting { phase = .thinking }
+        if phase == .detecting {
+            phase = .thinking
+            notifyChange()
+        }
         if detailedReasoning {
             pendingBlocks.append((source, delta))
         } else {
@@ -488,6 +545,16 @@ final class ManualAnswerController: ObservableObject {
 
     /// `[uxs:autoFill]` from questions/page.js (filled / total / skipped / done).
     func autoFillProgress(filled count: Int, total pageTotal: Int, skipped: Int, done: Bool) {
+        if !isAuto {
+            guard isActive else { return }
+            var changed = false
+            if pageTotal > 0 && total == 0 { total = pageTotal; changed = true }
+            if count > filled { filled = min(count, max(total, count)); changed = true }
+            if skipped > skippedCount { skippedCount = skipped; changed = true }
+            if phase == .thinking && count > 0 { phase = .filling; changed = true }
+            if changed { notifyChange() }
+            return
+        }
         guard isAuto, showFillProgress, phase == .filling else { return }
         if pageTotal > 0 { total = pageTotal }
         if count > filled { filled = min(count, max(total, count)) }

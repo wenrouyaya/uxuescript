@@ -12,8 +12,8 @@ func expect(_ condition: Bool, _ name: String) {
 let t0 = Date(timeIntervalSince1970: 1_000_000)
 func at(_ s: Double) -> Date { t0.addingTimeInterval(s) }
 
-func sig(reported: Bool = true, course: Bool = false, solving: Bool = false, prompt: Bool = false, loading: Bool = false) -> LiveAccountSignals {
-    LiveAccountSignals(reported: reported, courseExecuting: course, solving: solving, promptOpen: prompt, loading: loading)
+func sig(reported: Bool = true, course: Bool = false, solving: Bool = false, prompt: Bool = false, loading: Bool = false, manual: Bool = false) -> LiveAccountSignals {
+    LiveAccountSignals(reported: reported, courseExecuting: course, solving: solving, promptOpen: prompt, loading: loading, manualActive: manual)
 }
 
 // MARK: running()
@@ -23,6 +23,7 @@ do {
     expect(LiveRunRules.running(sig(prompt: true), lastSignal: t0, stoppedAt: nil, now: at(10_000)), "open prompt = waiting, runs")
     expect(LiveRunRules.running(sig(solving: true), lastSignal: t0, stoppedAt: nil, now: at(10_000)), "AI in flight runs")
     expect(LiveRunRules.running(sig(loading: true), lastSignal: t0, stoppedAt: nil, now: at(10_000)), "page loading runs")
+    expect(LiveRunRules.running(sig(manual: true), lastSignal: t0, stoppedAt: nil, now: at(10_000)), "manual answer runs however quiet")
     expect(LiveRunRules.running(sig(), lastSignal: t0, stoppedAt: nil, now: at(89)), "leftover state runs while fresh")
     expect(!LiveRunRules.running(sig(), lastSignal: t0, stoppedAt: nil, now: at(90)), "leftover state stops after 90 s quiet")
     expect(!LiveRunRules.running(sig(course: true), lastSignal: t0, stoppedAt: t0, now: at(1)), "after stop: old 执行中 ignored")
@@ -35,6 +36,7 @@ do {
     expect(LiveRunRules.canStart(sig(course: true)), "course start starts a run")
     expect(LiveRunRules.canStart(sig(solving: true)), "作业 / 考试 solve starts a run")
     expect(LiveRunRules.canStart(sig(prompt: true)), "start confirm starts a run")
+    expect(LiveRunRules.canStart(sig(manual: true)), "manual 识别本页题目并作答 starts a run")
     expect(!LiveRunRules.canStart(sig()), "leftover state alone never starts a run")
     expect(!LiveRunRules.canStart(sig(loading: true)), "a page load alone never starts a run")
     expect(!LiveRunRules.canStart(sig(reported: false, course: true)), "unreported never starts")

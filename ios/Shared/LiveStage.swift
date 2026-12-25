@@ -6,7 +6,7 @@ import Foundation
 /// What the run is doing — one icon + colour, the same on the Dynamic Island (compact, minimal,
 /// expanded) and the Lock Screen (「分阶段图标」, default on).
 enum LiveStage: String, Codable, Hashable, CaseIterable {
-    case document, video, audio, answering, loading, done, error
+    case document, video, audio, answering, recognizing, thinking, loading, done, error
 
     var symbol: String {
         switch self {
@@ -14,6 +14,8 @@ enum LiveStage: String, Codable, Hashable, CaseIterable {
         case .video: return "play.rectangle.fill"
         case .audio: return "waveform"
         case .answering: return "pencil.and.list.clipboard"
+        case .recognizing: return "text.viewfinder"
+        case .thinking: return "sparkles"
         case .loading: return "arrow.triangle.2.circlepath"
         case .done: return "checkmark.seal.fill"
         case .error: return "exclamationmark.triangle.fill"
@@ -27,6 +29,8 @@ enum LiveStage: String, Codable, Hashable, CaseIterable {
         case .video: return "blue"
         case .audio: return "purple"
         case .answering: return "green"
+        case .recognizing: return "blue"
+        case .thinking: return "purple"
         case .loading: return "gray"
         case .done: return "green"
         case .error: return "red"
@@ -39,6 +43,8 @@ enum LiveStage: String, Codable, Hashable, CaseIterable {
         case .video: return "视频"
         case .audio: return "音频"
         case .answering: return "作答"
+        case .recognizing: return "识别中"
+        case .thinking: return "AI 思考中"
         case .loading: return "加载"
         case .done: return "完成"
         case .error: return "出错"
@@ -48,6 +54,13 @@ enum LiveStage: String, Codable, Hashable, CaseIterable {
     /// Running stage from what the app knows: answering (AI request, 作业 / 考试) → 作答; else the
     /// task point type of the step 「第 N 个 · 视频」; no type (between tasks, page loading) → 加载.
     static func running(kind: String, step: String?, aiActive: Bool) -> LiveStage {
+        if kind == "识别题目" {
+            if let step {
+                if step.contains("思考") { return .thinking }
+                if step.contains("填写") { return .answering }
+            }
+            return .recognizing
+        }
         if aiActive || kind == "作业" || kind == "考试" { return .answering }
         guard let step, let range = step.range(of: " · ") else { return .loading }
         switch String(step[range.upperBound...]) {

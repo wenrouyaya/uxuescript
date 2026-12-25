@@ -7,6 +7,33 @@ enum LiveRunKind: String {
     case course = "课程"
     case work = "作业"
     case exam = "考试"
+    /// 1.5.1 (58): 「识别本页题目并作答」.
+    case manual = "识别题目"
+}
+
+/// 1.5.1 (58): phase of a manual 「识别本页题目并作答」 run shown on the Live Activity.
+struct ManualLiveSnapshot: Equatable {
+    enum Phase: String, Equatable {
+        case detecting, thinking, filling, completed, partial, failed, stopped
+    }
+
+    var phase: Phase
+    var filled = 0
+    var total = 0
+    var skipped = 0
+    var failure: String?
+
+    /// Running status text shown next to the icon / in the expanded island.
+    var statusText: String {
+        switch phase {
+        case .detecting: return "识别中"
+        case .thinking: return "AI 思考中"
+        case .filling: return "正在填写答案"
+        case .completed, .partial: return "已完成"
+        case .failed: return "失败"
+        case .stopped: return "已停止"
+        }
+    }
 }
 
 /// What one account shows right now, read from its `AccountSession` (`liveSnapshot`). `running`
@@ -21,6 +48,8 @@ struct LiveRunSnapshot: Equatable {
     var chapterSource: String?
     var step: String?
     var waitingConfirm = false
+    /// 1.5.1 (58): manual 「识别本页题目并作答」 state (nil = not a manual run).
+    var manual: ManualLiveSnapshot?
 }
 
 /// Drives the task Live Activity (Dynamic Island / Lock Screen).
@@ -79,6 +108,8 @@ final class RunActivityController {
         var summaryLine: String?
         /// Outcome used when the running state stays off for the grace period.
         var stopReason: Outcome?
+        /// 1.5.1 (58): the account's run is a manual 「识别本页题目并作答」 run.
+        var isManual = false
 
         var isLive: Bool { outcome == nil }
     }
@@ -319,12 +350,16 @@ final class RunActivityController {
                                              chapterTotal: snapshot.chapter.total, waiting: snapshot.waitingConfirm,
                                              url: session.currentURL?.absoluteString, signals: signals)
             var tracker = trackers[id] ?? LiveAccountTracker(now: now)
+            // 1.5.1 (58): a manual run is a fresh start even right after a toolbar navigation.
+            if snapshot.kind == .manual && snapshot.running { tracker.freshStart(at: now) }
             let decision = tracker.observe(signals, key: key, now: now, immediate: immediate)
             trackers[id] = tracker
             if decision == .running {
                 if waitForIdle.contains(id) { continue }
                 if var run = runs[id], run.isLive {
                     run.name = account.name
+                    if snapshot.kind == .manual { run.isManual = true }
+                    let previous = run.snapshot
                     // A navigation just stopped this run: the old document still reports 运行中 until
                     // the new one loads — keep the 已停止 reason (1.2 Beta (30) fix).
                     if let marked = stopMarkedAt[id], now.timeIntervalSince(marked) < Self.stopMarkHold {
@@ -334,6 +369,7 @@ final class RunActivityController {
                         run.stopReason = nil
                     }
                     run.snapshot = Self.merge(run.snapshot, snapshot)
+                    if previous != run.snapshot { touch(id) }
                     // 1.2 (32): the page's confirm after filling → its answers count as filled.
                     if snapshot.waitingConfirm, snapshot.kind != .course, pageQuestions[id] != nil {
                         pageQuestions[id]?.pageConfirmed()
@@ -386,7 +422,8 @@ final class RunActivityController {
                            courseExecuting: session.progress.state == .executing,
                            solving: session.solvingCount > 0,
                            promptOpen: session.prompt?.isOpen == true,
-                           loading: session.isLoading)
+                           loading: session.isLoading,
+                           manualActive: session.manualAnswer.isActive && !session.manualAnswer.isAuto)
     }
 
     /// 1.2 (35): wall-clock re-check every 2 s while a run is live (replaces the per-account 15 s
@@ -454,6 +491,65 @@ final class RunActivityController {
         endAccount(id, outcome: outcome)
     }
 
+    /// 1.5.1 (58): finish a manual 「识别本页题目并作答」 run with its final counts / outcome.
+    func manualFinished(accountID: UUID, outcome: Outcome, filled: Int, total: Int, skipped: Int, detail: String? = nil) {
+        guard var run = runs[accountID], run.isLive, run.isManual || run.snapshot.kind == .manual else { return }
+        let phase: ManualLiveSnapshot.Phase
+        var failure: String?
+        switch outcome {
+        case .completed:
+            let hasDetail = !(detail ?? "").isEmpty
+            phase = skipped > 0 || hasDetail ? .partial : .completed
+            if hasDetail { failure = detail }
+        case .failed(let message): phase = .failed; failure = message
+        case .stopped: phase = .stopped
+        case .interrupted: phase = .stopped
+        }
+        run.isManual = true
+        run.snapshot.kind = .manual
+        run.snapshot.course = nil
+        run.snapshot.manual = ManualLiveSnapshot(phase: phase, filled: filled, total: total,
+                                                 skipped: skipped, failure: failure)
+        runs[accountID] = run
+        endAccount(accountID, outcome: outcome)
+    }
+
+    /// 1.5.1 (58): no questions were found (or the run was discarded before it started): end the
+    /// activity without a final card; the app's own prompt stays on screen.
+    func manualDiscarded(accountID: UUID) {
+        guard let run = runs[accountID], run.isLive, run.isManual || run.snapshot.kind == .manual else { return }
+        runs.removeValue(forKey: accountID)
+        jobOwner = jobOwner.filter { $0.value != accountID }
+        waitForIdle.remove(accountID)
+        stopMarkedAt[accountID] = nil
+        if runs.values.contains(where: { $0.isLive }) {
+            pushUpdate(immediately: true)
+            return
+        }
+        pendingPush?.cancel()
+        pendingPush = nil
+        heartbeat?.cancel()
+        heartbeat = nil
+        reconcile?.cancel()
+        reconcile = nil
+        videoProbe?.cancel()
+        videoProbe = nil
+        let oldRun = runID
+        runID += 1
+        runActive = false
+        runRequested = false
+        lastSent = nil
+        let work = beginBackgroundWork("discard")
+        enqueue { [weak self] in
+            guard let self else { return }
+            defer { self.endBackgroundWork(work) }
+            guard let current = self.current, current.run == oldRun else { return }
+            self.current = nil
+            await current.activity.end(nil, dismissalPolicy: .immediate)
+        }
+        endOrphans()
+    }
+
     private func beginAccount(_ id: UUID, name: String, snapshot: LiveRunSnapshot) {
         if snapshot.kind == .course { pageQuestions[id] = nil }
         if !runActive {
@@ -471,6 +567,7 @@ final class RunActivityController {
             lastSent = nil
         }
         var account = AccountRun(accountID: id, name: name, snapshot: snapshot)
+        account.isManual = snapshot.kind == .manual
         account.tallyAtStart = RunTallyCounter.shared.current
         if snapshot.chapter.total > 0 { account.startCompleted = snapshot.chapter.completed }
         runs[id] = account
@@ -772,7 +869,10 @@ final class RunActivityController {
                 }
             }
             if completed == all.count {
-                let failures = all.contains { $0.failedBatches > 0 || $0.failedSolves > 0 }
+                let failures = all.contains { run in
+                    run.failedBatches > 0 || run.failedSolves > 0
+                        || (run.snapshot.manual.map { $0.phase == .partial || $0.skipped > 0 } ?? false)
+                }
                 phase = failures ? .partial : .succeeded
                 if failures { detail = all.compactMap { $0.firstError }.first }
             } else if let failure {
@@ -785,12 +885,17 @@ final class RunActivityController {
                 phase = .stopped
                 detail = stopReason
             }
+            if primary.snapshot.kind == .manual, let failure = primary.snapshot.manual?.failure, !failure.isEmpty {
+                detail = failure
+            }
         }
 
         // Running: the shown account's own numbers; final: the whole run.
         let counted = isLive ? [primary] : all
         let jobs = isLive ? Array(primary.jobs.values) : []
         let snapshot = primary.snapshot
+        let manual = snapshot.manual
+        let manualStatus: String? = phase == .running && snapshot.kind == .manual ? manual?.statusText : nil
         // 1.2 Beta (30): 分阶段图标 / 视频进度 / 任务点 / 今日 (only what is recorded).
         let features = app?.config.features ?? FeaturesConfig()
         let aiActive = !jobs.isEmpty
@@ -813,9 +918,13 @@ final class RunActivityController {
         let page = snapshot.kind != .course ? pageQuestions[primary.accountID] : nil
         // 1.2 (31): 「实时题号」 while answering. 1.2 (32): questions actually FILLED so far — the exam's
         // native state (step 「填写第 k/m 题」 → k−1) or the page's fill counter; never the AI count.
-        let question = features.liveQuestion && (phase == .running || phase == .waiting)
-            ? LiveQuestion.make(step: snapshot.step, pageFilled: page?.filled ?? 0, pageTotal: page?.total ?? 0)
-            : nil
+        let question: LiveQuestion? = {
+            guard features.liveQuestion, phase == .running || phase == .waiting else { return nil }
+            if snapshot.kind == .manual, let manual, manual.total > 0 {
+                return LiveQuestion(current: nil, answered: min(max(0, manual.filled), manual.total), total: manual.total)
+            }
+            return LiveQuestion.make(step: snapshot.step, pageFilled: page?.filled ?? 0, pageTotal: page?.total ?? 0)
+        }()
         let today = DailyStatsStore.shared.today(primary.accountID)
         let hasToday = today.chapters > 0 || today.questions > 0
         return State(
@@ -845,7 +954,11 @@ final class RunActivityController {
             question: question,
             pauseHint: features.liveBackgroundPause,
             backgroundPaused: features.liveBackgroundPause && backgroundPaused && (phase == .running || phase == .waiting),
-            videoLive: features.liveVideoRealtime)
+            videoLive: features.liveVideoRealtime,
+            manualStatus: manualStatus,
+            manualFilled: manual?.filled ?? 0,
+            manualTotal: manual?.total ?? 0,
+            manualSkipped: manual?.skipped ?? 0)
     }
 
     /// 1.2 (34): whether 「后台中断提示」 is on (short stale date + 20 s heartbeat).

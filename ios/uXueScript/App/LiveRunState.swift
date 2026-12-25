@@ -30,6 +30,8 @@ struct LiveAccountSignals: Equatable {
     var promptOpen = false
     /// The account's page is loading (between two documents of one run).
     var loading = false
+    /// 1.5.1 (58): a manual 「识别本页题目并作答」 run is active.
+    var manualActive = false
 }
 
 /// Per-account wall-clock state machine.
@@ -127,6 +129,7 @@ enum LiveRunRules {
         if stoppedAt != nil { return false }
         // The course script says 执行中, or the page waits for the user: always running.
         if s.courseExecuting || s.promptOpen { return true }
+        if s.manualActive { return true }
         if s.solving || s.loading { return true }
         // Leftover state: running only while it keeps changing.
         return now.timeIntervalSince(lastSignal) < quietLimit
@@ -142,7 +145,7 @@ enum LiveRunRules {
     /// Whether these signals may START a run (an existing run is kept alive by `running`). State left over
     /// from an earlier run (a return trip, a resume token, an exam state) never starts one by itself.
     static func canStart(_ s: LiveAccountSignals) -> Bool {
-        s.reported && (s.courseExecuting || s.solving || s.promptOpen)
+        s.reported && (s.courseExecuting || s.solving || s.promptOpen || s.manualActive)
     }
 
     enum FinalKind: Equatable {

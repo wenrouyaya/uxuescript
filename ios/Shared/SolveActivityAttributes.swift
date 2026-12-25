@@ -78,6 +78,11 @@ struct SolveActivityAttributes: ActivityAttributes {
         var backgroundPaused: Bool = false
         /// 1.2 (35): 「视频实时进度」 is on — the island's compact view counts the video down live.
         var videoLive: Bool = false
+        /// 1.5.1 (58): 「识别本页题目并作答」 — 识别中 / AI 思考中 / 正在填写答案.
+        var manualStatus: String?
+        var manualFilled: Int = 0
+        var manualTotal: Int = 0
+        var manualSkipped: Int = 0
 
         enum CodingKeys: String, CodingKey {
             case phase, title, otherAccounts, kind, course, chapterDone, chapterTotal, chapterTitle, step
@@ -85,6 +90,7 @@ struct SolveActivityAttributes: ActivityAttributes {
             case failedBatches, failedSolves, startedAt, endedAt, detail
             case stage, video, taskPoint, todayChapters, todayQuestions, question
             case pauseHint, backgroundPaused, videoLive
+            case manualStatus, manualFilled, manualTotal, manualSkipped
         }
 
         init(phase: Phase, title: String, otherAccounts: Int, kind: String, course: String?,
@@ -94,7 +100,9 @@ struct SolveActivityAttributes: ActivityAttributes {
              startedAt: Date, endedAt: Date?, detail: String?,
              stage: LiveStage? = nil, video: LiveVideo? = nil, taskPoint: Int? = nil,
              todayChapters: Int? = nil, todayQuestions: Int? = nil, question: LiveQuestion? = nil,
-             pauseHint: Bool = false, backgroundPaused: Bool = false, videoLive: Bool = false) {
+             pauseHint: Bool = false, backgroundPaused: Bool = false, videoLive: Bool = false,
+             manualStatus: String? = nil, manualFilled: Int = 0, manualTotal: Int = 0,
+             manualSkipped: Int = 0) {
             self.phase = phase
             self.title = title
             self.otherAccounts = otherAccounts
@@ -124,6 +132,10 @@ struct SolveActivityAttributes: ActivityAttributes {
             self.pauseHint = pauseHint
             self.backgroundPaused = backgroundPaused
             self.videoLive = videoLive
+            self.manualStatus = manualStatus
+            self.manualFilled = manualFilled
+            self.manualTotal = manualTotal
+            self.manualSkipped = manualSkipped
         }
 
         init(from decoder: Decoder) throws {
@@ -157,6 +169,10 @@ struct SolveActivityAttributes: ActivityAttributes {
             pauseHint = (try? c.decodeIfPresent(Bool.self, forKey: .pauseHint)) ?? false
             backgroundPaused = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundPaused)) ?? false
             videoLive = (try? c.decodeIfPresent(Bool.self, forKey: .videoLive)) ?? false
+            manualStatus = try? c.decodeIfPresent(String.self, forKey: .manualStatus)
+            manualFilled = (try? c.decodeIfPresent(Int.self, forKey: .manualFilled)) ?? 0
+            manualTotal = (try? c.decodeIfPresent(Int.self, forKey: .manualTotal)) ?? 0
+            manualSkipped = (try? c.decodeIfPresent(Int.self, forKey: .manualSkipped)) ?? 0
         }
 
         /// 1.2 (34): the paused state shows (switch on, still running, stale or reported by the app).
@@ -202,10 +218,12 @@ struct SolveActivityAttributes: ActivityAttributes {
 
         var phaseTitle: String {
             switch phase {
-            case .running: return aiActive ? "AI 答题中" : "运行中"
+            case .running:
+                if kind == "识别题目", let manualStatus { return manualStatus }
+                return aiActive ? "AI 答题中" : "运行中"
             case .waiting: return "等待确认"
             case .succeeded: return "已完成"
-            case .partial: return "已完成（部分失败）"
+            case .partial: return kind == "识别题目" ? "已完成" : "已完成（部分失败）"
             case .failed: return "失败"
             case .stopped: return "已停止"
             case .interrupted: return "已中断"
@@ -223,6 +241,11 @@ struct SolveActivityAttributes: ActivityAttributes {
 
         /// One line for a final state: 章节 12/12 · 答题成功 N 题 · 失败 M 批.
         var summary: String {
+            if kind == "识别题目" {
+                var parts = ["已答 \(manualFilled) 题"]
+                if manualSkipped > 0 { parts.append("还有 \(manualSkipped) 题需人工处理") }
+                return parts.joined(separator: " · ")
+            }
             var parts: [String] = []
             if isCourse, let chapterLine { parts.append(chapterLine) }
             let solved = runSolved

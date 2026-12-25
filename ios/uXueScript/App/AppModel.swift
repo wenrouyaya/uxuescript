@@ -639,6 +639,7 @@ final class AppModel: ObservableObject {
     var isRunning: Bool {
         solving > 0 || sessions.values.contains {
             $0.progress.state == .executing || $0.task.returnTrip != nil || $0.task.exam != nil
+                || $0.manualAnswer.isActive
         }
     }
 

@@ -97,9 +97,9 @@ enum RunSummary {
     /// Notification title for the run's end (nil = no notification: the user stopped it).
     static func title(_ input: Input) -> String? {
         switch input.ending {
-        case .completed: return "\(input.kind)运行完成"
-        case .failed: return "\(input.kind)运行出错"
-        case .interrupted: return "\(input.kind)运行已中断"
+        case .completed: return input.kind == "识别题目" ? "识别题目完成" : "\(input.kind)运行完成"
+        case .failed: return input.kind == "识别题目" ? "识别题目出错" : "\(input.kind)运行出错"
+        case .interrupted: return input.kind == "识别题目" ? "识别题目已中断" : "\(input.kind)运行已中断"
         case .stopped: return nil
         }
     }

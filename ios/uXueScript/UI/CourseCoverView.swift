@@ -464,6 +464,7 @@ private struct CourseCoverContent: View {
             case .course: return "book"
             case .work: return "pencil.and.list.clipboard"
             case .exam: return "doc.questionmark"
+            case .manual: return "text.viewfinder"
             }
         }
     }

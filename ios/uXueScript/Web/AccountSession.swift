@@ -196,6 +196,15 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
 
+        // 1.5.1 (58): a manual 「识别本页题目并作答」 run drives the same Live Activity / keep-alive
+        // as automatic tasks; every phase change refreshes the running state.
+        manualAnswer.onChange = { [weak self] in
+            self?.app?.refreshRunningState()
+        }
+        manualAnswer.onFinish = { [weak self] finish in
+            self?.finishManualAnswer(finish)
+        }
+
         controller.add(WeakMessageHandler(self), contentWorld: .page, name: Shim.handlerName)
         controller.add(WeakMessageHandler(self), contentWorld: .page, name: Shim.keepAliveHandlerName)
         installScripts(controller)
@@ -332,9 +341,14 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
     var liveSnapshot: LiveRunSnapshot {
         let courseRunning = progress.state == .executing || task.returnTrip != nil || (task.courseActive && task.resume)
         let examRunning = task.exam != nil
+        let manual = manualLiveState
         var snapshot = LiveRunSnapshot()
-        snapshot.running = courseRunning || examRunning || pageRun != nil || solvingCount > 0
-        if examRunning {
+        snapshot.running = courseRunning || examRunning || pageRun != nil || solvingCount > 0 || manual != nil
+        snapshot.manual = manual
+        if let manual {
+            snapshot.kind = .manual
+            snapshot.step = manual.statusText
+        } else if examRunning {
             snapshot.kind = .exam
         } else if let pageRun {
             snapshot.kind = pageRun
@@ -347,7 +361,7 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
             default: snapshot.kind = .course
             }
         }
-        snapshot.waitingConfirm = prompt?.isOpen == true
+        snapshot.waitingConfirm = manual == nil && prompt?.isOpen == true
         switch snapshot.kind {
         case .course:
             snapshot.course = progress.metadata?.title
@@ -369,6 +383,8 @@ final class AccountSession: NSObject, ObservableObject, Identifiable {
             }
         case .work:
             snapshot.step = solvingCount > 0 ? "AI 答题" : "填写答案"
+        case .manual:
+            break
         }
         return snapshot
     }
@@ -724,9 +740,10 @@ extension AccountSession: WKScriptMessageHandler {
             let started = Date()
             // Live Activity: a 作业/考试 page runs from here until its result confirm; the tracker
             // adds the answering progress once the solver starts calling the model.
+            let manualRun = manualAnswer.isActive && !manualAnswer.isAuto
             switch URLClassifier.classify(webView.url) {
-            case .work: pageRun = .work
-            case .exam: pageRun = .exam
+            case .work: if !manualRun { pageRun = .work }
+            case .exam: if !manualRun { pageRun = .exam }
             default: break
             }
             let tracker = SolveTracker(accountID: id)

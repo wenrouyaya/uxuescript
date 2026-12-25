@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 58 { return "1.5.1" }
         if build >= 57 { return "1.5" }
         if build >= 56 { return "1.4.6" }
         if build >= 55 { return "1.4.5" }
@@ -103,7 +104,32 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
-        // 1.5 (57): 自动答题过程提示 + 详细思考流 + 五个开关.
+        // 1.5.1 (58): 手动作答接入实时活动、后台保活与识别/思考图标.
+        BuildRelease(
+            build: 58, date: "2026-12-25", commit: "d872262",
+            notes: [
+                "「识别本页题目并作答」接入实时活动和后台保活：识别中、AI 思考中、正在填写答案、已完成都会出现在锁屏和灵动岛",
+                "实时活动和灵动岛显示当前题号、总题数和已答题数，完成后提示已答多少题、还有多少题需人工处理",
+                "新增识别中和 AI 思考中图标，填写答案和题号沿用已有图标，全部使用系统 SF Symbols",
+                "版本号升到 1.5.1 (58)",
+            ],
+            sections: [
+                ReleaseSection(kind: .added, items: [
+                    "「识别本页题目并作答」运行时挂上实时活动：锁屏和灵动岛依次显示识别中、AI 思考中、正在填写答案，完成后显示已完成；灵动岛展开、紧凑和锁屏都显示当前题号 / 总题数以及已答 n 题 · 还差 m−n 题。",
+                    "完成后显示已答 N 题，有跳过或失败时追加还有 M 题需人工处理；整次失败显示失败原因；没有识别到题目时直接结束实时活动，保留原来的提示。",
+                    "实时活动图标补充文本扫描（识别中，text.viewfinder）和星光（AI 思考中，sparkles），填写答案沿用 pencil.and.list.clipboard，题号沿用 list.number，都是系统 SF Symbols。",
+                ]),
+                ReleaseSection(kind: .improved, items: [
+                    "手动识别期间网页保活与心跳、屏幕常亮和后台音频按自动任务的同一套规则运行；后台超过约 45 秒没有进度时实时活动显示已暂停 · 回到 uXueScript 继续，回到前台恢复。",
+                    "手动填写时页面每实际填入一题都会更新实时活动的已答题数，不再等到全部填完才变化。",
+                ]),
+                ReleaseSection(kind: .fixed, items: [
+                    "真机确认：1.5 (57) 的「识别本页题目并作答」没有实时活动，也不会后台保活；原因是手动作答状态没有接进运行快照和实时活动控制器，本版已接入，并保留原有悬浮条、思考过程、自动返回网页和询问提交。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "本版手动作答的实时活动各阶段、灵动岛题号、完成后人工处理提示、后台暂停提示待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+                ]),
+            ]),
         BuildRelease(
             build: 57, date: "2026-12-25", commit: "6242a74",
             notes: [
@@ -125,6 +151,7 @@ enum ReleaseHistory {
                 ]),
                 ReleaseSection(kind: .known, items: [
                     "自动场景的思考流、填写进度回报、五个开关和讨论回帖的完成提示待真机确认；DeepSeek 网页版读取不到网页端思考内容，只显示作答阶段、批次和答案进度；模型或服务商不返回思考内容时只显示等待状态，不编造思考。",
+                    "真机确认：手动「识别本页题目并作答」在 1.5 (57) 没有实时活动和后台保活，1.5.1 (58) 已接入。",
                     "1.4.6 (56) 的双层玻璃修复与文本题回答清洗待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
                 ]),
             ]),

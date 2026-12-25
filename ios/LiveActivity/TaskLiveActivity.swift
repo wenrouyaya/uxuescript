@@ -19,7 +19,7 @@ struct TaskLiveActivity: Widget {
                     HStack(spacing: 6) {
                         StateIcon(state: state)
                             .font(.title3)
-                        Text(verbatim: state.pausedShown ? LivePause.compact : (state.stage?.title ?? state.kind))
+                        Text(verbatim: state.pausedShown ? LivePause.compact : (state.manualStatus ?? state.stage?.title ?? state.kind))
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -78,6 +78,7 @@ extension SolveActivityAttributes.ContentState {
             switch kind {
             case "作业": return "square.and.pencil"
             case "考试": return "doc.text.fill"
+            case "识别题目": return "text.viewfinder"
             default: return "book.fill"
             }
         case .waiting: return "hand.raised.fill"
@@ -224,6 +225,11 @@ private struct CompactTrailing: View {
         case .running:
             // 1.2 (31): 「实时题号」 「12/40」.
             if let question = state.question { return question.compact }
+            if let status = state.manualStatus {
+                if status.contains("填写") { return "填写中" }
+                if status.contains("思考") { return "思考中" }
+                return "识别中"
+            }
             if state.aiActive { return "\(state.solvedQuestions)/\(state.totalQuestions)" }
             if state.isCourse && state.chapterTotal > 0 { return "\(state.chapterDone)/\(state.chapterTotal)" }
             return "运行中"
