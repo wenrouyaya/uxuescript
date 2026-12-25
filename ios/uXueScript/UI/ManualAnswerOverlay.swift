@@ -37,6 +37,7 @@ private enum ManualAnswerCopy {
         }
     }
 
+    @MainActor
     static func activeDetail(_ manual: ManualAnswerController) -> String {
         switch manual.phase {
         case .detecting:

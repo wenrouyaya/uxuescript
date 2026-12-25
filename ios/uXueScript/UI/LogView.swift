@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Replaces the desktop log files view: page console output (`[webview:...]`) and host logs.
 struct LogView: View {
+    @EnvironmentObject private var app: AppModel
     @ObservedObject private var log = AppLog.shared
     @State private var filter = ""
     @State private var source: Source = .all

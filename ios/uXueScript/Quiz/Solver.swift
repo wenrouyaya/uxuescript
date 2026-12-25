@@ -186,7 +186,7 @@ enum Solver {
         let requestBody = streamBody
         var content = ""
         var finalContent = ""
-        let (data, response) = try await pool.sendStreaming(jsonRequest(url: url, body: requestBody, headers: headers)) { line in
+        let (data, response) = try await pool.sendStreaming({ jsonRequest(url: url, body: requestBody, headers: headers) }) { line in
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("data:") else { return }
             let payload = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -284,7 +284,7 @@ enum Solver {
         let requestBody = streamBody
         var content = ""
         var finalText = ""
-        let (data, response) = try await pool.sendStreaming(jsonRequest(url: url, body: requestBody, headers: headers)) { line in
+        let (data, response) = try await pool.sendStreaming({ jsonRequest(url: url, body: requestBody, headers: headers) }) { line in
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("data:") else { return }
             let payload = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -371,7 +371,7 @@ enum Solver {
                                              pool: RequestPool, source: String, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
         let requestBody = body
         var content = ""
-        let (data, response) = try await pool.sendStreaming(jsonRequest(url: url, body: requestBody, headers: headers)) { line in
+        let (data, response) = try await pool.sendStreaming({ jsonRequest(url: url, body: requestBody, headers: headers) }) { line in
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("data:") else { return }
             let payload = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
