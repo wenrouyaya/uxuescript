@@ -28,47 +28,52 @@ struct LogView: View {
         let lines = visible
         let shownLines = Array(lines.prefix(Self.pageLimit))
         NavigationStack {
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 16) {
-                    Picker("来源", selection: $source) {
-                        ForEach(Source.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .padding(.horizontal, RowMetrics.sideMargin)
-                    .revealItem(.text, delay: 0)
-
-                    LogCard(entries: shownLines, color: color)
-                        .padding(.horizontal, RowMetrics.sideMargin)
-                        .revealItem(.card, delay: PageRevealTiming.cardStep)
-
-                    if lines.count > shownLines.count {
-                        Text("只显示最新 \(Self.pageLimit) 条（共 \(lines.count) 条），点分享可以导出全部。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, RowMetrics.sideMargin + RowMetrics.horizontalPadding)
+            VStack(spacing: 0) {
+                UXSTopBar("日志") {
+                    UXSTopHomeButton()
+                } trailing: {
+                    UXSTopActionPill {
+                        UXSTopShareButton(item: exportText, isEnabled: !log.entries.isEmpty)
+                        UXSTopIconButton(symbol: "trash", label: "清空日志", role: .trash,
+                                         isEnabled: !log.entries.isEmpty) {
+                            confirmingClear = true
+                        }
                     }
                 }
-                .padding(.top, 8)
-                .padding(.bottom, 32)
+                UXSTopSearchField(placeholder: "筛选日志", text: $filter)
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Picker("来源", selection: $source) {
+                            ForEach(Source.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .padding(.horizontal, RowMetrics.sideMargin)
+                        .revealItem(.text, delay: 0)
+
+                        LogCard(entries: shownLines, color: color)
+                            .padding(.horizontal, RowMetrics.sideMargin)
+                            .revealItem(.card, delay: PageRevealTiming.cardStep)
+
+                        if lines.count > shownLines.count {
+                            Text("只显示最新 \(Self.pageLimit) 条（共 \(lines.count) 条），点分享可以导出全部。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, RowMetrics.sideMargin + RowMetrics.horizontalPadding)
+                        }
+                    }
+                    .padding(.top, 8)
+                    .padding(.bottom, 32)
+                }
             }
             .workspacePage(.logs)
-            .searchable(text: $filter, prompt: "筛选日志")
-            .navigationTitle("日志")
-            .toolbar {
-                // Plain toolbar items only: the system draws one glass background per group.
-                ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    ShareLink(item: exportText) { Image(systemName: "square.and.arrow.up") }
-                        .accessibilityLabel("分享日志")
-                    // Build 18: asks every time before clearing.
-                    Button { confirmingClear = true } label: { Image(systemName: "trash") }
-                        .accessibilityLabel("清空日志")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .alert("清空日志？", isPresented: $confirmingClear) {
-                Button("取消", role: .cancel) {}
-                Button("清除", role: .destructive) { log.clear() }
+                Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
+                Button("清除", role: .destructive) {
+                    UXSHaptic.play(.heavy)
+                    log.clear()
+                }
             } message: {
                 Text("所有日志都会被删除，无法恢复；需要的话先用分享导出。")
             }

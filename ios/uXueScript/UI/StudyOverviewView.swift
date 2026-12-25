@@ -71,65 +71,68 @@ struct StudyOverviewView: View {
     }
 
     var body: some View {
-        GlassPageStack {
-            GlassSection(StudyOverviewText.unfinished, footer: StudyOverviewText.footer, order: 0) {
-                // One top-level VStack keeps the native picker and the list in a single GlassRow.
-                VStack(alignment: .leading, spacing: 0) {
-                    Picker("项目类型", selection: kindBinding) {
-                        ForEach(StudyOverviewKind.allCases) { option in
-                            Text(option.title).tag(option)
-                        }
+        VStack(spacing: 0) {
+            UXSTopBar(StudyOverviewText.title) {
+                UXSTopBackButton()
+            } trailing: {
+                if reading {
+                    ProgressView()
+                        .frame(width: 44, height: 44)
+                        .glassCapsule()
+                        .accessibilityLabel("正在刷新")
+                } else {
+                    UXSTopIconButton(symbol: "arrow.clockwise", label: "刷新", role: .refresh,
+                                     isEnabled: accountID != nil) {
+                        refresh()
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 4)
-                    .padding(.bottom, 10)
-                    .accessibilityIdentifier("studyOverviewKind")
-
-                    if let snapshot = accountID.flatMap({ store.snapshot($0) }) {
-                        ZStack(alignment: .topLeading) {
-                            if switching {
-                                OverviewOutgoingLayer(items: outgoingItems,
-                                                      empty: outgoingEmpty,
-                                                      duration: duration,
-                                                      animated: animates) {
-                                    finishSwitch(switchToken)
-                                }
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
+                }
+            }
+            GlassPageStack {
+                GlassSection(StudyOverviewText.unfinished, footer: StudyOverviewText.footer, order: 0) {
+                    // One top-level VStack keeps the native picker and the list in a single GlassRow.
+                    VStack(alignment: .leading, spacing: 0) {
+                        Picker("项目类型", selection: kindBinding) {
+                            ForEach(StudyOverviewKind.allCases) { option in
+                                Text(option.title).tag(option)
                             }
-                            OverviewIncomingLayer(items: snapshot.items(kind),
-                                                  duration: duration,
-                                                  animated: animates)
-                                .id(switchSerial)
                         }
-                        updatedRow(snapshot)
-                    } else {
-                        emptyRow(StudyOverviewText.empty)
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 4)
+                        .padding(.bottom, 10)
+                        .accessibilityIdentifier("studyOverviewKind")
+
+                        if let snapshot = accountID.flatMap({ store.snapshot($0) }) {
+                            ZStack(alignment: .topLeading) {
+                                if switching {
+                                    OverviewOutgoingLayer(items: outgoingItems,
+                                                          empty: outgoingEmpty,
+                                                          duration: duration,
+                                                          animated: animates) {
+                                        finishSwitch(switchToken)
+                                    }
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                                }
+                                OverviewIncomingLayer(items: snapshot.items(kind),
+                                                      duration: duration,
+                                                      animated: animates)
+                                    .id(switchSerial)
+                            }
+                            updatedRow(snapshot)
+                        } else {
+                            emptyRow(StudyOverviewText.empty)
+                        }
+                        if failed { failedRow }
                     }
-                    if failed { failedRow }
                 }
             }
         }
         .background { AmbientBackground(animated: false) }
         .paletteTint()
         .pageEntrance()
-        .navigationTitle(StudyOverviewText.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                if reading {
-                    ProgressView()
-                } else {
-                    Button("刷新") {
-                        UXSHaptic.play(.medium)
-                        refresh()
-                    }
-                    .disabled(accountID == nil)
-                }
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .uxsHaptic(.selection, trigger: kind)
         .uxsHaptic(.success, trigger: readToken)
     }

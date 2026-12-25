@@ -129,17 +129,24 @@ struct AISettingsView: View {
     /// Build 18: the page and its lifecycle hooks, split out of `body` (the added delete
     /// confirmation made the single expression too slow to type-check).
     private var page: some View {
-        GlassPageStack {
-            // 1.2 Beta (27): 「答题方式」 API / DeepSeek 网页版（实验）, default API.
-            // 1.3 Beta (39): each group is a drawer (title row + summary; tap to open / fold).
-            SolverModeSection(order: 0, open: isOpen(.solver), replay: replay(.solver), toggle: { toggleDrawer(.solver) })
-                .environment(\.drawerReplay, replay(.solver))
-            providerSection
-            connectionSection
-            globalSection
-            // 1.2 Beta (30): 本地答案缓存 (default on; clear asks first).
-            AnswerCacheSection(order: 5, open: isOpen(.cache), replay: replay(.cache), toggle: { toggleDrawer(.cache) })
-                .environment(\.drawerReplay, replay(.cache))
+        VStack(spacing: 0) {
+            UXSTopBar("AI 设置") {
+                UXSTopHomeButton()
+            } trailing: {
+                EmptyView()
+            }
+            GlassPageStack {
+                // 1.2 Beta (27): 「答题方式」 API / DeepSeek 网页版（实验）, default API.
+                // 1.3 Beta (39): each group is a drawer (title row + summary; tap to open / fold).
+                SolverModeSection(order: 0, open: isOpen(.solver), replay: replay(.solver), toggle: { toggleDrawer(.solver) })
+                    .environment(\.drawerReplay, replay(.solver))
+                providerSection
+                connectionSection
+                globalSection
+                // 1.2 Beta (30): 本地答案缓存 (default on; clear asks first).
+                AnswerCacheSection(order: 5, open: isOpen(.cache), replay: replay(.cache), toggle: { toggleDrawer(.cache) })
+                    .environment(\.drawerReplay, replay(.cache))
+            }
         }
         .workspacePage(.ai)
         // 1.3 (46): result feedback — success / error / warning, only when a result message changes.
@@ -149,9 +156,8 @@ struct AISettingsView: View {
             if new.contains("失败") || new.contains("未保存") || new.contains("未配置") { return .error }
             return .warning
         }
-        .navigationTitle("AI 设置")
+        .toolbar(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
             KeyboardDoneToolbar(visible: keyFocused || fieldFocus != nil) {
                 keyFocused = false
                 fieldFocus = nil

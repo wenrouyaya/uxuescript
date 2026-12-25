@@ -681,20 +681,22 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...49).reversed()), "every build 49 → 1, newest first")
+    expect(all.map(\.build) == Array((1...50).reversed()), "every build 50 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 49 && ReleaseHistory.current.notes.count == 3, "本次更新 = 1.3.2 (49)")
+    expect(ReleaseHistory.current.build == 50 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4 (50)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45,
-        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 from 49.
+        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 from 50.
         let expectedVersion: String
-        if release.build >= 49 {
+        if release.build >= 50 {
+            expectedVersion = "1.4"
+        } else if release.build >= 49 {
             expectedVersion = "1.3.2"
         } else if release.build >= 48 {
             expectedVersion = "1.3.1"
@@ -902,7 +904,7 @@ do {
     expect(!b48.contains("你") && !b48.contains("我们") && !b48.contains("正式版"), "b48 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3.1", build: "48") == "1.3.1 (48)", "display 1.3.1 (48)")
     // 1.3.2 (49): mute the dark-mode badge fill and drop the extra plain-icon brightness.
-    let b49Release = ReleaseHistory.current
+    let b49Release = ReleaseHistory.all.first { $0.build == 49 }!
     expect(b49Release.build == 49 && b49Release.title == "1.3.2 (49)" && b49Release.version == "1.3.2" && b49Release.commit == "bebbeeb", "b49 is 1.3.2 (49) (stores its parent)")
     expect(b49Release.notes.count == 3, "b49 has three summary lines")
     let b49 = (b49Release.notes + b49Release.sections.flatMap(\.items)).joined()
@@ -911,6 +913,16 @@ do {
     }
     expect(!b49.contains("你") && !b49.contains("我们") && !b49.contains("正式版"), "b49 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3.2", build: "49") == "1.3.2 (49)", "display 1.3.2 (49)")
+    // 1.4 (50): Telegram-style floating glass top bars on native pages.
+    let b50Release = ReleaseHistory.current
+    expect(b50Release.build == 50 && b50Release.title == "1.4 (50)" && b50Release.version == "1.4" && b50Release.commit == "415d637", "b50 is 1.4 (50) (stores its parent)")
+    expect(b50Release.notes.count == 4, "b50 has four summary lines")
+    let b50 = (b50Release.notes + b50Release.sections.flatMap(\.items)).joined()
+    for phrase in ["Telegram", "顶栏", "日志", "搜索", "玻璃", "课程网页", "还没上真机试", "1.4 (50)"] {
+        expect(b50.contains(phrase), "b50 describes \(phrase)")
+    }
+    expect(!b50.contains("你") && !b50.contains("我们") && !b50.contains("正式版"), "b50 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.4", build: "50") == "1.4 (50)", "display 1.4 (50)")
     expect(ReleaseHistory.displayVersion(marketing: "1.3", build: "45") == "1.3 Beta (45)", "45 stays 1.3 Beta (45)")
     expect(ReleaseHistory.displayVersion(marketing: "1.2", build: "37") == "1.2 (37)", "a 1.2 marketing version never borrows the 1.3 Beta name")
     let b36 = (b36Release.notes + b36Release.sections.flatMap(\.items)).joined()

@@ -9,46 +9,50 @@ struct ProgressTabView: View {
 
     var body: some View {
         NavigationStack {
-            GlassPageStack {
-                if let session = app.activeSession {
-                    GlassSection(nil, order: 0) {
-                        TodayStudyRow(session: session,
-                                      label: app.accounts.count > 1 ? app.displayLabel(for: session.id) : nil)
-                    }
+            VStack(spacing: 0) {
+                UXSTopBar("进度") {
+                    UXSTopHomeButton()
+                } trailing: {
+                    EmptyView()
                 }
-                // 1.2 (31, user): 「学习总览」 card (only while its switch is on; was the 课程 toolbar icon).
-                StudyOverviewEntry(order: 1)
-                ForEach(Array(app.accounts.enumerated()), id: \.element.id) { index, account in
-                    if let session = app.sessions[account.id] {
-                        GlassSection(order: index + 2) {
-                            AccountProgressView(session: session)
-                        } header: {
-                            HStack {
-                                Text(account.name)
-                                if app.isActive(account.id) {
-                                    Label("当前", systemImage: "checkmark.circle.fill")
-                                        .font(.caption)
-                                        .foregroundStyle(.tint)
-                                }
-                            }
-                        } footer: {
-                            EmptyView()
+                GlassPageStack {
+                    if let session = app.activeSession {
+                        GlassSection(nil, order: 0) {
+                            TodayStudyRow(session: session,
+                                          label: app.accounts.count > 1 ? app.displayLabel(for: session.id) : nil)
                         }
                     }
-                }
-                GlassSection(nil, order: app.accounts.count + 2) {
-                    Text(SettingsFooters.progressHint)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // 1.2 (31, user): 「学习总览」 card (only while its switch is on; was the 课程 toolbar icon).
+                    StudyOverviewEntry(order: 1)
+                    ForEach(Array(app.accounts.enumerated()), id: \.element.id) { index, account in
+                        if let session = app.sessions[account.id] {
+                            GlassSection(order: index + 2) {
+                                AccountProgressView(session: session)
+                            } header: {
+                                HStack {
+                                    Text(account.name)
+                                    if app.isActive(account.id) {
+                                        Label("当前", systemImage: "checkmark.circle.fill")
+                                            .font(.caption)
+                                            .foregroundStyle(.tint)
+                                    }
+                                }
+                            } footer: {
+                                EmptyView()
+                            }
+                        }
+                    }
+                    GlassSection(nil, order: app.accounts.count + 2) {
+                        Text(SettingsFooters.progressHint)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .workspacePage(.progress)
             .pageVisitScope()
-            .navigationTitle("进度")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }

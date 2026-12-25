@@ -372,8 +372,22 @@ jobs:
           grep -q "guard iconsPlay else { return }" ios/uXueScript/App/UXSApp.swift
           if grep -rn "reportsTabBarScroll\|onScrollGeometryChange" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/UI/CourseCoverView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
             echo "no scroll observation on the 课程 page"; exit 1; fi
-          git diff --quiet b123332 HEAD -- ios/uXueScript/Web ios/uXueScript/UI/PromptTransition.swift ios/uXueScript/App/AppModel.swift ios/uXueScript/UI/GlassPage.swift ios/uXueScript/UI/LogView.swift \
-            || { echo "Web / PromptTransition / AppModel / GlassPage / LogView unchanged since 1.2 (36)"; exit 1; }
+          git diff --quiet b123332 HEAD -- ios/uXueScript/Web ios/uXueScript/UI/PromptTransition.swift ios/uXueScript/App/AppModel.swift ios/uXueScript/UI/GlassPage.swift \
+            || { echo "Web / PromptTransition / AppModel / GlassPage unchanged since 1.2 (36)"; exit 1; }
+          # 1.4 (50): Telegram-style top bar on native pages; the 课程 web layer stays untouched.
+          # The bar itself is native SwiftUI (public glassEffect only, no private API, no gestures)
+          # and its icons reuse the existing symbol-motion switch / clock.
+          test -f ios/uXueScript/UI/UXSTopBar.swift
+          grep -q "struct UXSTopBar" ios/uXueScript/UI/UXSTopBar.swift
+          grep -q "glassCapsule(interactive:" ios/uXueScript/UI/UXSTopBar.swift
+          grep -q "keyframeAnimator" ios/uXueScript/UI/UXSTopBar.swift
+          if grep -nE "WKWebView|WebStage|AccountSession|evaluateJavaScript|UILiquidLensView|symbolEffect|DragGesture|UITabBarItem" ios/uXueScript/UI/UXSTopBar.swift | grep -vE "^[0-9]+: *//"; then
+            echo "top bar: native SwiftUI only, no web / private API / gesture recognizers"; exit 1; fi
+          for f in LogView.swift SettingsView.swift ProgressTabView.swift AISettingsView.swift StudyOverviewView.swift; do
+            grep -q "UXSTopBar(" "ios/uXueScript/UI/$f" || { echo "$f: missing UXSTopBar"; exit 1; }
+            grep -q "toolbar(.hidden, for: .navigationBar)" "ios/uXueScript/UI/$f" || { echo "$f: navigation bar not hidden"; exit 1; }
+          done
+          test "$(grep -c "struct UXSTopBar" ios/uXueScript/UI/UXSTopBar.swift)" = "1"
           # 1.3 Beta (39): CourseTabView.swift gains ONLY the 「识别本页题目并作答」 button line (+ its comment) in the
           # CourseToolbar struct; the CourseTabView struct itself, the web stage and the prompts are untouched.
           test -z "$(git diff -U0 b123332 HEAD -- ios/uXueScript/UI/CourseTabView.swift | grep -E '^[-+][^-+]' | grep -vE '^\+ *// 1\.3 Beta \(39\): 「识别本页题目并作答」' | grep -vxE '\+ *ManualAnswerButton\(session: session\)')" \

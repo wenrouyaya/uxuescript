@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 50 { return "1.4" }
         if build >= 49 { return "1.3.2" }
         if build >= 48 { return "1.3.1" }
         if build >= 46 { return "1.3" }
@@ -95,6 +96,25 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 50, date: "2026-12-25", commit: "415d637", notes: [
+            "日志、设置、进度和 AI 设置换成了 Telegram 式悬浮玻璃顶栏",
+            "顶栏按钮点一下会弹，首页、分享、刷新和清空各有自己的小动作",
+            "日志搜索改成同风格的玻璃搜索条，筛选和分享导出照旧",
+            "版本号升到 1.4 (50)",
+        ], sections: [
+            ReleaseSection(kind: .added, items: [
+                "日志、设置及设置子页、进度、AI 设置和学习总览改用自绘的 Telegram 式悬浮顶栏：左上角是主页或返回的圆形玻璃按钮，中间是页面标题，右边是分享、清空、刷新等操作的玻璃胶囊操作组；原来的系统导航栏隐藏，页面内容、卡片和底部标签栏不用动。",
+                "顶栏图标点按时有按压回弹和轻微弹跳：首页向上弹、分享向上跳、清空左右摆动、刷新转一下、返回轻按；日志页右上角分享和清空放在同一个胶囊里，清空确认后按钮回到原位。",
+                "日志页搜索框改成同风格玻璃搜索条，仍按原来的来源筛选和关键词过滤显示，分享导出继续导出当前筛选结果。",
+            ]),
+            ReleaseSection(kind: .improved, items: [
+                "顶栏标题进入页面时跟着页面一起显出，按钮状态随日志是否为空联动：没有日志时分享和清空变淡、不能点；清空提示里的取消和清除也带上轻、重两档震动。",
+                "动效继续遵守设置里的全部动画、舒缓动画节奏、动画速度和减弱动态效果；课程网页、答题脚本和现有提示弹窗不参与顶栏动画，课程页自己的工具栏暂时保持原样。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "本版还没上真机试：已跑逻辑测试、图标审计和 CI 编译；顶栏的玻璃观感、返回按钮、日志搜索聚焦和键盘弹出效果待真机确认。",
+            ]),
+        ]),
         BuildRelease(build: 49, date: "2026-12-24", commit: "bebbeeb", notes: [
             "应用内图标的深色底色压淡，去掉荧光感，让白色图形更突出",
             "取消无底色图标的额外提亮，颜色恢复主题本色",

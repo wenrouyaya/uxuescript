@@ -18,28 +18,32 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack(path: $navigation.path) {
-            GlassPageStack(lazy: true) {
-                ForEach(Array(SettingsPage.rootGroups.enumerated()), id: \.offset) { index, pages in
-                    GlassSection(SettingsPage.rootTitles[index], explain: index == SettingsPage.rootGroups.count - 1 ? SettingsPageFooters.root : nil,
-                                 order: index) {
-                        ForEach(pages) { page in
-                            SettingsNavRow(page: page, value: summary(page))
+            VStack(spacing: 0) {
+                UXSTopBar("设置") {
+                    UXSTopHomeButton()
+                } trailing: {
+                    EmptyView()
+                }
+                GlassPageStack(lazy: true) {
+                    ForEach(Array(SettingsPage.rootGroups.enumerated()), id: \.offset) { index, pages in
+                        GlassSection(SettingsPage.rootTitles[index], explain: index == SettingsPage.rootGroups.count - 1 ? SettingsPageFooters.root : nil,
+                                     order: index) {
+                            ForEach(pages) { page in
+                                SettingsNavRow(page: page, value: summary(page))
+                            }
                         }
                     }
-                }
-                if let warning = app.loadWarning {
-                    Text(warning)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .padding(.horizontal, RowMetrics.sideMargin + RowMetrics.horizontalPadding)
+                    if let warning = app.loadWarning {
+                        Text(warning)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, RowMetrics.sideMargin + RowMetrics.horizontalPadding)
+                    }
                 }
             }
             .workspacePage(.settings)
             .pageVisitScope(trigger: rootEntryToken)
-            .navigationTitle("设置")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { WelcomeButton() }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: SettingsPage.self) { page in
                 SettingsPageView(page: page)
                     .environment(\.settingsEntryToken, navigation.entryToken)
@@ -127,16 +131,22 @@ struct SettingsSubPage<Content: View>: View {
     }
 
     var body: some View {
-        GlassPageStack(lazy: true) {
-            content
+        VStack(spacing: 0) {
+            UXSTopBar(page.title) {
+                UXSTopBackButton(haptic: false)
+            } trailing: {
+                EmptyView()
+            }
+            GlassPageStack(lazy: true) {
+                content
+            }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background { AmbientBackground(animated: false) }
         .paletteTint()
         .pageEntrance()
         .pageVisitScope(trigger: entryToken)
-        .navigationTitle(page.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 
