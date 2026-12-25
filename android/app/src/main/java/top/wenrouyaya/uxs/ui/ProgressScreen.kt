@@ -1,6 +1,8 @@
 package top.wenrouyaya.uxs.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,16 +28,21 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.wenrouyaya.uxs.app.AppModel
 import top.wenrouyaya.uxs.core.AccountDailyStats
+import top.wenrouyaya.uxs.core.Motion
 import top.wenrouyaya.uxs.core.OverviewKind
 import top.wenrouyaya.uxs.core.StudyOverviewParse
 import top.wenrouyaya.uxs.core.UrlClassifier
@@ -265,5 +272,26 @@ private fun LabeledLine(label: String, value: String) {
 
 @Composable
 fun PageTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+    // 1.0 阿尔法测试版: first-screen title fades and rises once; recycled list items show it at rest.
+    val risePx = with(LocalDensity.current) { Motion.TITLE_RISE_DP.dp.toPx() }
+    var started by rememberSaveable(text) { mutableStateOf(false) }
+    val alpha = remember(text) { Animatable(if (started) 1f else 0f) }
+    LaunchedEffect(text) {
+        if (started) {
+            alpha.snapTo(1f)
+        } else {
+            started = true
+            alpha.animateTo(1f, tween(Motion.TITLE_FADE_MS))
+        }
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.headlineSmall,
+        modifier = Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp)
+            .graphicsLayer {
+                this.alpha = alpha.value
+                translationY = (1f - alpha.value) * risePx
+            },
+    )
 }

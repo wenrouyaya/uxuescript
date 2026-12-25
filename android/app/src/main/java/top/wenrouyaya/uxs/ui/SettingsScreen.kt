@@ -3,6 +3,13 @@ package top.wenrouyaya.uxs.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -46,6 +54,7 @@ import top.wenrouyaya.uxs.core.AccountTab
 import top.wenrouyaya.uxs.core.AppInfo
 import top.wenrouyaya.uxs.core.WaitTime
 import top.wenrouyaya.uxs.core.AppModelLimits
+import top.wenrouyaya.uxs.core.Motion
 import top.wenrouyaya.uxs.core.PlaybackSpeed
 
 enum class SettingsPage(val title: String) {
@@ -53,14 +62,44 @@ enum class SettingsPage(val title: String) {
     FEATURES("功能介绍")
 }
 
+private fun SettingsPage.parent(): SettingsPage? = when (this) {
+    SettingsPage.ROOT -> null
+    SettingsPage.DISCLAIMER, SettingsPage.GUIDE, SettingsPage.FEATURES -> SettingsPage.ABOUT
+    else -> SettingsPage.ROOT
+}
+
+private fun SettingsPage.depth(): Int = when (this) {
+    SettingsPage.ROOT -> 0
+    SettingsPage.ACCOUNTS, SettingsPage.RUN, SettingsPage.PRIVACY, SettingsPage.ABOUT -> 1
+    SettingsPage.DISCLAIMER, SettingsPage.GUIDE, SettingsPage.FEATURES -> 2
+}
+
 @Composable
 fun SettingsScreen(model: AppModel, page: SettingsPage, onPage: (SettingsPage) -> Unit) {
-    val parent = when (page) {
-        SettingsPage.ROOT -> null
-        SettingsPage.DISCLAIMER, SettingsPage.GUIDE, SettingsPage.FEATURES -> SettingsPage.ABOUT
-        else -> SettingsPage.ROOT
-    }
+    val parent = page.parent()
     BackHandler(enabled = parent != null) { parent?.let(onPage) }
+    val pageSlide = with(LocalDensity.current) { Motion.PAGE_SLIDE_DP.dp.roundToPx() }
+    // 1.0 阿尔法测试版: root <-> sub page fades and slides a short distance; back plays in reverse.
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = {
+            val forward = targetState.depth() >= initialState.depth()
+            val enter = fadeIn(tween(Motion.PAGE_FADE_MS)) +
+                slideInHorizontally(tween(Motion.PAGE_FADE_MS)) { _ -> Motion.pageEnterOffset(forward, pageSlide) }
+            val exit = fadeOut(tween(Motion.PAGE_EXIT_MS)) +
+                slideOutHorizontally(tween(Motion.PAGE_EXIT_MS)) { _ -> Motion.pageExitOffset(forward, pageSlide) }
+            enter togetherWith exit
+        },
+        modifier = Modifier.fillMaxSize(),
+        label = "settingsPage",
+    ) { target ->
+        SettingsPageContent(model, target, onPage)
+    }
+}
+
+@Composable
+private fun SettingsPageContent(model: AppModel, page: SettingsPage, onPage: (SettingsPage) -> Unit) {
+    val parent = page.parent()
     Column(Modifier.fillMaxSize()) {
         if (parent != null) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {

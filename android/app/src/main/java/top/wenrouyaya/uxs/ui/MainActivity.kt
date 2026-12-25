@@ -7,8 +7,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
@@ -30,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,13 +49,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.wenrouyaya.uxs.app.AppModel
+import top.wenrouyaya.uxs.core.Motion
 import top.wenrouyaya.uxs.core.logInfo
 import top.wenrouyaya.uxs.core.logWarn
 
@@ -164,9 +178,41 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** 1.0 阿尔法测试版: the selected bottom-bar icon pops on a short spring and settles back. */
+@Composable
+private fun RowScope.AnimatedNavItem(item: Tab, selected: Boolean, onClick: () -> Unit) {
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(selected) {
+        if (selected) {
+            scale.snapTo(1f)
+            scale.animateTo(Motion.TAB_ICON_PEAK, spring(dampingRatio = 0.55f, stiffness = 650f))
+            scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 450f))
+        } else {
+            scale.animateTo(1f, tween(Motion.TAB_ICON_SETTLE_MS))
+        }
+    }
+    NavigationBarItem(
+        selected = selected,
+        onClick = onClick,
+        icon = {
+            Icon(
+                item.icon,
+                contentDescription = null,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                },
+            )
+        },
+        label = { Text(item.title) },
+        colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent),
+    )
+}
+
 @Composable
 private fun Workspace(model: AppModel) {
     var tab by rememberSaveable { mutableStateOf(Tab.COURSE) }
+    var lastNonCourse by remember { mutableStateOf(Tab.PROGRESS) }
     var settingsPage by remember { mutableStateOf(SettingsPage.ROOT) }
     var deepSeekOpen by remember { mutableStateOf(false) }
     val overlays = remember { OverlayHostState() }
@@ -174,18 +220,16 @@ private fun Workspace(model: AppModel) {
     val active = model.activeSession
     // 课程: system back goes back in the account's own history, unless it is running.
     BackHandler(enabled = tab == Tab.COURSE && active != null && active.canBack && !active.running) { active?.goBack() }
+    // 1.0 阿尔法测试版: keep the last non-course tab while the overlay fades out back to 课程.
+    LaunchedEffect(tab) { if (tab != Tab.COURSE) lastNonCourse = tab }
+    val overlayTab = if (tab != Tab.COURSE) tab else lastNonCourse
+    val tabSlidePx = Motion.tabSlidePx(Motion.TAB_SLIDE_DP, LocalDensity.current.density)
     CompositionLocalProvider(LocalOverlayHost provides overlays) {
     Scaffold(
         bottomBar = {
             NavigationBar {
                 for (item in Tab.entries) {
-                    NavigationBarItem(
-                        selected = tab == item,
-                        onClick = { tab = item },
-                        icon = { Icon(item.icon, contentDescription = null) },
-                        label = { Text(item.title) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent),
-                    )
+                    AnimatedNavItem(item, selected = tab == item, onClick = { tab = item })
                 }
             }
         },
@@ -193,14 +237,29 @@ private fun Workspace(model: AppModel) {
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             // The course page (and every WebView) stays composed and attached under the other pages.
             CourseScreen(model)
-            if (tab != Tab.COURSE) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).blockTouches()) {
-                    when (tab) {
-                        Tab.PROGRESS -> ProgressScreen(model)
-                        Tab.AI -> AiScreen(model, onOpenPage = { deepSeekOpen = true })
-                        Tab.SETTINGS -> SettingsScreen(model, settingsPage) { settingsPage = it }
-                        Tab.LOGS -> LogScreen(model)
-                        Tab.COURSE -> {}
+            // 1.0 阿尔法测试版: native pages only; the WebView under them is never animated.
+            AnimatedVisibility(
+                visible = tab != Tab.COURSE,
+                enter = fadeIn(tween(Motion.TAB_FADE_MS)) + slideInVertically(tween(Motion.TAB_FADE_MS)) { _ -> tabSlidePx },
+                exit = fadeOut(tween(Motion.TAB_EXIT_MS)),
+                label = "tabOverlay",
+            ) {
+                AnimatedContent(
+                    targetState = overlayTab,
+                    transitionSpec = {
+                        (fadeIn(tween(Motion.TAB_FADE_MS)) + slideInVertically(tween(Motion.TAB_FADE_MS)) { _ -> tabSlidePx / 2 }) togetherWith fadeOut(tween(Motion.TAB_EXIT_MS))
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "tabPages",
+                ) { target ->
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).blockTouches()) {
+                        when (target) {
+                            Tab.PROGRESS -> ProgressScreen(model)
+                            Tab.AI -> AiScreen(model, onOpenPage = { deepSeekOpen = true })
+                            Tab.SETTINGS -> SettingsScreen(model, settingsPage) { settingsPage = it }
+                            Tab.LOGS -> LogScreen(model)
+                            Tab.COURSE -> {}
+                        }
                     }
                 }
             }

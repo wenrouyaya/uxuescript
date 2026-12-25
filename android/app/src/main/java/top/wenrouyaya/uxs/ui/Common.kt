@@ -1,6 +1,13 @@
 package top.wenrouyaya.uxs.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +58,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import top.wenrouyaya.uxs.core.Motion
 
 /**
  * Keeps touches on its area from reaching what is drawn below (a page or scrim over the web stage).
@@ -71,7 +80,13 @@ fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
 }
 
 /** One dialog shown by [OverlayHost]. */
-class OverlayEntry(val content: @Composable () -> Unit)
+class OverlayEntry(val content: @Composable () -> Unit) {
+    /** 1.0 阿尔法测试版: set false when its caller leaves; [OverlayHost] fades it out before removing it. */
+    var visible by mutableStateOf(true)
+        private set
+
+    fun dismiss() { visible = false }
+}
 
 /**
  * Android 1.0 (4): where in-place dialogs are drawn. 1.0 (1)–(3) drew a dialog where it was declared,
@@ -88,13 +103,36 @@ val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState?> { null }
 @Composable
 fun OverlayHost(state: OverlayHostState) {
     for (entry in state.entries.toList()) {
-        key(entry) { entry.content() }
+        key(entry) { OverlayHostItem(entry, state) }
     }
 }
 
 /**
- * A dialog drawn in place (no Dialog window, so no window enter / exit animation): a scrim and a
- * card with a title, a scrollable body and buttons. Inside the workspace it is drawn by [OverlayHost].
+ * 1.0 阿尔法测试版: dialogs and confirm cards fade/scale in on a short spring; on dismissal they fade
+ * out first and are then removed from the host. Only the native dialog is animated.
+ */
+@Composable
+private fun OverlayHostItem(entry: OverlayEntry, state: OverlayHostState) {
+    LaunchedEffect(entry.visible) {
+        if (!entry.visible) {
+            delay(Motion.DIALOG_OUT_MS + 40L)
+            state.entries.remove(entry)
+        }
+    }
+    AnimatedVisibility(
+        visible = entry.visible,
+        enter = fadeIn(tween(Motion.DIALOG_FADE_MS)) +
+            scaleIn(initialScale = Motion.DIALOG_START_SCALE, animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)),
+        exit = fadeOut(tween(Motion.DIALOG_OUT_MS)) +
+            scaleOut(targetScale = Motion.DIALOG_EXIT_SCALE, animationSpec = tween(Motion.DIALOG_OUT_MS)),
+        label = "overlayDialog",
+    ) { entry.content() }
+}
+
+/**
+ * A dialog drawn in place (no Dialog window): a scrim and a card with a title, a scrollable body and
+ * buttons. Inside the workspace it is drawn by [OverlayHost], which also runs its short enter/exit
+ * motion (1.0 阿尔法测试版).
  */
 @Composable
 fun OverlayDialog(
@@ -112,7 +150,7 @@ fun OverlayDialog(
     DisposableEffect(host) {
         val entry = OverlayEntry { current.value() }
         host.entries.add(entry)
-        onDispose { host.entries.remove(entry) }
+        onDispose { entry.dismiss() }
     }
 }
 
