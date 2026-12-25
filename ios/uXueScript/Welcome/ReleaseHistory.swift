@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 60 { return "1.5.3" }
         if build >= 59 { return "1.5.2" }
         if build >= 58 { return "1.5.1" }
         if build >= 57 { return "1.5" }
@@ -105,6 +106,27 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.5.3 (60): 灵动岛卡片去掉底部独立一行，账号 / 任务类型 / 今日统计并入卡片标题和胶囊，修复底部裁切.
+        BuildRelease(
+            build: 60, date: "2026-12-25", commit: "5dbd56c",
+            notes: [
+                "灵动岛的账号、任务类型和今日统计并入卡片标题行与右侧胶囊，不再单独占底部一行，修复文字被灵动岛圆角裁切",
+                "课程、作业、考试、识别题目的灵动岛卡片统一收紧高度和行距，暂停和等待确认提示也能完整显示",
+                "卡片信息全部保留：课程名、章节、任务点、视频进度、批次、题号、已答与还差、已识别题数和完成摘要；锁屏与图标保持不变",
+                "版本号升到 1.5.3 (60)",
+            ],
+            sections: [
+                ReleaseSection(kind: .improved, items: [
+                    "灵动岛展开卡片的账号与任务类型移入卡片标题行（如「账号 1 · 识别题目 · 学生学习页面」），今日统计并入右侧胶囊（如「共 5 题 · 今日答题 46」），去掉底部单独一行。",
+                    "统一收紧卡片内边距、行距和胶囊高度，给灵动岛底部留出安全边距；课程视频、课程章节、作业 / 考试、章节测验、识别题目、暂停 / 等待和完成态共用同一高度上限。",
+                ]),
+                ReleaseSection(kind: .fixed, items: [
+                    "真机确认：1.5.2 (59) 识别题目填写时，灵动岛展开卡片最底部的账号和今日统计被灵动岛圆角裁切。本版把账号并入标题行、今日统计并入右侧胶囊并收紧高度，全部内容收进灵动岛高度内；锁屏和所有图标、颜色、SF Symbols 不改。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "灵动岛新排版在课程视频、作业 / 考试、识别题目各阶段、暂停和完成态下的显示待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+                ]),
+            ]),
         // 1.5.2 (59): 灵动岛卡片信息风排版；锁屏和图标保持不变.
         BuildRelease(
             build: 59, date: "2026-12-25", commit: "6f2f307",
@@ -121,7 +143,7 @@ enum ReleaseHistory {
                     "作业、考试和手动作答补上当前页面标题；紧凑态保持左侧阶段图标、右侧实时题号；最小态去掉进度圆环，只显示阶段图标。所有阶段图标、颜色和 SF Symbols 沿用 1.5.1 (58)，锁屏实时活动布局不变。",
                 ]),
                 ReleaseSection(kind: .known, items: [
-                    "灵动岛新卡片在长标题和长时间运行下的显示效果待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+                    "真机确认：1.5.2 (59) 灵动岛卡片信息风显示正常，但识别题目填写时最底部「账号 · 任务类型 / 今日统计」一行被灵动岛圆角裁切；1.5.3 (60) 已把账号并入标题行、今日统计并入右侧胶囊并收紧高度。其余场景与长标题显示继续待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
                 ]),
             ]),
         // 1.5.1 (58): 手动作答接入实时活动、后台保活与识别/思考图标.

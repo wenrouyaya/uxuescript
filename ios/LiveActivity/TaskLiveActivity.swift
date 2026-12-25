@@ -384,20 +384,17 @@ private struct IslandCard: View {
     let state: SolveActivityAttributes.ContentState
     let isStale: Bool
 
-    private var hasNote: Bool { state.pausedShown || state.phase == .waiting || isStale }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             if state.isFinished {
                 IslandFinishedCard(state: state)
             } else {
                 IslandRunningCard(state: state)
             }
-            // Stay inside the island's 160 pt cap: the pause / waiting note takes the footer's row.
-            if hasNote {
+            // Account / kind live in the card header and today's numbers in the chip, so the card
+            // plus this optional note is the tallest island content (inside the 160 pt cap).
+            if state.pausedShown || state.phase == .waiting || isStale {
                 NoteLine(state: state, isStale: isStale)
-            } else {
-                IslandFoot(state: state)
             }
         }
     }
@@ -407,7 +404,7 @@ private extension View {
     func islandCardSurface() -> some View {
         self
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.075)))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5))
     }
@@ -421,8 +418,9 @@ private struct IslandChip: View {
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(.secondary)
             .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .padding(.horizontal, 6)
-            .padding(.vertical, 2.5)
+            .padding(.vertical, 2)
             .background(Capsule().fill(Color.white.opacity(0.10)))
     }
 }
@@ -431,16 +429,17 @@ private struct IslandRunningCard: View {
     let state: SolveActivityAttributes.ContentState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center, spacing: 8) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .center, spacing: 6) {
                 Text(verbatim: islandKicker(state))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Spacer(minLength: 4)
-                if let chip = islandChip(state) {
+                    .minimumScaleFactor(0.65)
+                Spacer(minLength: 2)
+                if let chip = islandChipText(state) {
                     IslandChip(text: chip)
+                        .layoutPriority(1)
                 }
             }
             if let question = state.question {
@@ -462,7 +461,7 @@ private struct IslandQuestionBody: View {
     let question: LiveQuestion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: islandQuestionLine(question))
                     .font(.subheadline.weight(.semibold))
@@ -501,7 +500,7 @@ private struct IslandAIBody: View {
     let state: SolveActivityAttributes.ContentState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: "AI 正在答题")
                     .font(.subheadline.weight(.semibold))
@@ -538,7 +537,7 @@ private struct IslandCourseBody: View {
     let state: SolveActivityAttributes.ContentState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: islandCourseTitle(state))
                     .font(.subheadline.weight(.semibold))
@@ -586,16 +585,17 @@ private struct IslandFinishedCard: View {
     let state: SolveActivityAttributes.ContentState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center, spacing: 8) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .center, spacing: 6) {
                 Text(verbatim: islandFinishedKicker(state))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Spacer(minLength: 4)
-                if let chip = islandChip(state) {
+                    .minimumScaleFactor(0.65)
+                Spacer(minLength: 2)
+                if let chip = islandChipText(state) {
                     IslandChip(text: chip)
+                        .layoutPriority(1)
                 }
             }
             if state.kind == "识别题目" {
@@ -646,31 +646,6 @@ private struct IslandFinishedCard: View {
     }
 }
 
-private struct IslandFoot: View {
-    let state: SolveActivityAttributes.ContentState
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(verbatim: state.accountLine)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            Text(verbatim: "· \(state.kind)")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Text(verbatim: islandFootRight(state))
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(islandFootColor(state))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
-        .padding(.horizontal, 2)
-    }
-}
-
 // MARK: 1.5.2 (59) Dynamic Island text helpers
 
 private func islandTitle(_ state: SolveActivityAttributes.ContentState) -> String {
@@ -691,18 +666,25 @@ private func islandTitle(_ state: SolveActivityAttributes.ContentState) -> Strin
     return state.isCourse ? "课程学习中" : state.kind
 }
 
+private func islandAccountPrefix(_ state: SolveActivityAttributes.ContentState) -> [String] {
+    let account = state.accountLine.trimmingCharacters(in: .whitespacesAndNewlines)
+    return account.isEmpty ? [] : [account]
+}
+
 private func islandKicker(_ state: SolveActivityAttributes.ContentState) -> String {
+    var parts = islandAccountPrefix(state)
     if state.isCourse {
-        if let course = state.course, !course.isEmpty { return "课程 · \(course)" }
-        if let page = state.pageTitle, !page.isEmpty { return "课程 · \(page)" }
-        return "课程"
+        parts.append("课程")
+        if let course = state.course, !course.isEmpty {
+            parts.append(course)
+        } else if let page = state.pageTitle, !page.isEmpty {
+            parts.append(page)
+        }
+        return parts.joined(separator: " · ")
     }
-    if state.kind == "识别题目" {
-        if let page = state.pageTitle, !page.isEmpty { return "识别题目 · \(page)" }
-        return "识别题目"
-    }
-    if let page = state.pageTitle, !page.isEmpty { return "\(state.kind) · \(page)" }
-    return state.kind
+    parts.append(state.kind)
+    if let page = state.pageTitle, !page.isEmpty { parts.append(page) }
+    return parts.joined(separator: " · ")
 }
 
 private func islandManualFinishedDetail(_ state: SolveActivityAttributes.ContentState) -> String? {
@@ -713,10 +695,13 @@ private func islandManualFinishedDetail(_ state: SolveActivityAttributes.Content
 }
 
 private func islandFinishedKicker(_ state: SolveActivityAttributes.ContentState) -> String {
+    var parts = islandAccountPrefix(state)
     if state.kind == "识别题目" {
-        return state.phase == .failed ? "识别题目 · 失败" : "识别题目 · 全部完成"
+        parts.append(state.phase == .failed ? "识别题目 · 失败" : "识别题目 · 全部完成")
+    } else {
+        parts.append("\(state.kind) · \(state.phaseTitle)")
     }
-    return "\(state.kind) · \(state.phaseTitle)"
+    return parts.joined(separator: " · ")
 }
 
 private func islandChip(_ state: SolveActivityAttributes.ContentState) -> String? {
@@ -742,6 +727,13 @@ private func islandChip(_ state: SolveActivityAttributes.ContentState) -> String
     if let question = state.question, question.total > 0 { return "共 \(question.total) 题" }
     if state.totalQuestions > 0 { return "共 \(state.totalQuestions) 题" }
     return nil
+}
+
+private func islandChipText(_ state: SolveActivityAttributes.ContentState) -> String? {
+    var parts: [String] = []
+    if let chip = islandChip(state) { parts.append(chip) }
+    if let today = islandTodayChip(state) { parts.append(today) }
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
 }
 
 private func islandChapterChip(_ state: SolveActivityAttributes.ContentState) -> String? {
@@ -800,32 +792,13 @@ private func islandPercent(_ fraction: Double) -> String {
     return "\(value)%"
 }
 
-private func islandTodayLine(_ state: SolveActivityAttributes.ContentState) -> String? {
+private func islandTodayChip(_ state: SolveActivityAttributes.ContentState) -> String? {
     let chapters = state.todayChapters ?? 0
     let questions = state.todayQuestions ?? 0
     guard chapters > 0 || questions > 0 else { return nil }
-    if chapters > 0 && questions > 0 { return "今日 \(chapters) 章 · 答题 \(questions)" }
+    if chapters > 0 && questions > 0 { return "今日 \(chapters) 章 · \(questions) 题" }
     if questions > 0 { return "今日答题 \(questions)" }
     return "今日 \(chapters) 章"
-}
-
-private func islandFootRight(_ state: SolveActivityAttributes.ContentState) -> String {
-    if state.pausedShown { return "已暂停" }
-    if state.phase == .waiting { return "等待确认" }
-    if state.isFinished {
-        return state.phase == .succeeded || state.phase == .partial ? "可返回查看" : state.phaseTitle
-    }
-    if let today = islandTodayLine(state) { return today }
-    if state.kind == "识别题目" { return "后台保活中" }
-    if state.isCourse, let video = state.video, !state.aiActive {
-        return video.paused ? "视频已暂停" : "播放中"
-    }
-    return state.kind
-}
-
-private func islandFootColor(_ state: SolveActivityAttributes.ContentState) -> Color {
-    if state.pausedShown || state.phase == .waiting { return .orange }
-    return state.tint
 }
 
 /// 1.2 Beta (30): compact Lock Screen card after la_lock3.png (user 13:00), within the system's
