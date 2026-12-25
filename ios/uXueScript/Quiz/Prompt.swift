@@ -49,6 +49,14 @@ enum PromptBuilder {
         return text
     }
 
+    /// 1.4.6 (56): 上游提示词保持原样，iOS 端拼装系统提示词时追加内容规则。
+    /// content 只放可直接填入页面的答案正文，避免模型把「此问题可以怎样回答」等铺垫填进题目。
+    static let answerStyleRules = """
+    补充输出要求（优先于上面的同类说明）：
+    - content 只放可直接填入页面的最终答案正文，第一句就是答案内容；禁止写「此问题可以这样回答」「这道题可以从以下方面作答」「回答如下」「以下是答案」等转述题干、铺垫、引导语或作答建议，也不要加「答案：」「解析：」等标签。依据只写在 explanation。
+    - 填空题和分录题的 content 不写「应填：」「答案：」等前缀；计算题和翻译题直接写解答或译文，不写「解答如下」「以下为译文」等开头。
+    """
+
     static func instructions(_ batch: Batch) throws -> String {
         for item in batch.questions {
             let kind = item.question.data.kind
@@ -61,6 +69,7 @@ enum PromptBuilder {
             text += "\n\n"
             text += try ruleText(rule.file)
         }
+        text += "\n\n" + answerStyleRules
         return text
     }
 

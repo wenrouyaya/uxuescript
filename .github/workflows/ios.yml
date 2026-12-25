@@ -495,7 +495,7 @@ jobs:
           if sed -n '/struct ManualAnswerToolbarBadge/,/^}/p' ios/uXueScript/UI/ManualAnswerOverlay.swift | grep -vE '^[[:space:]]*//' | grep -q "glassCapsule"; then
             echo "ManualAnswerToolbarBadge must not add glass inside the system toolbar"; exit 1; fi
           grep -q 'enum AnswerText' ios/uXueScript/Quiz/AnswerCheck.swift
-          grep -q '此问题可以这样回答' src-tauri/src/core/quiz/llm/prompts/common.txt
+          grep -q '此问题可以这样回答' ios/uXueScript/Quiz/Prompt.swift
           # 1.3 Beta (45): study overview is a native pushed page (no sheet / detents); two launch welcome switches.
           grep -q "NavigationLink {" ios/uXueScript/UI/StudyOverviewView.swift
           if grep -nE "presentationDetents|\.sheet\(" ios/uXueScript/UI/StudyOverviewView.swift | grep -vE "^[0-9]+: *//"; then echo "study overview must be a native push page"; exit 1; fi
