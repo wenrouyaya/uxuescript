@@ -65,7 +65,7 @@ fun SolverModeSection(model: AppModel, onOpenPage: () -> Unit) {
     }
     if (mode == SolverMode.DEEPSEEK_WEB) {
         val web = model.deepSeek
-        ListItem(
+        UxsListItem(
             headlineContent = { Text("DeepSeek 页面") },
             supportingContent = { Text(web.statusLine) },
             trailingContent = { Text("›", style = MaterialTheme.typography.titleLarge) },
@@ -168,11 +168,8 @@ fun DeepSeekBanner(model: AppModel) {
     val web = model.deepSeek
     val notice = web.notice ?: return
     if (model.config.solverMode != SolverMode.DEEPSEEK_WEB) return
-    Card(
-        Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().blockTouches(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    UxsCard(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().blockTouches()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("DeepSeek 网页版（实验）", style = MaterialTheme.typography.titleSmall)
             Text(notice.failure.hint(notice.apiUsed), style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

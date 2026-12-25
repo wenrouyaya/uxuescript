@@ -79,7 +79,7 @@ fun AiScreen(model: AppModel, onOpenPage: () -> Unit) {
 
         SectionTitle("模型")
         for (name in ds.models) {
-            ListItem(
+            UxsListItem(
                 headlineContent = { Text(name) },
                 leadingContent = { RadioButton(selected = ds.model == name, onClick = { setDeepSeek { it.copy(model = name) } }) },
             )

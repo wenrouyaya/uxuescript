@@ -102,9 +102,12 @@ private fun SettingsPageContent(model: AppModel, page: SettingsPage, onPage: (Se
     val parent = page.parent()
     Column(Modifier.fillMaxSize()) {
         if (parent != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                IconButton(onClick = { onPage(parent) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
-                Text(page.title, style = MaterialTheme.typography.titleLarge)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
+            ) {
+                UxsBackButton { onPage(parent) }
+                Text(page.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
             }
         } else {
             PageTitle("设置")
@@ -127,10 +130,17 @@ private fun SettingsPageContent(model: AppModel, page: SettingsPage, onPage: (Se
 
 @Composable
 private fun NavRow(title: String, subtitle: String? = null, onClick: () -> Unit) {
-    ListItem(
+    val tint = when {
+        title.contains("账号") -> MaterialTheme.colorScheme.primary
+        title.contains("运行") || title.contains("使用") || title.contains("功能") -> MaterialTheme.colorScheme.secondary
+        title.contains("隐私") || title.contains("免责") -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    UxsListItem(
         headlineContent = { Text(title) },
         supportingContent = subtitle?.let { { Text(it) } },
-        trailingContent = { Text("›", style = MaterialTheme.typography.titleLarge) },
+        leadingContent = { UxsGlyphBadge(title, tint) },
+        trailingContent = { Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
         modifier = Modifier.clickable(onClick = onClick),
     )
 }
@@ -158,7 +168,7 @@ private fun AccountsPage(model: AppModel) {
         Footnote("当前设备的 Android System WebView 不支持多配置文件，各账号会共用登录状态。请在应用商店更新「Android System WebView」后重启本软件。")
     }
     for (tab in model.config.tabs) {
-        ListItem(
+        UxsListItem(
             headlineContent = { Text(tab.name) },
             supportingContent = {
                 val state = if (tab.id == model.config.active) "当前账号" else "轻点切换为当前账号"
@@ -393,7 +403,7 @@ private fun PrivacyPage(model: AppModel) {
     var resettingAgain by remember { mutableStateOf(false) }
     SectionTitle("日志级别")
     for (level in listOf("ERROR", "WARN", "INFO", "DEBUG", "TRACE")) {
-        ListItem(
+        UxsListItem(
             headlineContent = { Text(level) },
             leadingContent = { RadioButton(selected = model.config.logLevel == level, onClick = { model.update { it.copy(logLevel = level) } }) },
             modifier = Modifier.clickable { model.update { it.copy(logLevel = level) } },
@@ -401,12 +411,12 @@ private fun PrivacyPage(model: AppModel) {
     }
     Footnote("网页脚本的日志总会记录。日志只保存在本机，写入前会隐藏手机号、证件号和学号等数字。")
     SectionTitle("数据")
-    ListItem(
+    UxsListItem(
         headlineContent = { Text("清除当前账号的网页数据") },
         supportingContent = { Text("退出登录并删除该账号的 Cookie、网页存储和缓存") },
         modifier = Modifier.clickable { clearing = true },
     )
-    ListItem(
+    UxsListItem(
         headlineContent = { Text("恢复出厂设置", color = MaterialTheme.colorScheme.error) },
         supportingContent = { Text("删除全部账号、网页数据、API Key、答案缓存和设置；要确认两次") },
         modifier = Modifier.clickable { resetting = true },
@@ -447,7 +457,7 @@ private fun AboutPage(onPage: (SettingsPage) -> Unit) {
     ValueRow("版本", AppInfo.VERSION_NAME)
     if (commit.isNotEmpty()) ValueRow("构建提交", commit)
     ValueRow("脚本版本", AppInfo.CORE_VERSION)
-    ValueRow("作者", "柔温温 · Hark")
+    ValueRow("作者", "wenrouyaya")
     NavRow("免责声明") { onPage(SettingsPage.DISCLAIMER) }
     NavRow("使用说明", "各项功能的详细说明") { onPage(SettingsPage.GUIDE) }
     NavRow("功能介绍") { onPage(SettingsPage.FEATURES) }

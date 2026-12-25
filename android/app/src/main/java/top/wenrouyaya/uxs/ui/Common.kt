@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +18,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
@@ -31,6 +35,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.PaddingValues
@@ -162,23 +169,33 @@ private fun DialogFrame(
     body: @Composable () -> Unit,
 ) {
     BackHandler(enabled = true) { onDismiss?.invoke() }
+    val dark = isSystemInDarkTheme()
+    val shape = RoundedCornerShape(28.dp)
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).blockTouches(),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (dark) 0.62f else 0.32f)).blockTouches(),
         contentAlignment = Alignment.Center,
     ) {
-        Card(Modifier.padding(24.dp).widthIn(max = 560.dp).fillMaxWidth()) {
-            Column(Modifier.padding(20.dp)) {
-                if (title != null) {
-                    Text(title, style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.padding(4.dp))
-                }
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    body()
-                }
+        Column(
+            Modifier
+                .padding(20.dp)
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .shadow(24.dp, shape, clip = false)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
+                .padding(22.dp),
+        ) {
+            if (title != null) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.padding(6.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    buttons()
-                }
+            }
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                body()
+            }
+            Spacer(Modifier.padding(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                buttons()
             }
         }
     }
@@ -186,12 +203,18 @@ private fun DialogFrame(
 
 @Composable
 fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
-    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 22.dp, bottom = 6.dp),
+    ) {
+        Box(Modifier.width(4.dp).height(14.dp).clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.primary))
+        Text(
+            text,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
 }
 
 @Composable
@@ -199,17 +222,17 @@ fun Footnote(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f),
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
     )
 }
 
-/** A switch row; the whole row toggles (bigger target than the switch alone). */
+/** A switch row inside a translucent card; the whole card toggles (bigger target than the switch alone). */
 @Composable
 fun SwitchRow(title: String, checked: Boolean, subtitle: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = subtitle?.let { { Text(it) } },
+    UxsListItem(
+        headlineContent = { Text(title, style = MaterialTheme.typography.bodyLarge) },
+        supportingContent = subtitle?.let { { Text(it, style = MaterialTheme.typography.bodySmall) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         modifier = Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
     )
@@ -302,11 +325,14 @@ fun <T> StepperSetting(
 
 @Composable
 fun ValueRow(title: String, value: String) {
-    ListItem(headlineContent = { Text(title) }, trailingContent = { Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant) })
+    UxsListItem(
+        headlineContent = { Text(title) },
+        trailingContent = { Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+    )
 }
 
 @Composable
-fun Divider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+fun Divider() = HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
 @Composable
 fun Gap(width: Int = 8) = Spacer(Modifier.width(width.dp))

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -87,7 +88,7 @@ private fun TodayCard(model: AppModel, session: AccountSession) {
     val stats = model.today(session.id)
     val running = session.running
     val chapter = session.chapter
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    UxsCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = PaddingValues(0.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("今日学习", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -128,7 +129,7 @@ private fun TodayCard(model: AppModel, session: AccountSession) {
 @Composable
 private fun Tile(value: String, caption: String, modifier: Modifier) {
     Column(modifier) {
-        Text(value, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
         Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -137,7 +138,7 @@ private fun Tile(value: String, caption: String, modifier: Modifier) {
 private fun OverviewEntry(model: AppModel, onOpen: () -> Unit) {
     val active = model.activeSession ?: return
     val snapshot = model.overview[active.id]
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable(onClick = onOpen)) {
+    UxsCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable(onClick = onOpen), padding = PaddingValues(0.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row {
                 Text("学习总览", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -164,9 +165,9 @@ private fun StudyOverviewPage(model: AppModel, onBack: () -> Unit) {
     val snapshot = active?.let { model.overview[it.id] }
     val reading = model.overviewReading != null
     Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
-            Text("学习总览", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp)) {
+            UxsBackButton(onClick = onBack)
+            Text("学习总览", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 12.dp))
             TextButton(onClick = { active?.let { model.refreshOverview(it.id) } }, enabled = active != null && !reading) {
                 Text(if (reading) "读取中…" else "刷新")
             }
@@ -194,15 +195,19 @@ private fun StudyOverviewPage(model: AppModel, onBack: () -> Unit) {
                 item(key = "empty") { Footnote("这一类没有未完成的项目。") }
             }
             itemsIndexed(rows, key = { index, row -> "${row.key}#$index" }) { _, item ->
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val detail = listOfNotNull(item.course, item.status.takeIf { it.isNotEmpty() }, item.deadline).joinToString(" · ")
-                    if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    item.progress?.let {
-                        LinearProgressIndicator(progress = { it.toFloat() }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), drawStopIndicator = {})
+                UxsCard(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    padding = PaddingValues(0.dp),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(15.dp)) {
+                        Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val detail = listOfNotNull(item.course, item.status.takeIf { it.isNotEmpty() }, item.deadline).joinToString(" · ")
+                        if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        item.progress?.let {
+                            LinearProgressIndicator(progress = { it.toFloat() }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), drawStopIndicator = {})
+                        }
                     }
                 }
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             }
             item(key = "note") { Footnote("实验性，默认关闭；只在点「刷新」时读取当前账号，数据只存在本机。学习通改版或登录过期时可能读不到。") }
         }
@@ -213,7 +218,7 @@ private fun StudyOverviewPage(model: AppModel, onBack: () -> Unit) {
 private fun AccountProgressCard(model: AppModel, session: AccountSession) {
     val progress = session.progress
     val chapter = session.chapter
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    UxsCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp), padding = PaddingValues(0.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row {
                 Text(model.accountLabel(session.id), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -229,7 +234,7 @@ private fun AccountProgressCard(model: AppModel, session: AccountSession) {
                 progress.state == CoursePhase.FINISHED -> "已完成"
                 else -> "等待开始"
             }
-            Text(state, color = if (session.running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            UxsPill(state, color = if (session.running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             Text(progress.metadata?.title ?: "未在课程中", style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (progress.state != CoursePhase.LOADING || chapter.total > 0) {
                 if (chapter.total > 0) {
@@ -288,7 +293,7 @@ fun PageTitle(text: String) {
         text,
         style = MaterialTheme.typography.headlineSmall,
         modifier = Modifier
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 2.dp)
             .graphicsLayer {
                 this.alpha = alpha.value
                 translationY = (1f - alpha.value) * risePx

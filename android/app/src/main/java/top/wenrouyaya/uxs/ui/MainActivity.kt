@@ -14,15 +14,27 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -32,9 +44,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,6 +58,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -178,35 +190,73 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** 1.0 阿尔法测试版: the selected bottom-bar icon pops on a short spring and settles back. */
+/** 1.0 Alpha: selected bottom-bar item gets a soft capsule and an iOS-like spring pop on its icon. */
 @Composable
 private fun RowScope.AnimatedNavItem(item: Tab, selected: Boolean, onClick: () -> Unit) {
     val scale = remember { Animatable(1f) }
     LaunchedEffect(selected) {
         if (selected) {
-            scale.snapTo(1f)
-            scale.animateTo(Motion.TAB_ICON_PEAK, spring(dampingRatio = 0.55f, stiffness = 650f))
-            scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 450f))
+            scale.snapTo(0.86f)
+            scale.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 420f))
         } else {
             scale.animateTo(1f, tween(Motion.TAB_ICON_SETTLE_MS))
         }
     }
-    NavigationBarItem(
-        selected = selected,
-        onClick = onClick,
-        icon = {
-            Icon(
-                item.icon,
-                contentDescription = null,
-                modifier = Modifier.graphicsLayer {
+    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val pill = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(22.dp))
+            .background(pill)
+            .clickable(onClick = onClick)
+            .padding(vertical = 7.dp),
+    ) {
+        Icon(
+            item.icon,
+            contentDescription = item.title,
+            tint = tint,
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
                 },
-            )
-        },
-        label = { Text(item.title) },
-        colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent),
-    )
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(item.title, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+    }
+}
+
+/** 1.0 Alpha: floating translucent capsule bottom bar. */
+@Composable
+private fun UxsBottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val shape = RoundedCornerShape(28.dp)
+    val background = if (dark) MaterialTheme.colorScheme.surface.copy(alpha = 0.86f) else Color.White.copy(alpha = 0.88f)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(Color.Transparent)
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(14.dp, shape, clip = false)
+                .clip(shape)
+                .background(background)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+        ) {
+            for (item in Tab.entries) {
+                AnimatedNavItem(item, selected = tab == item, onClick = { onSelect(item) })
+            }
+        }
+    }
 }
 
 @Composable
@@ -226,33 +276,31 @@ private fun Workspace(model: AppModel) {
     val tabSlidePx = Motion.tabSlidePx(Motion.TAB_SLIDE_DP, LocalDensity.current.density)
     CompositionLocalProvider(LocalOverlayHost provides overlays) {
     Scaffold(
-        bottomBar = {
-            NavigationBar {
-                for (item in Tab.entries) {
-                    AnimatedNavItem(item, selected = tab == item, onClick = { tab = item })
-                }
-            }
-        },
+        containerColor = Color.Transparent,
+        bottomBar = { UxsBottomBar(tab) { tab = it } },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             // The course page (and every WebView) stays composed and attached under the other pages.
             CourseScreen(model)
             // 1.0 阿尔法测试版: native pages only; the WebView under them is never animated.
+            val pageEnter = fadeIn(tween(Motion.TAB_FADE_MS)) +
+                slideInVertically(spring(dampingRatio = 0.86f, stiffness = 320f)) { _ -> tabSlidePx } +
+                scaleIn(initialScale = 0.985f, animationSpec = spring(dampingRatio = 0.86f, stiffness = 320f))
+            val pageExit = fadeOut(tween(Motion.TAB_EXIT_MS)) + scaleOut(targetScale = 0.99f, animationSpec = tween(Motion.TAB_EXIT_MS))
             AnimatedVisibility(
                 visible = tab != Tab.COURSE,
-                enter = fadeIn(tween(Motion.TAB_FADE_MS)) + slideInVertically(tween(Motion.TAB_FADE_MS)) { _ -> tabSlidePx },
+                enter = fadeIn(tween(Motion.TAB_FADE_MS)),
                 exit = fadeOut(tween(Motion.TAB_EXIT_MS)),
                 label = "tabOverlay",
             ) {
                 AnimatedContent(
                     targetState = overlayTab,
-                    transitionSpec = {
-                        (fadeIn(tween(Motion.TAB_FADE_MS)) + slideInVertically(tween(Motion.TAB_FADE_MS)) { _ -> tabSlidePx / 2 }) togetherWith fadeOut(tween(Motion.TAB_EXIT_MS))
-                    },
+                    transitionSpec = { pageEnter togetherWith pageExit },
                     modifier = Modifier.fillMaxSize(),
                     label = "tabPages",
                 ) { target ->
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).blockTouches()) {
+                    Box(Modifier.fillMaxSize().blockTouches()) {
+                        AmbientBackground(Modifier.fillMaxSize())
                         when (target) {
                             Tab.PROGRESS -> ProgressScreen(model)
                             Tab.AI -> AiScreen(model, onOpenPage = { deepSeekOpen = true })
