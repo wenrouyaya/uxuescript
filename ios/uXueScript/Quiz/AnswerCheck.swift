@@ -54,6 +54,42 @@ enum QuestionAliases {
     }
 }
 
+
+/// 1.4.6 (56): 简答、论述、计算、翻译等文本题只保留可直接填入页面的答案正文。
+/// 模型偶尔会在 content 开头加「此问题可以这样回答：」「回答如下：」等铺垫；
+/// 这里只去掉这类独立的引导语，正文内容保持原样，客观题和填空题不动。
+enum AnswerText {
+    private static let patterns: [String] = [
+        #"^(?:针对|对于|关于)?\s*(?:此问题|这个问题|这道题|本题|该题|题目)\s*[^。\n：:]{0,30}?(?:可以|可|应该|应|需要)?\s*[^。\n：:]{0,20}?(?:回答|作答|解答)\s*[：:]\s*"#,
+        #"^(?:此问题|这个问题|这道题|本题|该题)\s*(?:的)?\s*(?:答案|解答|回答)\s*(?:是|为|如下)?\s*[：:，,]\s*"#,
+        #"^(?:以下|下面|如下)\s*(?:是|为)?\s*(?:本题|该题|这道题|此问题)?\s*(?:的)?\s*(?:答案|解答|回答|作答)\s*[：:]\s*"#,
+        #"^(?:回答|作答|解答|答案|参考答案)\s*(?:如下|是|为)?\s*[：:]\s*"#,
+        #"^(?:可以)?\s*(?:这样|如下|按以下方式|按如下方式|从以下几个方面)?\s*(?:来)?\s*(?:回答|作答|解答)\s*[：:]\s*"#,
+    ]
+
+    static func sanitize(_ content: String, kind: String) -> String {
+        guard AnswerCheck.kind(kind) == .other else { return content }
+        let original = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = original
+        var rounds = 0
+        while rounds < 3 {
+            var stripped = false
+            for pattern in patterns {
+                guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+                let ns = text as NSString
+                guard let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+                      match.range.location == 0, match.range.length > 0 else { continue }
+                text = ns.substring(from: match.range.length).trimmingCharacters(in: .whitespacesAndNewlines)
+                stripped = true
+                break
+            }
+            guard stripped else { break }
+            rounds += 1
+        }
+        return text.isEmpty ? original : text
+    }
+}
+
 enum AnswerCheck {
     enum Kind { case single, multiple, judgment, blanks, other }
 
@@ -147,7 +183,10 @@ enum AnswerCheck {
         }
         var result = Review(answers: [], failed: [])
         for question in questions {
-            let answer = byID[question.data.id]
+            let answer = byID[question.data.id].map {
+                AnswerItem(index: $0.index, explanation: $0.explanation,
+                           content: AnswerText.sanitize($0.content, kind: question.data.kind))
+            }
             if let reason = problem(question.data, answer) {
                 result.failed.append((question.data.id, reason))
             } else if let answer {

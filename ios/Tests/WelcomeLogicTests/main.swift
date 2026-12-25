@@ -681,11 +681,11 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...55).reversed()), "every build 55 → 1, newest first")
+    expect(all.map(\.build) == Array((1...56).reversed()), "every build 56 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 55 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4.5 (55)")
+    expect(ReleaseHistory.current.build == 56 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4.6 (56)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
@@ -936,15 +936,26 @@ do {
     expect(ReleaseHistory.displayVersion(marketing: "1.4.4", build: "54") == "1.4.4 (54)", "display 1.4.4 (54)")
     // 1.4.5 (55): manual answer native overlay, streamed reasoning when returned, per-page docking
     // pills across tabs, and automatic return to the 课程 page before asking whether to submit.
-    let b55Release = ReleaseHistory.current
+    let b55Release = ReleaseHistory.all.first { $0.build == 55 }!
     expect(b55Release.build == 55 && b55Release.title == "1.4.5 (55)" && b55Release.version == "1.4.5" && b55Release.commit == "664618c", "b55 is 1.4.5 (55) (stores its parent)")
     expect(b55Release.notes.count == 4, "b55 has four summary lines")
     let b55 = (b55Release.notes + b55Release.sections.flatMap(\.items)).joined()
-    for phrase in ["1.4.5 (55)", "正在识别", "思考", "解析", "系统导航栏", "底部标签栏", "是否提交", "没有识别到可作答的题目", "待真机确认"] {
+    for phrase in ["1.4.5 (55)", "正在识别", "思考", "解析", "系统导航栏", "底部标签栏", "是否提交", "没有识别到可作答的题目", "待真机确认", "双层玻璃", "1.4.6 (56)"] {
         expect(b55.contains(phrase), "b55 describes \(phrase)")
     }
     expect(!b55.contains("你") && !b55.contains("我们") && !b55.contains("正式版"), "b55 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.4.5", build: "55") == "1.4.5 (55)", "display 1.4.5 (55)")
+    // 1.4.6 (56): toolbar badge drops its own glass in system navigation bars; text-answer prompts
+    // forbid meta lead-ins and the fill step strips them (including cached answers).
+    let b56Release = ReleaseHistory.current
+    expect(b56Release.build == 56 && b56Release.title == "1.4.6 (56)" && b56Release.version == "1.4.6" && b56Release.commit == "17691a4", "b56 is 1.4.6 (56) (stores its parent)")
+    expect(b56Release.notes.count == 4, "b56 has four summary lines")
+    let b56 = (b56Release.notes + b56Release.sections.flatMap(\.items)).joined()
+    for phrase in ["1.4.6 (56)", "双层玻璃", "设置二级菜单", "学习总览", "此问题可以", "回答如下", "缓存", "待真机确认"] {
+        expect(b56.contains(phrase), "b56 describes \(phrase)")
+    }
+    expect(!b56.contains("你") && !b56.contains("我们") && !b56.contains("正式版"), "b56 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.4.6", build: "56") == "1.4.6 (56)", "display 1.4.6 (56)")
     // 1.4.3 (53): settings badge icons redrawn from Apple SF Symbols (gauge, number, number.circle,
     // iphone.gen3, house.fill, speaker.slash.fill, hand.point.up.left.fill, hand.tap.fill), with
     // b52's known issue updated to the real-device 「双层玻璃已解决」 result, and b53's known

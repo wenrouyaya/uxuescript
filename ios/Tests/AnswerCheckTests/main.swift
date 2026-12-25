@@ -104,5 +104,24 @@ do {
     expect(review.failed.first?.reason.contains("不是本题的一个选项") == true, "reason")
 }
 
+// 1.4.6 (56): text answers keep only the answer body; leading meta wrappers are stripped.
+do {
+    let short = q("8", "简答题")
+    let wrapped = AnswerCheck.review([a("8", "此问题可以从以下几个方面回答：植物利用光能合成有机物。")], questions: [short])
+    expect(wrapped.answers.first?.content == "植物利用光能合成有机物。", "strip short-answer lead-in: \(wrapped.answers.first?.content ?? "nil")")
+    let reply = AnswerCheck.review([a("8", "回答如下：\n酶降低了反应的活化能。")], questions: [short])
+    expect(reply.answers.first?.content == "酶降低了反应的活化能。", "strip 回答如下 with newline")
+    let nested = AnswerCheck.review([a("8", "这道题可以这样回答：回答如下：正文内容")], questions: [short])
+    expect(nested.answers.first?.content == "正文内容", "strip repeated lead-ins")
+    let calc = AnswerCheck.review([a("9", "解答如下：S = 3 × 2 = 6")], questions: [q("9", "计算题")])
+    expect(calc.answers.first?.content == "S = 3 × 2 = 6", "strip calculation lead-in")
+    let normal = AnswerCheck.review([a("8", "植物利用光能合成有机物。")], questions: [short])
+    expect(normal.answers.first?.content == "植物利用光能合成有机物。", "plain answer unchanged")
+    let noColon = AnswerCheck.review([a("8", "此问题可以从酶的作用角度展开")], questions: [short])
+    expect(noColon.answers.first?.content == "此问题可以从酶的作用角度展开", "no colon means body, keep")
+    let single = AnswerCheck.review([a("10", "回答如下：A")], questions: [q("10", "单选题", ["A x", "B y"])])
+    expect(single.answers.isEmpty && single.failed.map(\.id) == ["10"], "objective answers are not cleaned")
+}
+
 print("AnswerCheck tests: \(failures == 0 ? "\(checks)/\(checks) passed" : "\(failures) of \(checks) FAILED")")
 exit(failures == 0 ? 0 : 1)

@@ -600,6 +600,26 @@ enum Solver {
         var work = decrypted
         var cached: [AnswerItem] = []
         var keys: [String: String] = [:]
+        // 1.4.6 (56): 旧版本缓存里的文本题答案也去掉「此问题可以…：」等开场铺垫。
+        var kinds: [String: String] = [:]
+        func collectKinds(_ entries: [Entry]) {
+            for entry in entries {
+                switch entry {
+                case .question(let question): kinds[question.data.id] = question.data.kind
+                case .section(let section): collectKinds(section.entries)
+                }
+            }
+        }
+        collectKinds(decrypted.entries)
+        func clean(_ items: [AnswerItem]) -> [AnswerItem] {
+            items.map { item in
+                var copy = item
+                if let kind = kinds[item.index] {
+                    copy.content = AnswerText.sanitize(item.content, kind: kind)
+                }
+                return copy
+            }
+        }
         if cache.enabled {
             let split = cache.split(decrypted)
             cached = split.hits
@@ -608,7 +628,7 @@ enum Solver {
                 logInfo("[答案缓存] 本机缓存命中 \(cached.count) 题，这些题不再询问模型")
                 if split.remainingQuestions == 0 {
                     await observer?.returned?(cached.count)
-                    return cached
+                    return clean(cached)
                 }
                 work = split.remaining
             }
@@ -627,7 +647,7 @@ enum Solver {
             if saved > 0 { logDebug("[答案缓存] 已在本机保存 \(saved) 题的答案") }
         }
         await observer?.returned?(cached.count + answers.count)
-        return cached + answers
+        return clean(cached) + clean(answers)
     }
 
     /// quiz.rs `check_model`: a fixed short-answer probe.

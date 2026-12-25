@@ -412,7 +412,7 @@ struct ManualAnswerToolbarBadge: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .glassCapsule()
+        // 1.4.6 (56): iOS 26 系统导航栏已给 ToolbarItem 套好玻璃胶囊，这里不再叠 .glassCapsule()。
         .accessibilityIdentifier("manualAnswer.toolbarBadge")
     }
 }

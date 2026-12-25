@@ -491,6 +491,11 @@ jobs:
           grep -q 'var reasoning: ((_ source: String, _ delta: String) async -> Void)?' ios/uXueScript/Quiz/Solver.swift
           grep -q '"manual_answer_status"' injected/chaoxing/manual-answer.js
           grep -q '__uxsManualAnswerSubmit' injected/chaoxing/manual-answer.js
+          # 1.4.6 (56): toolbar badge relies on the system navigation-bar glass only (no nested glass capsule).
+          if sed -n '/struct ManualAnswerToolbarBadge/,/^}/p' ios/uXueScript/UI/ManualAnswerOverlay.swift | grep -vE '^[[:space:]]*//' | grep -q "glassCapsule"; then
+            echo "ManualAnswerToolbarBadge must not add glass inside the system toolbar"; exit 1; fi
+          grep -q 'enum AnswerText' ios/uXueScript/Quiz/AnswerCheck.swift
+          grep -q '此问题可以这样回答' src-tauri/src/core/quiz/llm/prompts/common.txt
           # 1.3 Beta (45): study overview is a native pushed page (no sheet / detents); two launch welcome switches.
           grep -q "NavigationLink {" ios/uXueScript/UI/StudyOverviewView.swift
           if grep -nE "presentationDetents|\.sheet\(" ios/uXueScript/UI/StudyOverviewView.swift | grep -vE "^[0-9]+: *//"; then echo "study overview must be a native push page"; exit 1; fi
