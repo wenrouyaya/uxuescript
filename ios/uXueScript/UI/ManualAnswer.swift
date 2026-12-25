@@ -431,7 +431,7 @@ final class ManualAnswerController: ObservableObject {
         filled = 0
         batchDone = 0
         batchTotal = 0
-        reasoning = ""
+        self.reasoning = ""
         reasoningBlocks = []
         answers = []
         skipped = []
