@@ -131,6 +131,8 @@ enum SettingsLayout {
         add("promptOnDetectedQuestions", "检测到题目先提示", .ai, automationSection)
         add("answerUnmarkedQuiz", "无任务点标记的测验也作答", .ai, automationSection)
         add("answerOtherTasks", "其他任务点里的题也作答（实验）", .ai, automationSection)
+        // 答题过程显示
+        for entry in FeatureCatalog.entries(in: .answerFlow) { feature(entry.id, .ai, answerFlowSection) }
         // 动画
         for section in motionSections {
             for id in section.ids {

@@ -1640,7 +1640,7 @@ do {
     let text = UsageGuide.allText
     expect(!text.contains("你") && !text.contains("正式版"), "guide wording (用户 / 本软件)")
     let titles = UsageGuide.sections.map(\.title)
-    expect(titles == ["开始使用", "课程页操作", "任务点与提交", "AI 设置与答题方式", "讨论自动回帖规则", "动画与触感", "实时活动", "运行与日志", "常见问题与恢复出厂"], "guide sections \(titles)")
+    expect(titles == ["开始使用", "课程页操作", "任务点与提交", "AI 设置与答题方式", "答题过程显示", "讨论自动回帖规则", "动画与触感", "实时活动", "运行与日志", "常见问题与恢复出厂"], "guide sections \(titles)")
     expect(Set(titles).count == titles.count, "unique section titles")
     for section in UsageGuide.sections {
         expect(!section.topics.isEmpty && Set(section.topics.map(\.title)).count == section.topics.count, "\(section.title): unique topics")
