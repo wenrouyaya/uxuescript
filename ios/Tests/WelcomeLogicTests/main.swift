@@ -681,20 +681,22 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...53).reversed()), "every build 53 → 1, newest first")
+    expect(all.map(\.build) == Array((1...54).reversed()), "every build 54 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 53 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4.3 (53)")
+    expect(ReleaseHistory.current.build == 54 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.4.4 (54)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45,
-        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 from 53.
+        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 for 53, 1.4.4 from 54.
         let expectedVersion: String
-        if release.build >= 53 {
+        if release.build >= 54 {
+            expectedVersion = "1.4.4"
+        } else if release.build >= 53 {
             expectedVersion = "1.4.3"
         } else if release.build >= 52 {
             expectedVersion = "1.4.2"
@@ -919,14 +921,26 @@ do {
     }
     expect(!b49.contains("你") && !b49.contains("我们") && !b49.contains("正式版"), "b49 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.3.2", build: "49") == "1.3.2 (49)", "display 1.3.2 (49)")
+    // 1.4.4 (54): pushed settings sub-pages and 学习总览 return to the native inline navigation
+    // bar so iOS 26 content-area swipe-back and edge swipe-back work; root pages keep UXSTopBar.
+    let b54Release = ReleaseHistory.current
+    expect(b54Release.build == 54 && b54Release.title == "1.4.4 (54)" && b54Release.version == "1.4.4" && b54Release.commit == "5389d93", "b54 is 1.4.4 (54) (stores its parent)")
+    expect(b54Release.notes.count == 4, "b54 has four summary lines")
+    let b54 = (b54Release.notes + b54Release.sections.flatMap(\.items)).joined()
+    for phrase in ["1.4.4 (54)", "系统导航栏", "右滑", "自绘顶栏", "学习总览", "待真机确认", "1.4.3 (53)"] {
+        expect(b54.contains(phrase), "b54 describes \(phrase)")
+    }
+    expect(!b54.contains("你") && !b54.contains("我们") && !b54.contains("正式版"), "b54 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.4.4", build: "54") == "1.4.4 (54)", "display 1.4.4 (54)")
     // 1.4.3 (53): settings badge icons redrawn from Apple SF Symbols (gauge, number, number.circle,
     // iphone.gen3, house.fill, speaker.slash.fill, hand.point.up.left.fill, hand.tap.fill), with
-    // b52's known issue updated to the real-device 「双层玻璃已解决」 result.
-    let b53Release = ReleaseHistory.current
+    // b52's known issue updated to the real-device 「双层玻璃已解决」 result, and b53's known
+    // issue updated for the real-device swipe-back regression fixed in 1.4.4 (54).
+    let b53Release = ReleaseHistory.all.first { $0.build == 53 }!
     expect(b53Release.build == 53 && b53Release.title == "1.4.3 (53)" && b53Release.version == "1.4.3" && b53Release.commit == "c7a1da1", "b53 is 1.4.3 (53) (stores its parent)")
     expect(b53Release.notes.count == 4, "b53 has four summary lines")
     let b53 = (b53Release.notes + b53Release.sections.flatMap(\.items)).joined()
-    for phrase in ["1.4.3 (53)", "苹果", "gauge.with.needle", "number.circle", "iphone.gen3", "speaker.slash.fill", "house.fill", "还没真机复测"] {
+    for phrase in ["1.4.3 (53)", "苹果", "gauge.with.needle", "number.circle", "iphone.gen3", "speaker.slash.fill", "house.fill", "还没有收到真机反馈", "右滑返回失效", "1.4.4 (54)"] {
         expect(b53.contains(phrase), "b53 describes \(phrase)")
     }
     expect(!b53.contains("你") && !b53.contains("我们") && !b53.contains("正式版"), "b53 wording")

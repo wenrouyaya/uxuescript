@@ -127,18 +127,19 @@ struct SettingsSubPage<Content: View>: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            UXSTopBar(page.title, leading: .back(haptic: false))
-            GlassPageStack(lazy: true) {
-                content
-            }
+        GlassPageStack(lazy: true) {
+            content
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background { AmbientBackground(animated: false) }
         .paletteTint()
         .pageEntrance()
         .pageVisitScope(trigger: entryToken)
-        .toolbar(.hidden, for: .navigationBar)
+        // 1.4.4 (54): pushed pages keep the system navigation bar so iOS 26 content-area
+        // swipe-back and edge swipe-back both work. The root 设置 page keeps its custom bar.
+        .navigationTitle(page.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
     }
 }
 

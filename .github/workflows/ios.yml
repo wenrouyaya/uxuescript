@@ -383,10 +383,27 @@ jobs:
           grep -q "keyframeAnimator" ios/uXueScript/UI/UXSTopBar.swift
           if grep -nE "WKWebView|WebStage|AccountSession|evaluateJavaScript|UILiquidLensView|symbolEffect|DragGesture|UITabBarItem" ios/uXueScript/UI/UXSTopBar.swift | grep -vE "^[0-9]+: *//"; then
             echo "top bar: native SwiftUI only, no web / private API / gesture recognizers"; exit 1; fi
-          for f in LogView.swift SettingsView.swift ProgressTabView.swift AISettingsView.swift StudyOverviewView.swift; do
+          for f in LogView.swift SettingsView.swift ProgressTabView.swift AISettingsView.swift; do
             grep -q "UXSTopBar(" "ios/uXueScript/UI/$f" || { echo "$f: missing UXSTopBar"; exit 1; }
             grep -q "toolbar(.hidden, for: .navigationBar)" "ios/uXueScript/UI/$f" || { echo "$f: navigation bar not hidden"; exit 1; }
           done
+          # 1.4.4 (54): pushed pages must keep the system navigation bar so iOS 26 content-area
+          # swipe-back and edge swipe-back work. SettingsView keeps UXSTopBar only on its root;
+          # StudyOverviewView is a pushed page and uses the native bar with its refresh item.
+          test "$(grep -c 'UXSTopBar(' ios/uXueScript/UI/SettingsView.swift)" = "1"
+          test "$(grep -c 'toolbar(.hidden, for: .navigationBar)' ios/uXueScript/UI/SettingsView.swift)" = "1"
+          if grep -n 'UXSTopBar' ios/uXueScript/UI/StudyOverviewView.swift | grep -vE '^[0-9]+: *//'; then
+            echo "StudyOverviewView: pushed page must use the system navigation bar"; exit 1; fi
+          if grep -n 'toolbar(.hidden' ios/uXueScript/UI/StudyOverviewView.swift | grep -vE '^[0-9]+: *//'; then
+            echo "StudyOverviewView: system navigation bar must stay visible"; exit 1; fi
+          for f in SettingsView.swift StudyOverviewView.swift; do
+            grep -q "toolbar(.visible, for: .navigationBar)" "ios/uXueScript/UI/$f" || { echo "$f: system navigation bar must stay visible"; exit 1; }
+          done
+          grep -q "navigationTitle(page.title)" ios/uXueScript/UI/SettingsView.swift
+          grep -q "navigationBarTitleDisplayMode(.inline)" ios/uXueScript/UI/SettingsView.swift
+          grep -q "navigationTitle(StudyOverviewText.title)" ios/uXueScript/UI/StudyOverviewView.swift
+          grep -q "navigationBarTitleDisplayMode(.inline)" ios/uXueScript/UI/StudyOverviewView.swift
+          grep -q "ToolbarItem(placement: .primaryAction)" ios/uXueScript/UI/StudyOverviewView.swift
           test "$(grep -c "struct UXSTopBar" ios/uXueScript/UI/UXSTopBar.swift)" = "1"
           # 1.4.2 (52): declarative top bar. Pages declare items only, the old pill/button
           # builders are gone, each group owns exactly one glass surface, the bar itself is

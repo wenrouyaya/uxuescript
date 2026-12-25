@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 54 { return "1.4.4" }
         if build >= 53 { return "1.4.3" }
         if build >= 52 { return "1.4.2" }
         if build >= 51 { return "1.4.1" }
@@ -99,6 +100,21 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        BuildRelease(build: 54, date: "2026-12-25", commit: "5389d93", notes: [
+            "设置子页和学习总览换回系统导航栏，iOS 26 屏幕中间右滑也能返回上一级",
+            "左边缘右滑和原生返回键一起恢复，自绘顶栏不再隐藏系统导航栏",
+            "日志、设置首页、进度和 AI 设置继续用固定玻璃顶栏，点按图标动画不变",
+            "版本号升到 1.4.4 (54)",
+        ], sections: [
+            ReleaseSection(kind: .fixed, items: [
+                "1.4.3 (53) 真机反馈：进入设置子页或学习总览后，左边缘右滑和 iOS 26 屏幕内容区右滑都返回不了上一级。原因是 1.4 的自绘顶栏把这些推入页面的系统导航栏隐藏了，系统不再接收返回手势。",
+                "设置 › 8 个分组子页和进度 › 学习总览改回系统 inline 导航栏，标题居中、返回键使用系统玻璃按钮，左边缘右滑和屏幕任意空白位置右滑都恢复；学习总览右上角刷新改回系统工具栏按钮。",
+                "日志、设置首页、进度首页和 AI 设置仍保留原来的固定悬浮玻璃顶栏，布局和点按图标动效没有改动。",
+            ]),
+            ReleaseSection(kind: .known, items: [
+                "1.4.3 (53) 重画图标的观感与动画手感仍待真机反馈；本版改回系统导航栏后的右滑返回和返回键待真机确认。",
+            ]),
+        ]),
         BuildRelease(build: 53, date: "2026-12-25", commit: "c7a1da1", notes: [
             "设置图标按苹果原形重新画了一遍，拥挤的仪表盘和数字列表都换掉了",
             "实时活动换成苹果自带的小 iPhone，自动静音和旧版主页也改用官方轮廓",
@@ -114,7 +130,7 @@ enum ReleaseHistory {
                 "复查设置徽章时顺手把按压回弹和触感反馈两只仍然像棒状手指配方块手掌的图标换回 Apple 原形，其余图标没有发现明显拥挤或轮廓不合理的情况。",
             ]),
             ReleaseSection(kind: .known, items: [
-                "图标重画后还没真机复测：Apple 官方轮廓、图标审计和本地守卫已检查，实际动画手感待安装后确认。",
+                "图标重画后的观感与动画手感还没有收到真机反馈；1.4.3 (53) 真机安装后确认设置子页和学习总览右滑返回失效，已在 1.4.4 (54) 改回系统导航栏修复。",
             ]),
         ]),
         BuildRelease(build: 52, date: "2026-12-25", commit: "06fed72", notes: [

@@ -71,58 +71,68 @@ struct StudyOverviewView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            UXSTopBar(StudyOverviewText.title, leading: .back(haptic: true), trailing: reading ? [.progress] : [
-                .refresh(isEnabled: accountID != nil) {
-                    refresh()
-                },
-            ])
-            GlassPageStack {
-                GlassSection(StudyOverviewText.unfinished, footer: StudyOverviewText.footer, order: 0) {
-                    // One top-level VStack keeps the native picker and the list in a single GlassRow.
-                    VStack(alignment: .leading, spacing: 0) {
-                        Picker("项目类型", selection: kindBinding) {
-                            ForEach(StudyOverviewKind.allCases) { option in
-                                Text(option.title).tag(option)
-                            }
+        GlassPageStack {
+            GlassSection(StudyOverviewText.unfinished, footer: StudyOverviewText.footer, order: 0) {
+                // One top-level VStack keeps the native picker and the list in a single GlassRow.
+                VStack(alignment: .leading, spacing: 0) {
+                    Picker("项目类型", selection: kindBinding) {
+                        ForEach(StudyOverviewKind.allCases) { option in
+                            Text(option.title).tag(option)
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 4)
-                        .padding(.bottom, 10)
-                        .accessibilityIdentifier("studyOverviewKind")
-
-                        if let snapshot = accountID.flatMap({ store.snapshot($0) }) {
-                            ZStack(alignment: .topLeading) {
-                                if switching {
-                                    OverviewOutgoingLayer(items: outgoingItems,
-                                                          empty: outgoingEmpty,
-                                                          duration: duration,
-                                                          animated: animates) {
-                                        finishSwitch(switchToken)
-                                    }
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
-                                }
-                                OverviewIncomingLayer(items: snapshot.items(kind),
-                                                      duration: duration,
-                                                      animated: animates)
-                                    .id(switchSerial)
-                            }
-                            updatedRow(snapshot)
-                        } else {
-                            emptyRow(StudyOverviewText.empty)
-                        }
-                        if failed { failedRow }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
+                    .accessibilityIdentifier("studyOverviewKind")
+
+                    if let snapshot = accountID.flatMap({ store.snapshot($0) }) {
+                        ZStack(alignment: .topLeading) {
+                            if switching {
+                                OverviewOutgoingLayer(items: outgoingItems,
+                                                      empty: outgoingEmpty,
+                                                      duration: duration,
+                                                      animated: animates) {
+                                    finishSwitch(switchToken)
+                                }
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                            }
+                            OverviewIncomingLayer(items: snapshot.items(kind),
+                                                  duration: duration,
+                                                  animated: animates)
+                                .id(switchSerial)
+                        }
+                        updatedRow(snapshot)
+                    } else {
+                        emptyRow(StudyOverviewText.empty)
+                    }
+                    if failed { failedRow }
                 }
             }
         }
         .background { AmbientBackground(animated: false) }
         .paletteTint()
         .pageEntrance()
-        .toolbar(.hidden, for: .navigationBar)
+        // 1.4.4 (54): pushed page uses the native inline navigation bar so iOS 26
+        // content-area swipe-back and edge swipe-back are handled by the system again.
+        .navigationTitle(StudyOverviewText.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if reading {
+                    ProgressView()
+                } else {
+                    Button("刷新") {
+                        UXSHaptic.play(.medium)
+                        refresh()
+                    }
+                    .disabled(accountID == nil)
+                }
+            }
+        }
         .uxsHaptic(.selection, trigger: kind)
         .uxsHaptic(.success, trigger: readToken)
     }
