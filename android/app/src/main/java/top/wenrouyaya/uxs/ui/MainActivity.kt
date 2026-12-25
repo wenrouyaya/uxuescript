@@ -235,7 +235,7 @@ private fun RowScope.AnimatedNavItem(item: Tab, selected: Boolean, onClick: () -
 private fun UxsBottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
     val dark = isSystemInDarkTheme()
     val shape = RoundedCornerShape(28.dp)
-    val background = if (dark) MaterialTheme.colorScheme.surface.copy(alpha = 0.86f) else Color.White.copy(alpha = 0.88f)
+    val background = if (dark) MaterialTheme.colorScheme.surface.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.94f)
     Box(
         Modifier
             .fillMaxWidth()
@@ -300,7 +300,7 @@ private fun Workspace(model: AppModel) {
                     modifier = Modifier.fillMaxSize(),
                     label = "tabPages",
                 ) { target ->
-                    Box(Modifier.fillMaxSize().blockTouches()) {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).blockTouches()) {
                         AmbientBackground(Modifier.fillMaxSize())
                         when (target) {
                             Tab.PROGRESS -> ProgressScreen(model)

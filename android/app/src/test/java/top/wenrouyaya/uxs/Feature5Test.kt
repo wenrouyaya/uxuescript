@@ -12,7 +12,7 @@ import top.wenrouyaya.uxs.core.PageFlags
 class Feature5Test {
     @Test
     fun versionAndNewDefaults() {
-        assertEquals("1.0 Alpha", AppInfo.VERSION_NAME)
+        assertEquals("1.0 Alpha 2", AppInfo.VERSION_NAME)
         assertEquals("2.6.1", AppInfo.CORE_VERSION)
         val o = AppConfig().options
         assertTrue(o.reviewBeforeSubmit)

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun AmbientBackground(modifier: Modifier = Modifier) {
     val dark = isSystemInDarkTheme()
+    val base = MaterialTheme.colorScheme.background
     val blue = if (dark) Color(0xFF5C6BFF) else Color(0xFF7B8BFF)
     val mint = if (dark) Color(0xFF1BBFA2) else Color(0xFF4FD1B8)
     val warm = if (dark) Color(0xFF9A5CFF) else Color(0xFFFFA98A)
@@ -59,6 +60,8 @@ fun AmbientBackground(modifier: Modifier = Modifier) {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
+        // Always paint an opaque base first: this layer sits over the course WebView and must never let it show through.
+        drawRect(color = base)
         val alpha = if (dark) 0.30f else 0.26f
         fun blob(color: Color, cx: Float, cy: Float, radius: Float) {
             val center = Offset(cx, cy)
@@ -87,7 +90,7 @@ fun UxsCard(
 ) {
     val dark = isSystemInDarkTheme()
     val shape = RoundedCornerShape(22.dp)
-    val background = if (dark) MaterialTheme.colorScheme.surface.copy(alpha = 0.84f) else Color.White.copy(alpha = 0.88f)
+    val background = if (dark) MaterialTheme.colorScheme.surface.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.94f)
     Column(
         modifier = modifier
             .shadow(8.dp, shape, clip = false)
