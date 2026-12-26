@@ -154,6 +154,7 @@ enum SettingsLayout {
         add("showWelcomeOnLaunch", "进入应用时显示欢迎页", .welcome, welcomeSection)
         add("showWelcomeIntro", "显示「欢迎回来」提示", .welcome, welcomeSection)
         add("welcomeReturn", "回到前台时显示欢迎", .welcome, welcomeSection)
+        add("orbSpeed", "变球速度", .welcome, welcomeSection)
         add("background", "背景配色", .welcome, welcomeSection)
         // 隐私与数据
         add("logLevel", "日志级别", .privacy, dataSection)
@@ -189,7 +190,7 @@ enum SettingsLayout {
         "pageKeepAlive", "skipCountdown", "autoDiscuss", "keepSpeedOnWatchDuration", "autoSubmitWork",
         "reviewBeforeSubmit", "autoSubmitExam", "promptOnDetectedQuestions", "answerUnmarkedQuiz", "answerOtherTasks", "nickname", "pageAnimations", "animationSpeed", "backgroundFlow",
         "telegramTabBar", "tabBarMinimize", "courseWebTabBarMinimize", "showWelcomeOnLaunch", "showWelcomeIntro",
-        "welcomeReturn", "background", "logLevel",
+        "welcomeReturn", "orbSpeed", "background", "logLevel",
     ] + FeatureCatalog.entries.map(\.id).filter { $0 != "answerCache" }
 }
 

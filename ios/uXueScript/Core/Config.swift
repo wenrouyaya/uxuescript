@@ -171,6 +171,8 @@ struct WelcomeConfig: Codable, Equatable {
     var pageAnimations: Bool = true
     /// 「动画速度」 of the entrances: 快 / 标准 / 柔和 (build 12; missing or unknown → 标准).
     var animationSpeed: AnimationSpeed = .standard
+    /// 1.7 Beta 5: 「变球速度」 of the welcome swipe — 更快 / 标准 / 更慢 (default 标准).
+    var orbSpeed: WelcomeOrbSpeed = .standard
     /// 「背景配色」 of the welcome area and the non-web pages (build 12; missing or unknown → 随时间).
     var background: BackgroundPreset = .timeOfDay
     /// Build 19: colours / accent / text of 「自定义」 (used when `background` is `.custom`).
@@ -206,6 +208,7 @@ struct WelcomeConfig: Codable, Equatable {
         nickname = (try? c.decodeIfPresent(String.self, forKey: .nickname)) ?? ""
         pageAnimations = (try? c.decodeIfPresent(Bool.self, forKey: .pageAnimations)) ?? true
         animationSpeed = (try? c.decodeIfPresent(AnimationSpeed.self, forKey: .animationSpeed)) ?? .standard
+        orbSpeed = (try? c.decodeIfPresent(WelcomeOrbSpeed.self, forKey: .orbSpeed)) ?? .standard
         background = (try? c.decodeIfPresent(BackgroundPreset.self, forKey: .background)) ?? .timeOfDay
         customTheme = (try? c.decodeIfPresent(CustomTheme.self, forKey: .customTheme)) ?? CustomTheme()
         backgroundFlow = (try? c.decodeIfPresent(Bool.self, forKey: .backgroundFlow)) ?? true

@@ -204,6 +204,50 @@ enum UXSTopTiming {
     }
 }
 
+/// 1.7 Beta 5: 「变球速度」 (设置 → 欢迎区与外观) — how far a vertical drag travels before the
+/// welcome page condenses into the blurred orb. The three levels differ clearly: the drag distance
+/// is a fraction of the page height, applied symmetrically to upward and downward swipes.
+enum WelcomeOrbSpeed: String, Codable, CaseIterable, Identifiable {
+    case fast, standard, slow
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fast: return "更快"
+        case .standard: return "标准"
+        case .slow: return "更慢"
+        }
+    }
+
+    /// Drag distance (fraction of page height) at which the page is fully condensed into the orb.
+    var fullDistanceFraction: CGFloat {
+        switch self {
+        case .fast: return 0.28
+        case .standard: return 0.46
+        case .slow: return 0.64
+        }
+    }
+
+    /// Progress where the orb starts to appear during the drag.
+    var orbStart: Double {
+        switch self {
+        case .fast: return 0.22
+        case .standard: return 0.28
+        case .slow: return 0.34
+        }
+    }
+
+    /// Progress where the orb is fully opaque during the drag.
+    var orbFull: Double {
+        switch self {
+        case .fast: return 0.44
+        case .standard: return 0.58
+        case .slow: return 0.70
+        }
+    }
+}
+
 /// 「动画速度」 (设置 → 欢迎区与外观): scales the page entrances (stagger + duration) of the
 /// workspace pages and the welcome items. The 「欢迎回来」 intro and the layer cross-fade keep their
 /// own timing. Stored by raw value; unknown / missing values decode as 标准.
@@ -511,9 +555,10 @@ enum WelcomeEntry {
     static let springResponseBase: TimeInterval = 0.3
     /// Progressive blur as the page recedes into the island (0 → `maxBlur`).
     static let maxBlur: Double = 18
-    /// The soft orb forms early in the drag, follows the finger, then melts into the island.
-    static let orbStart: Double = 0.16
-    static let orbFull: Double = 0.30
+    /// The soft orb forms during the drag, follows the finger, then melts into the island.
+    /// These are the 标准 defaults; the view passes the user's `WelcomeOrbSpeed`.
+    static let orbStart: Double = WelcomeOrbSpeed.standard.orbStart
+    static let orbFull: Double = WelcomeOrbSpeed.standard.orbFull
     static let orbMeltStart: Double = 0.78
 
     static func shouldEnter(translation: CGFloat, predicted: CGFloat) -> Bool {
@@ -522,10 +567,11 @@ enum WelcomeEntry {
 
     /// Preview progress from finger distance: responds early, so the blur and the orb start moving
     /// while the finger is still down; both swipe directions use the same distance.
-    static func dragProgress(distance: CGFloat) -> CGFloat {
+    static func dragProgress(distance: CGFloat, fullDistance: CGFloat = 351) -> CGFloat {
         let d = max(0, distance)
-        let normalized = min(1, d / 190)
-        return maxDragProgress * CGFloat(pow(Double(normalized), 0.95))
+        let full = max(1, fullDistance)
+        let normalized = min(1, d / full)
+        return maxDragProgress * CGFloat(pow(Double(normalized), 1.05))
     }
 
     /// Signed, real-time page/orb offset: up drags give a negative offset, down drags positive.
@@ -565,20 +611,22 @@ enum WelcomeEntry {
     }
 
     /// The blurred orb fades in as the page gathers at the island, then melts away at the end.
-    static func orbOpacity(progress: Double) -> Double {
+    static func orbOpacity(progress: Double, speed: WelcomeOrbSpeed = .standard) -> Double {
         let p = min(1, max(0, progress))
-        if p <= orbStart { return 0 }
-        if p < orbFull { return (p - orbStart) / (orbFull - orbStart) }
+        let start = speed.orbStart, full = speed.orbFull
+        if p <= start { return 0 }
+        if p < full { return (p - start) / (full - start) }
         if p <= orbMeltStart { return 1 }
         return max(0, 1 - (p - orbMeltStart) / (1 - orbMeltStart))
     }
 
     /// The orb stays round while gathering, then narrows quickly as it merges into the capsule.
-    static func orbScale(progress: Double) -> Double {
+    static func orbScale(progress: Double, speed: WelcomeOrbSpeed = .standard) -> Double {
         let p = min(1, max(0, progress))
-        if p <= orbStart { return 1 }
+        let start = speed.orbStart
+        if p <= start { return 1 }
         if p <= orbMeltStart {
-            let t = (p - orbStart) / (orbMeltStart - orbStart)
+            let t = (p - start) / (orbMeltStart - start)
             return 1 - 0.12 * t
         }
         let t = (p - orbMeltStart) / (1 - orbMeltStart)
@@ -586,9 +634,9 @@ enum WelcomeEntry {
     }
 
     /// Soft edge while the orb forms, then extra blur in the final melt into the island.
-    static func orbBlur(progress: Double) -> Double {
+    static func orbBlur(progress: Double, speed: WelcomeOrbSpeed = .standard) -> Double {
         let p = min(1, max(0, progress))
-        guard p > orbStart else { return 0 }
+        guard p > speed.orbStart else { return 0 }
         let melt = p <= orbMeltStart ? 0 : (p - orbMeltStart) / (1 - orbMeltStart)
         return 2.5 + 8 * melt
     }

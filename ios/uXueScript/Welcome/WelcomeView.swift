@@ -54,6 +54,8 @@ struct WelcomeView: View {
     @State private var dragOffset: CGFloat = 0
     /// Offset from the page centre to the Dynamic Island centre (set once from geometry).
     @State private var islandOffset: CGFloat = -420
+    /// Welcome page height (safe area), used to scale the 「变球速度」 drag distance.
+    @State private var pageHeight: CGFloat = 760
     @State private var dragAxis: Axis?
     @State private var thresholdHaptic = false
     @State private var entering = false
@@ -70,6 +72,12 @@ struct WelcomeView: View {
     private var entryDuration: TimeInterval {
         WelcomeEntry.collapseDuration(calm: calm, speed: speed.scale)
     }
+    private var orbSpeed: WelcomeOrbSpeed { app.config.welcome.orbSpeed }
+    /// Drag distance (pt) for full condensation, per 「变球速度」; upward and downward swipes use
+    /// the same symmetric distance.
+    private var fullDragDistance: CGFloat {
+        min(520, max(170, pageHeight * orbSpeed.fullDistanceFraction))
+    }
 
     /// One item's float-in (see `WelcomeFloat`).
     private func float(_ order: Int, clock: Bool = false) -> WelcomeFloat {
@@ -82,6 +90,7 @@ struct WelcomeView: View {
         GeometryReader { geo in
             let pageCenterY = geo.size.height / 2
             let p = Double(entryProgress)
+            let speed = orbSpeed
             // The drag itself drives the page almost all the way down to an orb; the release only
             // finishes the melt into the island.
             let collapse = WelcomeEntry.collapseProgress(entryProgress)
@@ -102,11 +111,11 @@ struct WelcomeView: View {
                         .opacity(contentOpacity)
                         .allowsHitTesting(!entering)
 
-                    if !holding && p > WelcomeEntry.orbStart {
+                    if !holding && p > speed.orbStart {
                         islandOrb
-                            .scaleEffect(WelcomeEntry.orbScale(progress: p))
-                            .blur(radius: WelcomeEntry.orbBlur(progress: p))
-                            .opacity(WelcomeEntry.orbOpacity(progress: p))
+                            .scaleEffect(WelcomeEntry.orbScale(progress: p, speed: speed))
+                            .blur(radius: WelcomeEntry.orbBlur(progress: p, speed: speed))
+                            .opacity(WelcomeEntry.orbOpacity(progress: p, speed: speed))
                             .position(x: geo.size.width / 2, y: pageCenterY + dragOffset)
                             .allowsHitTesting(false)
                     }
@@ -120,6 +129,11 @@ struct WelcomeView: View {
                 return islandY - proxy.size.height / 2
             } action: { value in
                 if abs(value - islandOffset) > 0.5 { islandOffset = value }
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { value in
+                if abs(value - pageHeight) > 0.5 { pageHeight = value }
             }
             .contentShape(Rectangle())
             .simultaneousGesture(entryGesture)
@@ -527,7 +541,7 @@ struct WelcomeView: View {
                 // Real-time directional follow: up drags move the page and orb up, down drags move
                 // them down; both blur and shrink with the same distance.
                 dragOffset = WelcomeEntry.dragOffset(translation: dy)
-                entryProgress = WelcomeEntry.dragProgress(distance: abs(dy))
+                entryProgress = WelcomeEntry.dragProgress(distance: abs(dy), fullDistance: fullDragDistance)
                 let passed = WelcomeEntry.shouldEnter(translation: dy, predicted: dy)
                 if passed != thresholdHaptic {
                     thresholdHaptic = passed
