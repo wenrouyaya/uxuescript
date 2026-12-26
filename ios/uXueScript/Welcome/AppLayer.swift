@@ -508,6 +508,11 @@ enum WelcomeEntry {
     /// Base collapse duration (标准, 舒缓 off); `calm` / speed scale it through `MotionTiming`.
     static let collapseDurationBase: TimeInterval = 0.42
     static let springResponseBase: TimeInterval = 0.4
+    /// Progressive blur as the page recedes into the island (0 → `maxBlur`).
+    static let maxBlur: Double = 18
+    /// The soft orb takes over in the last stretch and melts into the Dynamic Island.
+    static let orbStart: Double = 0.56
+    static let orbMeltStart: Double = 0.86
 
     static func shouldEnter(translation: CGFloat, predicted: CGFloat) -> Bool {
         abs(translation) >= swipeThreshold || abs(predicted) >= predictedThreshold
@@ -538,12 +543,38 @@ enum WelcomeEntry {
         return (p - 0.72) / 0.28
     }
 
-    /// A faint glow at the landing point, only during the final part of the collapse.
-    static func islandGlow(progress: Double) -> Double {
+    /// Blur grows with the collapse: the page softens as it shrinks toward the island.
+    static func blur(progress: CGFloat) -> Double {
+        let p = min(1, max(0, Double(progress)))
+        return maxBlur * pow(p, 1.6)
+    }
+
+    /// The blurred orb fades in as the page gathers at the island, then melts away at the end.
+    static func orbOpacity(progress: Double) -> Double {
         let p = min(1, max(0, progress))
-        guard p > 0.62 else { return 0 }
-        if p >= 0.9 { return max(0, 1 - (p - 0.9) / 0.1) * 0.35 }
-        return (p - 0.62) / 0.28 * 0.35
+        if p <= orbStart { return 0 }
+        if p < 0.74 { return (p - orbStart) / (0.74 - orbStart) }
+        if p <= orbMeltStart { return 1 }
+        return max(0, 1 - (p - orbMeltStart) / (1 - orbMeltStart))
+    }
+
+    /// The orb stays round while gathering, then narrows quickly as it merges into the capsule.
+    static func orbScale(progress: Double) -> Double {
+        let p = min(1, max(0, progress))
+        if p <= orbStart { return 1 }
+        if p <= orbMeltStart {
+            let t = (p - orbStart) / (orbMeltStart - orbStart)
+            return 1 - 0.12 * t
+        }
+        let t = (p - orbMeltStart) / (1 - orbMeltStart)
+        return 0.88 - 0.46 * t
+    }
+
+    /// Extra blur in the final melt so the orb dissolves softly into the island.
+    static func orbBlur(progress: Double) -> Double {
+        let p = min(1, max(0, progress))
+        if p <= orbMeltStart { return 0 }
+        return 10 * (p - orbMeltStart) / (1 - orbMeltStart)
     }
 
     static func collapseDuration(calm: Bool, speed: Double) -> TimeInterval {

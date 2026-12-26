@@ -127,12 +127,12 @@ private struct CustomThemeEditor: View {
                     .monospacedDigit()
                 Text("下午好，来杯奶茶 🧋")
                     .font(.subheadline)
-                Text("进去看看")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(spec.lightText ? Color.black : Color.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(TimeTint.color(spec.accent)))
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.up")
+                    Text("上滑进入")
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(TimeTint.color(spec.accent))
             }
             .foregroundStyle(text)
         }

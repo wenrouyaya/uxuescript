@@ -193,7 +193,7 @@ enum AboutContent {
         Feature(symbol: "chart.bar", title: "进度与今日统计",
                 detail: "进度一屏可见 · 今日记录可查。按账号汇总课程、章节与任务点，记录今日学习时长、完成章节与自动答题数。"),
         Feature(symbol: "sun.horizon", title: "欢迎页",
-                detail: "打开即见 · 今日有序。时钟、欢迎语与今日小结同屏呈现，点「进去看看」直达工作区。"),
+                detail: "打开即见 · 今日有序。时钟、欢迎语与今日小结同屏呈现，上滑或下滑即入工作区。"),
         Feature(symbol: "iphone.radiowaves.left.and.right", title: "灵动岛实时活动",
                 detail: "灵动岛随行 · 进度在线。运行期间，章节与进度在灵动岛和锁屏同步呈现。"),
         Feature(symbol: "bolt", title: "后台保活（实验性）",

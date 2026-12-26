@@ -5,11 +5,12 @@ import SwiftUI
 /// accounts), and the entry controls. Shows only the app's own labels (「账号 N」 or the user's 备注),
 /// never the 学习通 name or phone number.
 ///
-/// Entering the workspace (button, swipe up or swipe down):
+/// Entering the workspace (swipe up or swipe down):
 /// 1. the 进度 tab is selected silently while this opaque page still covers the workspace, so the
 ///    page is built in its hidden start state;
 /// 2. the page follows the finger, then the whole welcome content springs up into the Dynamic
-///    Island area (x / y scale toward the island, the drifting background fades to the shared one);
+///    Island area — scaling toward the island while a progressive blur turns it into a soft orb
+///    that melts into the capsule, and the drifting background fades to the shared one;
 /// 3. `LayerModel.enterWorkspace()` reveals the workspace and its `WorkspacePage` entrance staggers
 ///    the cards in — the welcome collapses first, then the next level enters.
 ///
@@ -90,12 +91,15 @@ struct WelcomeView: View {
                                      y: 1 - WelcomeEntry.verticalCollapse * entryProgress,
                                      anchor: anchor)
                         .offset(y: dragTranslation * WelcomeEntry.dragFollow)
+                        .blur(radius: WelcomeEntry.blur(progress: entryProgress))
                         .opacity(contentOpacity)
                         .allowsHitTesting(!entering)
 
-                    if !holding && p > 0.62 {
-                        staticTopGlow
-                            .opacity(WelcomeEntry.islandGlow(progress: p))
+                    if !holding && p > WelcomeEntry.orbStart {
+                        islandOrb
+                            .scaleEffect(WelcomeEntry.orbScale(progress: p))
+                            .blur(radius: WelcomeEntry.orbBlur(progress: p))
+                            .opacity(WelcomeEntry.orbOpacity(progress: p))
                             .allowsHitTesting(false)
                     }
                 }
@@ -105,6 +109,10 @@ struct WelcomeView: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .contentShape(Rectangle())
             .simultaneousGesture(entryGesture)
+            .accessibilityAction(named: Text("进入工作区")) {
+                guard !entering, !holding else { return }
+                completeEntry()
+            }
             .overlay {
                 if introPending || introRunning {
                     intro
@@ -169,16 +177,27 @@ struct WelcomeView: View {
         .padding(.bottom, 4)
     }
 
-    /// A faint glow at the island landing point; it appears only as the content reaches the
-    /// capsule, then fades with the page.
-    private var staticTopGlow: some View {
-        Capsule()
-            .fill(.tint)
-            .frame(width: 72, height: 22)
-            .blur(radius: 16)
+    /// A soft glass orb at the island landing point: the blurred, shrinking page is gathered into
+    /// this small sphere, which then narrows and dissolves into the Dynamic Island.
+    private var islandOrb: some View {
+        Circle()
+            .fill(
+                RadialGradient(
+                    colors: [
+                        Color.white.opacity(0.62),
+                        Color.accentColor.opacity(0.46),
+                        Color.accentColor.opacity(0.16),
+                    ],
+                    center: UnitPoint(x: 0.34, y: 0.28),
+                    startRadius: 2,
+                    endRadius: 46
+                )
+            )
+            .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
+            .frame(width: 58, height: 58)
+            .shadow(color: Color.accentColor.opacity(0.42), radius: 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.top, -20)
-            .opacity(0.35)
     }
 
     // MARK: Intro (欢迎回来)
@@ -470,8 +489,6 @@ struct WelcomeView: View {
             .foregroundStyle(.tertiary)
             .accessibilityHidden(true)
 
-            enterButton
-
             HStack(spacing: 6) {
                 PulseDot(color: app.keepAliveEnabled ? Color.green : Color.secondary, animated: animations && app.keepAliveEnabled)
                     .frame(width: 8, height: 8)
@@ -486,25 +503,6 @@ struct WelcomeView: View {
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 4)
-    }
-
-    /// 「进去看看 →」 / 「回去看看 →」: starts the same island collapse as a swipe, then enters the
-    /// workspace on its 进度 tab.
-    private var enterButton: some View {
-        Button {
-            guard !entering, !holding else { return }
-            UXSHaptic.play(.medium)
-            completeEntry()
-        } label: {
-            Text(app.anyRunning ? "回去看看 →" : "进去看看 →")
-                .font(.headline)
-                .foregroundStyle(.tint)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-        }
-        .buttonStyle(WelcomeEntryButtonStyle(animate: animations && !reduceMotion))
-        .disabled(entering)
-        .accessibilityHint("进入工作区")
     }
 
     // MARK: Gesture + island collapse
@@ -541,8 +539,8 @@ struct WelcomeView: View {
             }
     }
 
-    /// Swipe committed or button tapped: select 进度 silently under this still-opaque page, then
-    /// collapse the welcome into the Dynamic Island area. Only after the capsule lands does the
+    /// Swipe committed: select 进度 silently under this still-opaque page, then collapse the
+    /// welcome into the Dynamic Island area. Only after the capsule lands does the
     /// layer switch, so the workspace page entrance starts on a clean next level.
     private func completeEntry() {
         guard !entering else { return }
@@ -653,19 +651,6 @@ private struct PulseDot: View {
     }
 }
 
-/// The glass entry capsule with a spring press: it sinks slightly under the finger and rebounds.
-private struct WelcomeEntryButtonStyle: ButtonStyle {
-    var animate: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .glassCapsule(tint: Color.accentColor.opacity(0.08), interactive: true)
-            .scaleEffect(configuration.isPressed && animate ? 0.965 : 1)
-            .opacity(configuration.isPressed && animate ? 0.9 : 1)
-            .animation(animate ? .spring(response: 0.3, dampingFraction: 0.68) : nil, value: configuration.isPressed)
-    }
-}
-
 /// Build 16 big clock: SF Rounded semibold ~100 pt, slightly negative tracking, monospaced
 /// digits, a soft primary → 75 % primary gradient (light and dark). The minute change rolls the
 /// digits (`numericText`); that animation is scoped to this view only.
@@ -715,7 +700,7 @@ extension EnvironmentValues {
 /// foreground) only, and the `welcomeLeaving` flag. Reduce Motion → opacity only.
 ///
 /// Build 17: build 15/16 blurred EVERY welcome item with the cross-fade — including the account
-/// chip, the 「今天」 card and the 进去看看 button, which are Liquid Glass, plus the bottom bar's edge
+/// chip and the 「今天」 card, which are Liquid Glass, plus the bottom bar's edge
 /// blur. Animating a blur radius over glass makes the GPU render each glass shape (with its
 /// backdrop sampling) offscreen and re-blur it on every frame of the 0.26 s fade, so the fade
 /// dropped frames. Now only the clock blurs (flattened text, no glass); everything else fades with

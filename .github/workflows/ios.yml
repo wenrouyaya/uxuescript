@@ -74,12 +74,14 @@ jobs:
           WS="$(awk '/^struct WorkspaceView: View/{f=1} f{print} f&&/^}/{exit}' ios/uXueScript/App/UXSApp.swift)"
           if printf '%s\n' "$WS" | grep -v '^ *//' | grep -nE "webView|reload|goHome|evaluateJavaScript|load\(URLRequest"; then exit 1; fi
           grep -q "WKWebView(frame: .zero, configuration: configuration)" ios/uXueScript/Web/AccountSession.swift
-          # 1.7 Beta (user): the welcome page enters the workspace through its button and vertical
-          # swipe (SwiftUI DragGesture only — never a UIKit gesture recognizer; horizontal drags
-          # stay with the account card pager). See the UIKit recognizer guard above.
+          # 1.7 Beta (user): the welcome page enters the workspace through a vertical swipe only
+          # (SwiftUI DragGesture — never a UIKit gesture recognizer; horizontal drags stay with the
+          # account card pager). 1.7 Beta 2 removed the entry button and added the blurred orb.
           grep -q "DragGesture" ios/uXueScript/Welcome/WelcomeView.swift
           grep -q "上滑进入" ios/uXueScript/Welcome/WelcomeView.swift
           grep -q "WelcomeTodaySummary(" ios/uXueScript/Welcome/WelcomeView.swift
+          grep -q "islandOrb" ios/uXueScript/Welcome/WelcomeView.swift
+          if grep -nE "enterButton|进去看看|WelcomeEntryButtonStyle" ios/uXueScript/Welcome/WelcomeView.swift; then exit 1; fi
           if grep -nE "UIGestureRecognizer|addGestureRecognizer|DragGesture.*minimumDistance: 0" ios/uXueScript/Welcome/WelcomeView.swift; then exit 1; fi
           # Build 18: the 课程 cover never talks to the web page and has no gestures; it is a sibling
           # above the unchanged CourseTabView. Build 19: no custom segmented control any more —

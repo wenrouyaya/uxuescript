@@ -43,7 +43,7 @@ struct BuildRelease: Equatable {
     /// Detailed items, in the order 新增 / 改进 / 修复 / 已知问题 (empty kinds left out).
     let sections: [ReleaseSection]
 
-    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45, 1.3 from build 46.
+    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45, 1.3 from build 46, 1.7 Beta for 71, 1.7 Beta 2 from 72.
     var version: String { ReleaseHistory.version(ofBuild: build) }
 
     var title: String { "\(version) (\(build))" }
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 72 { return "1.7 Beta 2" }
         if build >= 71 { return "1.7 Beta" }
         if build >= 70 { return "1.6.2" }
         if build >= 69 { return "1.6.1" }
@@ -117,7 +118,28 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
-        // 1.7 Beta (71): 欢迎区重做 — 锁屏式层级、今日玻璃小组件、按钮 / 上下滑进入并收拢至灵动岛。
+        // 1.7 Beta 2 (72): 上下滑收拢加入渐进模糊与灵动岛融合小球，底部移除主按钮。
+        BuildRelease(
+            build: 72, date: "2026-12-27", commit: "f5920e3",
+            notes: [
+                "欢迎页转场 · 模糊入岛",
+                "上下滑收起加入渐进模糊，页面收成柔光小球融入灵动岛",
+                "底部移除主按钮，仅保留「上滑进入」提示，操作更干净",
+                "版本号升到 1.7 Beta 2 (72)",
+            ],
+            sections: [
+                ReleaseSection(kind: .improved, items: [
+                    "上下滑转场加入渐进模糊：页面向灵动岛收拢时逐步柔化，收束为模糊小球并融入灵动岛。",
+                    "底部操作区精简：移除「进去看看」主按钮，仅保留「上滑进入」提示与后台保活状态行。",
+                    "上滑与下滑沿用同一套收拢节奏，随后分层展开进度页。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "不同机型灵动岛贴合与横屏 / 小高度屏幕布局仍待真机确认。",
+                    "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
+                ]),
+            ]),
+        ),
+        // 1.7 Beta (71): 欢迎区重做 — 锁屏式层级、今日玻璃小组件、上下滑进入并收拢至灵动岛。
         BuildRelease(
             build: 71, date: "2026-12-27", commit: "dee48aa",
             notes: [
@@ -136,8 +158,8 @@ enum ReleaseHistory {
                     "统一使用弹簧与触感反馈，保留减弱动态效果与动画速度设置。",
                 ]),
                 ReleaseSection(kind: .known, items: [
-                    "1.7 Beta 为欢迎区重做后的首个测试版本，转场手感、不同机型灵动岛贴合与布局适配待真机确认。",
-                    "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
+                    "1.7 Beta 欢迎区新排版获认可；转场缺少模糊、底部主按钮无响应，已在 1.7 Beta 2 (72) 修复。",
+                    "不同机型灵动岛贴合与横屏 / 小高度屏幕布局仍待真机确认；1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
                 ]),
             ]),
         BuildRelease(

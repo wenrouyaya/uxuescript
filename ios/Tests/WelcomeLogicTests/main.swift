@@ -525,6 +525,12 @@ do {
     expect(WelcomeEntry.dragProgress(distance: 200) > 0 && WelcomeEntry.dragProgress(distance: 200) <= WelcomeEntry.maxDragProgress,
            "拖动预览有上限")
     expect(WelcomeEntry.fade(progress: 0) == 0 && WelcomeEntry.fade(progress: 1) == 1, "收拢末段才淡出")
+    expect(WelcomeEntry.blur(progress: 0) == 0 && WelcomeEntry.blur(progress: 1) == WelcomeEntry.maxBlur, "收拢渐进模糊")
+    expect(WelcomeEntry.blur(progress: 0.7) > WelcomeEntry.blur(progress: 0.3), "模糊随收拢加深")
+    expect(WelcomeEntry.orbOpacity(progress: 0.5) == 0 && WelcomeEntry.orbOpacity(progress: 0.8) == 1
+           && WelcomeEntry.orbOpacity(progress: 1) == 0, "模糊小球在末段融入灵动岛")
+    expect(WelcomeEntry.orbScale(progress: 1) < WelcomeEntry.orbScale(progress: 0.8), "小球融入时收小")
+    expect(WelcomeEntry.orbBlur(progress: 1) > WelcomeEntry.orbBlur(progress: 0.8), "融入时柔化")
     expect(WelcomeEntry.backgroundFade(progress: 0) == 0 && WelcomeEntry.backgroundFade(progress: 1) == 1, "背景让位给共享背景")
     expect(WelcomeEntry.collapseDuration(calm: true, speed: 1) > WelcomeEntry.collapseDuration(calm: false, speed: 1),
            "舒缓节奏拉长收拢")
@@ -694,8 +700,8 @@ do {
 do {
     // 版本更新历史：1.6.1 起校验结构与事实约束。
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...71).reversed()), "every build 71 → 1, newest first")
-    expect(ReleaseHistory.current.build == 71 && ReleaseHistory.current.notes.count == 5, "本次更新 = 1.7 Beta (71)")
+    expect(all.map(\.build) == Array((1...72).reversed()), "every build 72 → 1, newest first")
+    expect(ReleaseHistory.current.build == 72 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.7 Beta 2 (72)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 1 && release.notes.count <= 7, "build \(release.build) has summary lines")
@@ -723,8 +729,16 @@ do {
     expect(all.first { $0.build == 26 }?.commit == "9810f1c" && all.first { $0.build == 26 }?.title == "1.1 (26)", "b26 is 1.1 (26)")
     expect(all.first { $0.build == 31 }?.commit == "11f00b7" && all.first { $0.build == 37 }?.version == "1.3 Beta", "b31 / b37 metadata")
     expect(all.first { $0.build == 38 }?.sections.first { $0.kind == .upstream }?.title == "同步上游 v2.6.1", "b38 upstream heading")
-    let b71 = ReleaseHistory.current
+    let b72 = ReleaseHistory.current
+    expect(b72.build == 72 && b72.title == "1.7 Beta 2 (72)" && b72.version == "1.7 Beta 2" && b72.commit == "f5920e3", "b72 is 1.7 Beta 2 (72)")
+    let b72Text = (b72.notes + b72.sections.flatMap(\.items)).joined()
+    for phrase in ["欢迎页", "模糊", "小球", "灵动岛", "上滑"] {
+        expect(b72Text.contains(phrase), "b72 describes \(phrase)")
+    }
+    expect(!b72Text.contains("你") && !b72Text.contains("我们") && !b72Text.contains("正式版"), "b72 wording")
+    let b71 = all.first { $0.build == 71 }!
     expect(b71.build == 71 && b71.title == "1.7 Beta (71)" && b71.version == "1.7 Beta" && b71.commit == "dee48aa", "b71 is 1.7 Beta (71)")
+    expect(b71.items(.known).joined().contains("1.7 Beta 2 (72)"), "b71 names the build that fixed its known issues")
     let b71Text = (b71.notes + b71.sections.flatMap(\.items)).joined()
     for phrase in ["欢迎区", "灵动岛", "上滑", "下滑", "Beta"] {
         expect(b71Text.contains(phrase), "b71 describes \(phrase)")
@@ -739,6 +753,7 @@ do {
     expect(!b70Text.contains("你") && !b70Text.contains("我们") && !b70Text.contains("正式版"), "b70 wording")
     expect(!b70Text.contains("文案"), "b70 does not expose copy rewrite")
     expect(ReleaseHistory.displayVersion(marketing: "1.7", build: "71") == "1.7 Beta (71)", "display 1.7 Beta (71)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.7", build: "72") == "1.7 Beta 2 (72)", "display 1.7 Beta 2 (72)")
     expect(ReleaseHistory.displayVersion(marketing: "1.6.2", build: "70") == "1.6.2 (70)", "display 1.6.2 (70)")
     // 已知问题：未获真机确认的条目继续保留真实状态。
     expect(all.first { $0.build == 67 }?.items(.known).joined().contains("待真机确认") == true, "b67 known issue keeps pending state")
