@@ -698,7 +698,7 @@ enum ReleaseHistory {
         BuildRelease(
             build: 31, date: "2026-12-22", commit: "11f00b7",
             notes: [
-                "1.2 正式版：1.2 Beta (27)–(30) 全量内容合入，学习总览与 DeepSeek 网页版仍标实验",
+                "1.2：1.2 Beta (27)–(30) 全量内容合入，学习总览与 DeepSeek 网页版仍标实验",
                 "设置升级二级分组页，长文页滚动不再掉帧；动画页新增「全部动画」总开关",
                 "设置、关于、使用说明图标各有动作，滚动到屏幕上才播一次",
                 "作答时灵动岛与锁屏显示实时题号；学习总览迁入「进度」页",
@@ -826,6 +826,9 @@ enum ReleaseHistory {
                 ReleaseSection(kind: .improved, items: [
                     "背景流光、浅色配色与课程封面信息升级。",
                 ]),
+                ReleaseSection(kind: .fixed, items: [
+                    "设置项点按无响应原因修正：图标不再拦截点按。",
+                ]),
             ]),
         BuildRelease(
             build: 21, date: "2026-12-20", commit: "6eab342",
@@ -838,6 +841,9 @@ enum ReleaseHistory {
             sections: [
                 ReleaseSection(kind: .improved, items: [
                     "动效、配色与触感细节统一。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "设置项点按无响应，已在 1.0 (22) 修复。",
                 ]),
             ]),
         BuildRelease(
