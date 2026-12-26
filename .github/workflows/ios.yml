@@ -335,6 +335,11 @@ jobs:
           test "$(grep -c "staleDate: self.staleDate(for: state)" ios/uXueScript/App/RunActivityController.swift)" -ge 2
           grep -q "LivePause.beatIsProgress(old: old, new: parsed.video)" ios/uXueScript/App/RunActivityController.swift
           test "$(grep -c "displayed(isStale: context.isStale)" ios/LiveActivity/TaskLiveActivity.swift)" -ge 2
+          # 1.5.6 (63): custom contentMargins clipped the card on device in 1.5.4 / 1.5.5; keep the proven default safe area.
+          if grep -n "contentMargins(" ios/LiveActivity/TaskLiveActivity.swift; then echo "custom contentMargins clips the island card"; exit 1; fi
+          grep -Fq ".padding(.horizontal, 10)" ios/LiveActivity/TaskLiveActivity.swift
+          grep -Fq ".padding(.vertical, 6)" ios/LiveActivity/TaskLiveActivity.swift
+          grep -Fq "cornerRadius: 16" ios/LiveActivity/TaskLiveActivity.swift
           grep -q 'static let line = "已暂停 · 回到 uXueScript 继续"' ios/Shared/LiveStage.swift
           # 视频实时进度: read-only probe from the app (no Web/ / Shim / injected change), default on.
           grep -q "var liveVideoRealtime = true" ios/uXueScript/Welcome/Features.swift

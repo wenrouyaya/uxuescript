@@ -25,19 +25,16 @@ struct TaskLiveActivity: Widget {
                             .minimumScaleFactor(0.75)
                     }
                 }
-                // 1.5.4 (61): pull the island content closer to the black edge so the card fills the
-                // expanded presentation (default margins left ~22 pt of empty black around it).
-                .contentMargins(.leading, 12)
+                // 1.5.6 (63): 不再用 contentMargins 往灵动岛边缘贴。1.5.4 / 1.5.5 都因为贴边
+                // 被系统裁掉卡片底部；全部恢复 1.5.3 真机验证过不裁切的默认边距。
                 DynamicIslandExpandedRegion(.trailing) {
                     ElapsedText(state: state)
                         .font(.subheadline.monospacedDigit().weight(.semibold))
                         .foregroundStyle(state.isFinished ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
                 }
-                .contentMargins(.trailing, 12)
                 DynamicIslandExpandedRegion(.bottom) {
                     IslandCard(state: state, isStale: context.isStale)
                 }
-                .contentMargins([.leading, .trailing, .bottom], 12)
             } compactLeading: {
                 StateIcon(state: state)
             } compactTrailing: {
@@ -401,10 +398,10 @@ private struct IslandCard: View {
 private extension View {
     func islandCardSurface() -> some View {
         self
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.white.opacity(0.075)))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.075)))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5))
     }
 }
 
