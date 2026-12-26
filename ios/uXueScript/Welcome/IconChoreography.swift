@@ -347,7 +347,7 @@ enum SettingsSymbols {
         "pageAnimations": "sparkles", "animationSpeed": "hare.fill", "backgroundFlow": "water.waves",
         "nickname": "person.fill", "tabBarMinimize": "dock.arrow.down.rectangle", "courseWebTabBarMinimize": "dock.arrow.down.rectangle",
         "telegramTabBar": "dock.rectangle", "showWelcomeOnLaunch": "sunrise.fill", "showWelcomeIntro": "text.bubble.fill",
-        "welcomeReturn": "hand.wave.fill",
+        "welcomeReturn": "hand.wave.fill", "orbSpeed": "hare.fill",
         "background": "paintpalette.fill", "logLevel": "list.bullet.rectangle",
         "guide": "book.fill", "releaseHistory": "clock.arrow.circlepath", "disclaimer": "hand.raised.fill",
         "version": "tag.fill", "aboutApp": "info.square.fill",
