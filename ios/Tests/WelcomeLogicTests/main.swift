@@ -694,7 +694,9 @@ do {
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45,
         // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 for 53, 1.4.4 for 54, 1.4.5 for 55, 1.4.6 for 56, 1.5 for 57, 1.5.1 for 58, 1.5.2 for 59, 1.5.3 for 60, 1.5.4 for 61, 1.5.5 from 62.
         let expectedVersion: String
-        if release.build >= 61 {
+        if release.build >= 62 {
+            expectedVersion = "1.5.5"
+        } else if release.build >= 61 {
             expectedVersion = "1.5.4"
         } else if release.build >= 60 {
             expectedVersion = "1.5.3"
