@@ -191,16 +191,6 @@ struct PartIcon: Equatable {
 
     /// How many parts actually move.
     var movingParts: Int { parts.filter { !$0.tracks.isEmpty }.count }
-
-    /// 1.5.8 (65): 图标自己已经有「从上方进入」的分部件（例如 archivebox.fill 的箱子、
-    /// tray.full.fill 的纸、film.fill 的齿孔）。AI 设置抽屉下落时不再给它叠一层外部位移，
-    /// 避免同一只图标落两次。
-    var entersFromAbove: Bool {
-        parts.contains { part in
-            guard let y = part.tracks[.y] else { return false }
-            return y.start < -0.5
-        }
-    }
 }
 
 // MARK: Building blocks
@@ -418,24 +408,27 @@ enum PartIconLibrary {
     private static let rootIcons: [PartIcon] = [
         PartIcon(symbol: "person.2.fill", parts: [
             part("后面的身体", [.move(14.2, 13.2), .curve(17.8, 11.9, 21.6, 13.6, 21.4, 18.2)], line, alpha: 0.55,
-                 [.trim: drawIn(0.3, delay: 0.25)]),
+                 [.y: enter(-6, 0.12)]),
             part("后面的头", [.circle(cx: 16.6, cy: 7.6, r: 2.6)], .fill, alpha: 0.55, pivot: (16.6, 7.6),
-                 [.scale: popIn(0.3, delay: 0.22), .y: T(0, w(0.5), o(-1.6, 0.1), sp(0, 0.25))]),
+                 [.y: T(-7, w(0.12), sp(0, 0.32), w(0.16), o(-1.4, 0.1), sp(0, 0.22)),
+                  .scale: T(1, w(0.46), o(0.88, 0.06), sp(1, 0.22))]),
             part("前面的身体", [.move(3.2, 19.6), .curve(3.6, 14.4, 15, 14.4, 15.4, 19.6)], bold,
-                 [.trim: drawIn(0.35)]),
+                 [.y: enter(-6)]),
             part("前面的头", [.circle(cx: 9.3, cy: 8.4, r: 3.3)], .fill, pivot: (9.3, 8.4),
-                 [.scale: popIn(0.32, delay: 0.12), .y: T(-3, w(0.12), sp(0, 0.36))]),
-        ], summary: "前面的人先画出肩膀、头「啵」地弹出来，后面的人随后探出并点一下头"),
+                 [.y: T(-8, w(0.04), sp(0, 0.36), w(0.3), o(-1.4, 0.1), sp(0, 0.22)),
+                  .scale: T(1, w(0.42), o(0.9, 0.08), sp(1, 0.26))]),
+        ], summary: "前面的人从上方先落下来，头落地压一下再回弹，后面的人随后落下并轻轻点头"),
         PartIcon(symbol: "play.circle.fill", parts: [
-            part("圆环", [.circle(cx: 12, cy: 12, r: 8.6)], line, [.trim: drawIn(0.45)]),
+            part("圆环", [.circle(cx: 12, cy: 12, r: 8.6)], line,
+                 [.y: enter(-6), .rotation: T(0, w(0.4), o(-8, 0.1), sp(0, 0.3))]),
             part("播放键", [.move(10, 8.2), .line(16.4, 12), .line(10, 15.8), .close], .fill, pivot: (12.2, 12),
-                 [.scale: popIn(0.35, delay: 0.2), .rotation: T(-90, w(0.2), sp(0, 0.4)),
+                 [.y: enter(-8, 0.04), .scale: T(1, w(0.36), o(0.86, 0.08), sp(1, 0.24)), .rotation: T(-90, w(0.2), sp(0, 0.4)),
                   .opacity: T(1, w(0.6), l(0, 0.06), w(0.16), l(1, 0.06))]),
             part("暂停左", [.rrect(x: 9.2, y: 8.3, w: 2.2, h: 7.4, r: 0.8)], .fill, rest: 0,
                  [.opacity: T(0, w(0.6), l(1, 0.06), w(0.16), l(0, 0.06)), .y: T(0, w(0.6), o(-1, 0.08), sp(0, 0.14))]),
             part("暂停右", [.rrect(x: 12.6, y: 8.3, w: 2.2, h: 7.4, r: 0.8)], .fill, rest: 0,
                  [.opacity: T(0, w(0.6), l(1, 0.06), w(0.16), l(0, 0.06)), .y: T(0, w(0.64), o(-1, 0.08), sp(0, 0.12))]),
-        ], summary: "圆环沿一圈画出，播放键转着弹进来，变成暂停（两条竖杠先后跳一下）再变回播放"),
+        ], summary: "圆环和播放键一起从上方落进位置，播放键转正后弹一下，再变成暂停（两条竖杠先后跳一下），最后变回播放"),
         PartIcon(symbol: "brain.head.profile", parts: [
             part("气泡", [.rrect(x: 3, y: 6, w: 15, h: 11, r: 4)], line, pivot: (6, 17),
                  [.scale: popIn(0.34), .sx: T(1, w(0.05), o(1.12, 0.1), sp(1, 0.3))]),
@@ -477,12 +470,14 @@ enum PartIconLibrary {
         PartIcon(symbol: "lock.shield.fill", parts: [
             part("盾牌", [.move(12, 2.6), .line(19.2, 5.4), .line(19.2, 11), .curve(19.2, 15.8, 16.2, 19.4, 12, 21.4),
                         .curve(7.8, 19.4, 4.8, 15.8, 4.8, 11), .line(4.8, 5.4), .close], line, pivot: (12, 21.4),
-                 [.trim: drawIn(0.4), .scale: T(1, w(0.62), o(0.92, 0.07), sp(1, 0.25))]),
-            part("锁身", [.rrect(x: 8.8, y: 11.2, w: 6.4, h: 5.2, r: 1.2)], .fill, pivot: (12, 13.8), [.scale: popIn(0.3, delay: 0.25)]),
+                 [.y: enter(-6), .scale: T(1, w(0.62), o(0.92, 0.07), sp(1, 0.25))]),
+            part("锁身", [.rrect(x: 8.8, y: 11.2, w: 6.4, h: 5.2, r: 1.2)], .fill, pivot: (12, 13.8),
+                 [.y: T(-7, w(0.06), sp(0, 0.34)), .scale: T(1, w(0.36), o(0.86, 0.06), sp(1, 0.22))]),
             part("锁梁", [.move(10.2, 11.4), .line(10.2, 9.6), .arc(cx: 12, cy: 9.6, r: 1.8, from: 180, to: 360), .line(13.8, 11.4)],
                  PartStyle.stroke(1.7), pivot: (13.8, 11.4),
-                 [.y: T(0, w(0.3), o(-2.6, 0.14), w(0.12), e(0.4, 0.07), sp(0, 0.2)), .rotation: T(0, w(0.38), o(-28, 0.1), w(0.06), e(0, 0.08))]),
-        ], summary: "盾牌沿边画出，锁身弹出，锁梁向上弹开、转出去，再「咔」地扣回，整面盾一震"),
+                 [.y: T(-6, w(0.1), sp(0, 0.34), w(0.12), o(-2.2, 0.12), w(0.08), e(0.4, 0.07), sp(0, 0.22)),
+                  .rotation: T(0, w(0.36), o(-28, 0.1), w(0.06), e(0, 0.08))]),
+        ], summary: "盾牌、锁身和锁梁先后从上方落进位置，锁梁落地后向上弹开、转一下再扣回，整面盾一震"),
         PartIcon(symbol: "info.circle.fill", parts: [
             part("圆环", [.circle(cx: 12, cy: 12, r: 8.6)], line, [.trim: drawIn(0.42)]),
             part("竖笔", [.move(12, 10.8), .line(12, 16.4)], PartStyle.stroke(2.3), [.trim: drawIn(0.2, delay: 0.25)]),
@@ -504,12 +499,12 @@ enum PartIconLibrary {
         // The head rides the end of the arc while it draws (same curve, same timing), then the arrow kicks on.
         PartIcon(symbol: "arrow.clockwise", parts: [
             part("圆弧", [.arc(cx: 12, cy: 13.74, r: 7.1, from: 0, to: 286)], line, pivot: (12, 13.74),
-                 [.trim: T(0.06, e(1, 0.42)), .rotation: T(0, w(0.42), o(14, 0.1), sp(0, 0.34))]),
+                 [.y: enter(-6), .rotation: T(0, w(0.42), o(14, 0.1), sp(0, 0.34))]),
             part("箭头", SFArrows.clockwiseHead, line, pivot: (12, 13.74),
-                 [.rotation: T(-268.84, e(0, 0.42), o(14, 0.1), sp(0, 0.34))]),
+                 [.y: enter(-8, 0.05), .rotation: T(-268.84, e(0, 0.42), o(14, 0.1), sp(0, 0.34))]),
             part("速度线", arcPath(12, 13.74, 10, 296, 326), thin, pivot: (12, 13.74), rest: 0,
                  [.opacity: flash(0.42, hold: 0.06), .rotation: T(-24, w(0.42), o(0, 0.22))]),
-        ], summary: "箭头顶着圆弧的末端，沿着圆圈一路画出来，到头后整个箭头往前一冲、带出一道速度线，再弹回原位"),
+        ], summary: "圆弧和箭头一起从上方落进位置，箭头顶着圆弧末端沿圈一冲，带出一道速度线，再弹回原位"),
         // 1.3 Beta (38): SF arrow.right skeleton — shaft (4.49 → 19.51, y 12), 45° chevron to (13.57, 6.06 / 17.94).
         PartIcon(symbol: "arrow.right", parts: [
             part("箭杆", seg(4.49, 12, 19.51, 12), line, [.trim: drawIn(0.2), .x: T(0, w(0.2), o(-2.2, 0.1), e(4, 0.12), sp(0, 0.35))]),
@@ -589,22 +584,24 @@ enum PartIconLibrary {
         // 1.3 Beta (38): SF arrow.up.and.down.circle skeleton — ring r 8.25; one shaft split at the centre,
         // vertices (12, 7.24) / (12, 16.76), 45° wings to (9.38 | 14.62, 9.84 / 14.16).
         PartIcon(symbol: "arrow.up.and.down.circle.fill", parts: [
-            part("圆环", [.circle(cx: 12, cy: 12, r: 8.25)], line, [.trim: drawIn(0.42)]),
+            part("圆环", [.circle(cx: 12, cy: 12, r: 8.25)], line, [.y: enter(-6)]),
             part("上箭头", [.move(12, 12), .line(12, 7.24), .move(9.38, 9.84), .line(12, 7.24), .line(14.62, 9.84)], line,
-                 [.y: T(0, w(0.22), o(-2.2, 0.12), sp(0, 0.34))]),
+                 [.y: T(-8, w(0.06), sp(0, 0.36), w(0.12), o(-1.8, 0.1), sp(0, 0.28))]),
             part("下箭头", [.move(12, 12), .line(12, 16.76), .move(9.38, 14.16), .line(12, 16.76), .line(14.62, 14.16)], line,
-                 [.y: T(0, w(0.32), o(2.2, 0.12), sp(0, 0.34))]),
-        ], summary: "圆环画一圈，上箭头向上一弹，下箭头接着向下一弹，像被手指甩动"),
+                 [.y: T(-8, w(0.12), sp(0, 0.36), w(0.06), o(1.8, 0.1), sp(0, 0.28))]),
+        ], summary: "圆环和上下箭头一起从上方落下，上箭头落地后向上一弹，下箭头接着向下一弹"),
         // 1.3 Beta (38): SF arrow.up.and.down.text.horizontal — thin shaft x 2.92 with the SF filled triangle
         // heads (tips y 3.85 / 20.15), four lines (y 5.09 / 9.70 / 14.30 / 18.90, x 8.69 → 22.77, last → 16.48).
         PartIcon(symbol: "arrow.up.and.down.text.horizontal", parts: [
-            part("箭杆", seg(2.92, 6.8, 2.92, 17.2), thin, [.trim: drawIn(0.3), .y: T(0, w(0.3), o(1.5, 0.08), o(-2.4, 0.12), sp(0, 0.3))]),
-            part("箭头", SFArrows.textHeads, .fill, [.opacity: show(after: 0.06), .y: T(0, w(0.3), o(1.5, 0.08), o(-2.4, 0.12), sp(0, 0.3))]),
+            part("箭杆", seg(2.92, 6.8, 2.92, 17.2), thin,
+                 [.y: T(-6, sp(0, 0.34), w(0.12), o(1.5, 0.08), o(-2.4, 0.12), sp(0, 0.3))]),
+            part("箭头", SFArrows.textHeads, .fill,
+                 [.y: T(-8, w(0.04), sp(0, 0.36), w(0.12), o(1.5, 0.08), o(-2.4, 0.12), sp(0, 0.3))]),
             part("第一行", seg(8.69, 5.09, 22.77, 5.09), PartStyle.stroke(1.7), [.x: enter(5, 0.1), .opacity: show(after: 0.1)]),
             part("第二行", seg(8.69, 9.7, 22.77, 9.7), PartStyle.stroke(1.7), [.x: enter(5, 0.16), .opacity: show(after: 0.16)]),
             part("第三行", seg(8.69, 14.3, 22.77, 14.3), PartStyle.stroke(1.7), [.x: enter(5, 0.22), .opacity: show(after: 0.22)]),
             part("第四行", seg(8.69, 18.9, 16.48, 18.9), PartStyle.stroke(1.7), [.x: enter(5, 0.28), .opacity: show(after: 0.28)]),
-        ], summary: "左边的上下箭头画出后先下蹲再向上一滑，右边四行文字依次从右侧滑进来"),
+        ], summary: "左边的上下箭矢从上方落进位置、落地后一滑，右边四行文字依次从右侧滑进来"),
         // 1.3 Beta (38): SF arrow.up.left.and.arrow.down.right — corner heads (arms along the axes) at
         // (4.35, 4.35) / (19.65, 19.65), arms 5.6 long, diagonal shafts to (10.72, 10.72) / (13.28, 13.28).
         PartIcon(symbol: "arrow.up.left.and.arrow.down.right", parts: [
@@ -641,10 +638,11 @@ enum PartIconLibrary {
         ], summary: "书的外框画出，三页一页接一页翻开，整本书向后一仰再晃回来"),
         PartIcon(symbol: "bubble.left.and.bubble.right.fill", parts: [
             part("左气泡", [.rrect(x: 2, y: 3.5, w: 12.5, h: 9, r: 3.6), .move(4.5, 12), .line(3.6, 15.4), .line(8, 12.2), .close], .fill, pivot: (4, 14),
-                 [.scale: popIn(0.32), .y: hop(0.3, 1.8)]),
+                 [.y: T(-7, sp(0, 0.38), w(0.18), o(1.6, 0.1), sp(0, 0.28)),
+                  .scale: T(1, w(0.34), o(0.92, 0.08), sp(1, 0.3))]),
             part("右气泡", [.rrect(x: 9.5, y: 10, w: 12.5, h: 9, r: 3.6), .move(19.5, 18.5), .line(20.4, 21.8), .line(16, 18.6), .close], .fill, alpha: 0.65,
-                 pivot: (20, 20), [.scale: popIn(0.32, delay: 0.18), .rotation: swing(0.4, 8)]),
-        ], summary: "左边气泡先弹出并跳一下，右边气泡接着弹出、回一下头，像一来一回对话"),
+                 pivot: (20, 20), [.y: enter(-9, 0.1), .scale: T(1, w(0.46), o(0.92, 0.06), sp(1, 0.26)), .rotation: swing(0.38, 8)]),
+        ], summary: "左边气泡先从上方落进位置、落地弹一下，右边气泡随后落下并回一下头，像一来一回对话"),
         PartIcon(symbol: "bubble.left.and.bubble.right", parts: [
             part("左气泡", [.rrect(x: 2, y: 3.5, w: 12.5, h: 9, r: 3.6)], thin, pivot: (8, 12.5), [.trim: drawIn(0.35), .y: hop(0.5, 1.6)]),
             part("左尾巴", [.move(4.8, 12.5), .line(3.8, 15.6), .line(8, 12.5)], thin, pivot: (8, 12.5), [.opacity: show(after: 0.3), .y: hop(0.5, 1.6)]),
@@ -714,15 +712,17 @@ enum PartIconLibrary {
         ], summary: "两个三角先后后撤再向前冲，一前一后回到原位"),
         // 1.4.3 (53): Apple SF gauge.with.needle — 完整圆环 + 水滴指针，不再塞圆点刻度；整只图标绕圆心转动时长出指针摆动。
         PartIcon(symbol: "gauge.with.needle", parts: [
-            part("表盘", [.circle(cx: 12, cy: 12, r: 8.82)], thin, [.trim: drawIn(0.44)]),
+            part("表盘", [.circle(cx: 12, cy: 12, r: 8.82)], thin,
+                 [.y: enter(-6), .rotation: T(0, w(0.4), o(-12, 0.08), sp(0, 0.28))]),
             part("指针", [
                 .move(12, 13.44), .quad(11.6, 13.44, 11.28, 13.24), .quad(10.96, 13.04, 10.74, 12.71),
                 .line(7.54, 8.01), .quad(7.39, 7.79, 7.45, 7.61), .quad(7.51, 7.42, 7.7, 7.36),
                 .quad(7.89, 7.29, 8.1, 7.44), .line(12.82, 10.82), .quad(13.11, 11.02, 13.28, 11.32),
                 .quad(13.44, 11.63, 13.44, 12), .quad(13.44, 12.39, 13.25, 12.72), .quad(13.06, 13.05, 12.73, 13.24),
                 .quad(12.4, 13.44, 12, 13.44), .close
-            ], .fill, pivot: (12, 12), [.scale: T(0.6, w(0.2), sp(1, 0.34))]),
-        ], summary: "圆环表盘逐笔画出，水滴形指针缩一下再弹回原角度"),
+            ], .fill, pivot: (12, 12),
+                 [.y: T(-8, w(0.06), sp(0, 0.34)), .scale: T(1, w(0.42), o(0.86, 0.08), sp(1, 0.24))]),
+        ], summary: "表盘从上方落进位置并轻轻转会正，指针随后落下，落地缩一下再弹回"),
         // 1.4.3 (53): 按压回弹 — Apple SF hand.point.up.left.fill 原形（一整只指向手），不再用棒状手指加方块手掌。
         PartIcon(symbol: "hand.point.up.left.fill", parts: [
             part("手掌", [
@@ -1059,11 +1059,12 @@ enum PartIconLibrary {
             part("左箭头", arrow(12, 12.6, 4.4, 17.4, head: 3), line, [.trim: drawIn(0.24, delay: 0.24), .x: nudge(-1.6, 0.62)]),
         ], summary: "三个方向的箭头依次伸出，再各自朝外一探，像手机倾斜时的纵深"),
         PartIcon(symbol: "number", parts: [
-            part("左竖", seg(10, 3.6, 8, 20.4), line, [.trim: drawIn(0.18)]),
-            part("右竖", seg(16, 3.6, 14, 20.4), line, [.trim: drawIn(0.18, delay: 0.1)]),
-            part("上横", seg(4.4, 9, 20, 9), line, [.trim: drawIn(0.18, delay: 0.2)]),
-            part("下横", seg(4, 15, 19.6, 15), line, [.trim: drawIn(0.18, delay: 0.3), .rotation: T(0, w(0.5), o(-10, 0.1), sp(0, 0.3))]),
-        ], summary: "井号四笔依次写出，最后一横像计数器翻页一样摆一下"),
+            part("左竖", seg(10, 3.6, 8, 20.4), line, [.y: enter(-6)]),
+            part("右竖", seg(16, 3.6, 14, 20.4), line, [.y: enter(-6, 0.06)]),
+            part("上横", seg(4.4, 9, 20, 9), line, [.y: enter(-8, 0.12)]),
+            part("下横", seg(4, 15, 19.6, 15), line,
+                 [.y: enter(-9, 0.18), .rotation: T(0, w(0.56), o(-10, 0.1), sp(0, 0.3))]),
+        ], summary: "井号四笔先后从上方落进位置，最后一横落地后像计数器翻页一样摆一下"),
         PartIcon(symbol: "paintpalette.fill", parts: [
             part("调色盘", [.move(12, 3.2), .curve(17.6, 3.2, 21, 7, 21, 11.2), .curve(21, 14.4, 18, 14.6, 16.6, 14.8), .curve(14.6, 15, 15.4, 17.4, 15.2, 18.4),
                         .curve(14.8, 20.4, 13, 20.8, 12, 20.8), .curve(6.8, 20.8, 3, 16.8, 3, 12), .curve(3, 7, 6.8, 3.2, 12, 3.2), .close], line, pivot: (12, 12),
@@ -1080,22 +1081,23 @@ enum PartIconLibrary {
         ], summary: "调色盘轮廓逐笔画出，颜料点一起冒出，盘子摆一下停住"),
         PartIcon(symbol: "paperplane.fill", parts: [
             part("纸飞机", poly([(2.6, 11.2), (21, 3), (14.2, 21), (11.2, 13.4)]), .fill, pivot: (12, 12),
-                 [.x: T(0, o(-1.6, 0.1), e(10, 0.2), l(-10, 0.001), sp(0, 0.4)), .y: T(0, o(1.6, 0.1), e(-10, 0.2), l(10, 0.001), sp(0, 0.4)),
-                  .opacity: T(1, w(0.22), l(0, 0.08), w(0.05), l(1, 0.12))]),
-            part("航迹", seg(2.4, 21.6, 8.4, 15.6), PartStyle.dashed(1.4, [1.6, 1.8]), rest: 0, [.opacity: flash(0.42, hold: 0.2), .trim: drawIn(0.22, delay: 0.42)]),
-        ], summary: "纸飞机抬头往右上飞出画面，再拖着一道虚线航迹从左下滑回原位"),
+                 [.y: T(-8, sp(0, 0.38), w(0.1), o(1.8, 0.08), sp(0, 0.3)),
+                  .x: T(0, w(0.38), o(-1.2, 0.08), sp(0, 0.3))]),
+            part("航迹", seg(2.4, 21.6, 8.4, 15.6), PartStyle.dashed(1.4, [1.6, 1.8]), rest: 0,
+                 [.opacity: flash(0.42, hold: 0.14), .trim: drawIn(0.26, delay: 0.42)]),
+        ], summary: "纸飞机从上方落进位置，落地轻弹一下，左下角拖出一小段虚线航迹"),
         PartIcon(symbol: "pause.circle.fill", parts: [
             part("圆环", [.circle(cx: 12, cy: 12, r: 8.8)], line, [.trim: drawIn(0.4)]),
             part("左竖杠", [.rrect(x: 8.8, y: 7.6, w: 2.4, h: 8.8, r: 0.9)], .fill, pivot: (10, 16.4), [.scale: popIn(0.28, delay: 0.25), .y: hop(0.55, 1.6)]),
             part("右竖杠", [.rrect(x: 12.8, y: 7.6, w: 2.4, h: 8.8, r: 0.9)], .fill, pivot: (14, 16.4), [.scale: popIn(0.28, delay: 0.33), .y: hop(0.62, 1.6)]),
         ], summary: "圆环逐笔画出，暂停的两条竖杠一前一后弹出，再依次跳一下，像「回来继续」"),
         PartIcon(symbol: "person.crop.circle.badge.plus", parts: [
-            part("圆圈", arcPath(11, 12.5, 8.4, -30, 290), line, [.trim: drawIn(0.4)]),
-            part("头", [dot(11, 10, 2.8)], .fill, pivot: (11, 10), [.scale: popIn(0.3, delay: 0.2)]),
-            part("肩膀", [.move(6, 18), .curve(7.4, 14.6, 14.6, 14.6, 16, 18)], line, [.trim: drawIn(0.22, delay: 0.3)]),
+            part("圆圈", arcPath(11, 12.5, 8.4, -30, 290), line, [.y: enter(-6)]),
+            part("头", [dot(11, 10, 2.8)], .fill, pivot: (11, 10), [.y: T(-8, w(0.06), sp(0, 0.34))]),
+            part("肩膀", [.move(6, 18), .curve(7.4, 14.6, 14.6, 14.6, 16, 18)], line, [.y: enter(-8, 0.12)]),
             part("加号", seg(19, 2.6, 19, 8.6) + seg(16, 5.6, 22, 5.6), bold, pivot: (19, 5.6),
-                 [.scale: popIn(0.3, delay: 0.45), .rotation: T(-90, w(0.45), sp(0, 0.4))]),
-        ], summary: "人像圆圈逐笔画出，头和肩膀依次出现，加号转着「啵」地冒出来"),
+                 [.y: enter(-9, 0.18), .rotation: T(-90, w(0.18), sp(0, 0.36))]),
+        ], summary: "人像圆圈和加号先后从上方落下，加号一边落一边转正，头、肩膀和加号依次归位"),
         PartIcon(symbol: "person.fill", parts: [
             part("头", [dot(12, 7.6, 3.8)], .fill, pivot: (12, 11.4), [.scale: popIn(0.3), .rotation: T(0, w(0.38), o(14, 0.1), e(-8, 0.12), sp(0, 0.28))]),
             part("身体", [.move(4.4, 21), .curve(4.8, 15, 19.2, 15, 19.6, 21), .close], .fill, pivot: (12, 21), [.y: enter(4, 0.1), .opacity: show(after: 0.1)]),
@@ -1158,10 +1160,11 @@ enum PartIconLibrary {
         ], summary: "虚线框一缩一放并转过去一格，问号弹出后左右摆头想一想"),
         PartIcon(symbol: "sparkle", parts: [
             part("星芒", star(12, 12, 8.6), .fill, pivot: (12, 12),
-                 [.rotation: T(-45, sp(0, 0.45)), .scale: T(0, sp(1, 0.35), w(0.12), o(0.7, 0.08), sp(1, 0.25))]),
+                 [.y: enter(-7), .rotation: T(-45, sp(0, 0.42)),
+                  .scale: T(1, w(0.1), o(0.78, 0.08), sp(1, 0.28))]),
             part("光点左", [dot(4.4, 5, 1.1)], .fill, pivot: (4.4, 5), rest: 0, [.opacity: flash(0.3), .scale: T(0.3, w(0.3), o(1.4, 0.2), l(1, 0.001))]),
             part("光点右", [dot(19.6, 19, 1.1)], .fill, pivot: (19.6, 19), rest: 0, [.opacity: flash(0.4), .scale: T(0.3, w(0.4), o(1.4, 0.2), l(1, 0.001))]),
-        ], summary: "星芒转 45° 弹出，收缩一下再放大，两颗光点在对角先后一闪，像光晕"),
+        ], summary: "星芒从上方旋转着落进位置，落地收一下再弹开，两颗光点在对角先后一闪"),
         PartIcon(symbol: "sparkles.rectangle.stack", parts: [
             part("后卡片", seg(5.5, 4.6, 18.5, 4.6), thin, alpha: 0.6, [.trim: drawIn(0.2), .y: hop(0.3, 1.2)]),
             part("卡片", [.rrect(x: 3, y: 7.4, w: 18, h: 13.6, r: 3)], line, pivot: (12, 21),
@@ -1202,11 +1205,14 @@ enum PartIconLibrary {
             part("前层", [.rrect(x: 3, y: 12, w: 18, h: 9, r: 2.4)], .fill, pivot: (12, 21), [.y: enter(-6), .scale: squash(0.4, 0.86)]),
         ], summary: "三层卡片从前到后依次落下，最前面一层被压扁回弹"),
         PartIcon(symbol: "square.stack.3d.up.fill", parts: [
-            part("底层", poly([(12, 13), (21, 17), (12, 21), (3, 17)]), .fill, alpha: 0.5, pivot: (12, 21), [.scale: squash(0.5, 0.86), .opacity: T(0, l(1, 0.1))]),
-            part("中层", poly([(12, 8.6), (21, 12.6), (12, 16.6), (3, 12.6)]), .fill, alpha: 0.75, [.y: T(0, w(0.08), o(1.2, 0.08), o(-3, 0.14), sp(0, 0.3))]),
+            part("底层", poly([(12, 13), (21, 17), (12, 21), (3, 17)]), .fill, alpha: 0.5, pivot: (12, 21),
+                 [.y: enter(-5), .scale: T(1, w(0.32), o(0.86, 0.08), sp(1, 0.24))]),
+            part("中层", poly([(12, 8.6), (21, 12.6), (12, 16.6), (3, 12.6)]), .fill, alpha: 0.75,
+                 [.y: T(-7, w(0.06), sp(0, 0.36), w(0.12), o(1.2, 0.08), o(-2.4, 0.12), sp(0, 0.26))]),
             part("顶层", poly([(12, 3), (21, 7), (12, 11), (3, 7)]), .fill, pivot: (12, 7),
-                 [.y: T(0, o(1.4, 0.08), o(-4.4, 0.16), sp(0, 0.32)), .rotation: T(0, w(0.12), o(-10, 0.12), sp(0, 0.3))]),
-        ], summary: "方块堆先蹲下蓄力，顶层高高跳起、空中歪一下，中层跟着跳，落地时底层被压扁回弹"),
+                 [.y: T(-9, w(0.12), sp(0, 0.36), w(0.08), o(1.4, 0.08), o(-3.6, 0.14), sp(0, 0.28)),
+                  .rotation: T(0, w(0.12), o(-10, 0.12), sp(0, 0.3))]),
+        ], summary: "三层方块先后从上方落成堆，落地时底层被压扁回弹，顶层接着跳起歪一下，中层跟着跳"),
         PartIcon(symbol: "sun.horizon", parts: [
             part("地平线", seg(2.6, 18.5, 21.4, 18.5), line, [.trim: drawIn(0.3)]),
             part("太阳", arcPath(12, 18, 5.4, 180, 360), line, pivot: (12, 18), [.y: T(6, w(0.12), sp(0, 0.5)), .opacity: show(after: 0.12)]),
@@ -1231,11 +1237,14 @@ enum PartIconLibrary {
             part("第二行", seg(7, 12.2, 14, 12.2), line, [.trim: drawIn(0.18, delay: 0.42)]),
         ], summary: "提示气泡由小弹入并落下，里面的两行文字依次写出"),
         PartIcon(symbol: "textformat", parts: [
-            part("大字母 A", [.move(2.6, 19), .line(8, 5.4), .line(13.4, 19)], line, pivot: (8, 19), [.trim: drawIn(0.3), .y: hop(0.5, 2)]),
-            part("横笔", seg(4.8, 14.2, 11.2, 14.2), line, pivot: (8, 19), [.trim: drawIn(0.12, delay: 0.3), .y: hop(0.5, 2)]),
+            part("大字母 A", [.move(2.6, 19), .line(8, 5.4), .line(13.4, 19)], line, pivot: (8, 19),
+                 [.y: T(-7, sp(0, 0.36), w(0.16), o(2, 0.1), sp(0, 0.28))]),
+            part("横笔", seg(4.8, 14.2, 11.2, 14.2), line, pivot: (8, 19),
+                 [.y: T(-9, w(0.06), sp(0, 0.36), w(0.12), o(2, 0.1), sp(0, 0.28))]),
             part("小字母 a", arcPath(17.4, 15.8, 3, 0, 360) + seg(20.4, 12.4, 20.4, 19), line, pivot: (17.4, 19),
-                 [.trim: drawIn(0.3, delay: 0.2), .y: hop(0.58, 2), .rotation: T(0, w(0.58), o(10, 0.12), sp(0, 0.3))]),
-        ], summary: "大写 A 和小写 a 逐笔写出，然后先后起跳、小写字母歪一下头，落地回弹"),
+                 [.y: T(-9, w(0.12), sp(0, 0.36), w(0.1), o(2, 0.1), sp(0, 0.28)),
+                  .rotation: T(0, w(0.56), o(10, 0.12), sp(0, 0.3))]),
+        ], summary: "大写 A、横笔和小写 a 先后从上方落进位置，落地后依次起跳，小写字母歪一下头"),
         PartIcon(symbol: "timer", parts: [
             part("表圈", [.circle(cx: 12, cy: 13, r: 8.2)], line, pivot: (12, 13), [.trim: drawIn(0.4), .scale: squash(0.66, 0.9)]),
             part("指针", seg(12, 13, 12, 8.2), line, pivot: (12, 13), [.rotation: T(0, w(0.15), e(360, 0.55), l(0, 0.001))]),

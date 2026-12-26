@@ -38,8 +38,7 @@ struct SettingsIcon: View {
         HStack(alignment: .center, spacing: RowMetrics.iconSpacing) {
             // 1.2 (32): the badge never takes touches — the whole row's tap is the row's action.
             AnimatedSymbol(symbol: symbol, id: namespace + (iconKey.map { $0 + "." } ?? "") + title,
-                           replay: replay + drawerReplay, size: RowMetrics.partIconSize,
-                           drawerDrop: drawerReplay > 0 && iconKey != "header")
+                           replay: replay + drawerReplay, size: RowMetrics.partIconSize)
                 .font(.system(size: 14, weight: colorScheme == .dark ? .bold : .semibold))
                 .foregroundStyle(.white)
                 .shadow(color: colorScheme == .dark ? .black.opacity(0.35) : .clear,
@@ -241,9 +240,6 @@ struct AnimatedSymbol: View {
     var motionKey: WritableKeyPath<FeaturesConfig, Bool> = \.settingsIconMotion
     /// Plays when scrolled into view (pages) — false: only when `replay` changes (课程封面).
     var autoPlay = true
-    /// 1.5.8 (65): AI 设置抽屉的内容行图标；标记为 true 时，图标本身的图形在第一次可见播放时
-    /// 从上方落进徽标（不是徽标背景下落）。已有内置下落的图标（entersFromAbove）不再叠加。
-    var drawerDrop = false
 
     @Environment(\.features) private var features
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -254,9 +250,6 @@ struct AnimatedSymbol: View {
     @Environment(\.motionClock) private var clock
 
     @State private var plays = 0
-    /// 1.5.8 (65): glyph drop plays once per view, only when the icon's own visibility gate fires.
-    @State private var dropTrigger = 0
-    @State private var hasDropped = false
     /// Visibility bookkeeping that changes on every scroll frame: kept out of the view's state so
     /// scrolling never re-renders the icon (only `plays` does).
     @State private var box = IconPlayBox()
@@ -289,7 +282,7 @@ struct AnimatedSymbol: View {
                 box.work += 1
                 box.gate.fired()
                 Self.debugStart(id + "|" + symbol, reason: "replay")
-                startPlay()
+                plays += 1
             }
             // 1.2 (34): appearing again re-decides from the last measurement (b33 zeroed the row on
             // disappear and, with an unchanged frame, nothing ever measured it again).
@@ -337,23 +330,7 @@ struct AnimatedSymbol: View {
                 Image(systemName: symbol)
             }
         }
-        .modifier(DrawerGlyphDrop(trigger: dropTrigger, startsRaised: usesGlyphDrop && motionOn))
         .allowsHitTesting(false)
-    }
-
-    /// 1.5.9 (66): 抽屉内容行里，本身没有内置下落的图标不再先播分部件描线（描线前半段只有碎片，
-    /// 一移动就像白点悬在徽标外面）；改为让完整的静止图形在徽标内部从上方落下。已有内置下落的
-    /// 图标（archivebox.fill / tray.full.fill / film.fill）继续播原来的分部件动画。
-    private var usesGlyphDrop: Bool { drawerDrop && part?.entersFromAbove != true }
-
-    private func startPlay() {
-        if usesGlyphDrop {
-            guard motionOn, !hasDropped else { return }
-            hasDropped = true
-            dropTrigger += 1
-        } else {
-            plays += 1
-        }
     }
 
     private func measure(_ frame: CGRect, _ band: IconViewport) {
@@ -424,7 +401,7 @@ struct AnimatedSymbol: View {
                 // Once per page visit, also across lazily rebuilt rows.
                 if let visit, !visit.claim(key) { return }
                 Self.debugStart(key, reason: "visible")
-                startPlay()
+                plays += 1
             }
         }
     }
@@ -461,38 +438,6 @@ private struct RevealMask: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-/// 1.5.9 (66): one clean glyph-only drop for AI 设置 drawer rows. The complete resting glyph starts
-/// 5 pt above centre inside the 28 pt badge and springs down to its place; the colour badge never
-/// moves, and the glyph never leaves the badge during the drop.
-private struct DrawerGlyphPose {
-    var y: Double = 0
-    var scale: Double = 1
-}
-
-private struct DrawerGlyphDrop: ViewModifier {
-    let trigger: Int
-    let startsRaised: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .keyframeAnimator(initialValue: startsRaised ? DrawerGlyphPose(y: -5, scale: 0.9) : DrawerGlyphPose(),
-                              trigger: trigger) { content, pose in
-                content
-                    .offset(y: pose.y)
-                    .scaleEffect(pose.scale)
-            } keyframes: { _ in
-                KeyframeTrack(\DrawerGlyphPose.y) {
-                    LinearKeyframe(-5, duration: 0.001)
-                    SpringKeyframe(0, duration: 0.5, spring: .bouncy(duration: 0.42))
-                }
-                KeyframeTrack(\DrawerGlyphPose.scale) {
-                    LinearKeyframe(0.9, duration: 0.001)
-                    SpringKeyframe(1, duration: 0.5, spring: .bouncy(duration: 0.42))
-                }
-            }
     }
 }
 
