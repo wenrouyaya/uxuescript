@@ -498,9 +498,11 @@ enum WelcomeEntry {
     static let swipeThreshold: CGFloat = 84
     /// A quick flick commits even when the finger stopped short.
     static let predictedThreshold: CGFloat = 220
+    /// How much of the finger's vertical travel the page follows during the drag.
+    static let dragFollow: CGFloat = 0.82
     /// The furthest progress a finger drag previews; the release takes it the rest of the way.
-    /// 1.7 Beta 3: far enough that the drag itself forms the blurred orb at the island.
-    static let maxDragProgress: CGFloat = 0.70
+    /// 1.7 Beta 4: the drag itself condenses the page into a blurred orb that follows the finger.
+    static let maxDragProgress: CGFloat = 0.72
     /// At progress 1 the page has shrunk to roughly a Dynamic Island sized capsule.
     static let horizontalCollapse: CGFloat = 0.86
     static let verticalCollapse: CGFloat = 0.955
@@ -509,10 +511,10 @@ enum WelcomeEntry {
     static let springResponseBase: TimeInterval = 0.3
     /// Progressive blur as the page recedes into the island (0 → `maxBlur`).
     static let maxBlur: Double = 18
-    /// The soft orb forms during the drag and melts into the Dynamic Island at the end.
-    static let orbStart: Double = 0.26
-    static let orbFull: Double = 0.46
-    static let orbMeltStart: Double = 0.80
+    /// The soft orb forms early in the drag, follows the finger, then melts into the island.
+    static let orbStart: Double = 0.16
+    static let orbFull: Double = 0.30
+    static let orbMeltStart: Double = 0.78
 
     static func shouldEnter(translation: CGFloat, predicted: CGFloat) -> Bool {
         abs(translation) >= swipeThreshold || abs(predicted) >= predictedThreshold
@@ -522,8 +524,20 @@ enum WelcomeEntry {
     /// while the finger is still down; both swipe directions use the same distance.
     static func dragProgress(distance: CGFloat) -> CGFloat {
         let d = max(0, distance)
-        let normalized = min(1, d / 240)
-        return maxDragProgress * CGFloat(pow(Double(normalized), 0.92))
+        let normalized = min(1, d / 190)
+        return maxDragProgress * CGFloat(pow(Double(normalized), 0.95))
+    }
+
+    /// Signed, real-time page/orb offset: up drags give a negative offset, down drags positive.
+    static func dragOffset(translation: CGFloat) -> CGFloat {
+        translation * dragFollow
+    }
+
+    /// Page collapse (0…1) from entry progress: at the drag preview cap the page has already
+    /// condensed into the blurred orb, so the finger is visibly shaping a ball, not a page.
+    static func collapseProgress(_ progress: CGFloat) -> CGFloat {
+        let p = min(1, max(0, progress / maxDragProgress))
+        return p
     }
 
     /// The drifting background gives way to the shared background underneath only once the page

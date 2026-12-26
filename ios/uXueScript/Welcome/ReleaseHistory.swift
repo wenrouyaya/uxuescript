@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6, 64: 1.5.7, 65: 1.5.8, 66: 1.5.9, 67: 1.5.10, 68: 1.6, 69: 1.6.1, 70: 1.6.2, 71: 1.7 Beta, 72: 1.7 Beta 2, 73: 1.7 Beta 3 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6, 64: 1.5.7, 65: 1.5.8, 66: 1.5.9, 67: 1.5.10, 68: 1.6, 69: 1.6.1, 70: 1.6.2, 71: 1.7 Beta, 72: 1.7 Beta 2, 73: 1.7 Beta 3, 74: 1.7 Beta 4 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -43,7 +43,7 @@ struct BuildRelease: Equatable {
     /// Detailed items, in the order 新增 / 改进 / 修复 / 已知问题 (empty kinds left out).
     let sections: [ReleaseSection]
 
-    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45, 1.3 from build 46, 1.7 Beta for 71, 1.7 Beta 2 for 72, 1.7 Beta 3 from 73.
+    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45, 1.3 from build 46, 1.7 Beta for 71, 1.7 Beta 2 for 72, 1.7 Beta 3 for 73, 1.7 Beta 4 from 74.
     var version: String { ReleaseHistory.version(ofBuild: build) }
 
     var title: String { "\(version) (\(build))" }
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72), 1.7 Beta 3 (build 73 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72), 1.7 Beta 3 (build 73), 1.7 Beta 4 (build 74 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 74 { return "1.7 Beta 4" }
         if build >= 73 { return "1.7 Beta 3" }
         if build >= 72 { return "1.7 Beta 2" }
         if build >= 71 { return "1.7 Beta" }
@@ -119,6 +120,26 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.7 Beta 4 (74): 欢迎页上下滑实时跟手，拖动中模糊成球并跟随手指方向，松手弹簧汇入灵动岛。
+        BuildRelease(
+            build: 74, date: "2026-12-27", commit: "48b265d",
+            notes: [
+                "欢迎页转场 · 真跟手成球",
+                "上下滑实时跟随手指方向 · 模糊收束成球，松手弹簧汇入灵动岛",
+                "上滑向上、下滑向下，方向与手势一致；未过阈值回弹复位",
+                "版本号升到 1.7 Beta 4 (74)",
+            ],
+            sections: [
+                ReleaseSection(kind: .improved, items: [
+                    "上下滑拖动改为实时跟手：页面与模糊小球按手指方向上下位移，不再共用同一套向上收拢动画。",
+                    "拖动过程中页面渐进模糊并收缩为模糊小球，小球随手指方向移动；松手过阈值后改用弹簧把小球送入灵动岛正中融合，未过阈值弹簧回位。",
+                    "工作区交接跟随小球吸附节奏，保留紧凑锁屏排版与 0.22 秒层淡出。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "不同机型灵动岛贴合、横屏 / 小高度屏幕布局及拖动实时的模糊与小球观感仍待真机确认。",
+                    "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
+                ]),
+            ]),
         // 1.7 Beta 3 (73): 欢迎页紧凑锁屏排版，今日卡片上移贴近账号；拖动实时模糊成球汇入灵动岛，转场提速。
         BuildRelease(
             build: 73, date: "2026-12-27", commit: "e48e567",
@@ -136,6 +157,7 @@ enum ReleaseHistory {
                     "收拢与工作区入场节奏压缩：松手后约 0.5 秒内呈现进度页，约 0.75 秒内基本稳定。",
                 ]),
                 ReleaseSection(kind: .known, items: [
+                    "1.7 Beta 3 上滑与下滑共用同一个向上收拢动画、拖动缺少方向跟手与实时渲染，已在 1.7 Beta 4 (74) 修复。",
                     "不同机型灵动岛贴合、横屏 / 小高度屏幕布局及拖动实时的模糊与小球观感仍待真机确认。",
                     "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
                 ]),

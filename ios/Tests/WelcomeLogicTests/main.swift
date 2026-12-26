@@ -525,14 +525,22 @@ do {
     expect(WelcomeEntry.dragProgress(distance: 0) == 0, "拖动预览从 0 开始")
     expect(WelcomeEntry.dragProgress(distance: 200) > 0 && WelcomeEntry.dragProgress(distance: 200) <= WelcomeEntry.maxDragProgress,
            "拖动预览有上限")
+    expect(WelcomeEntry.collapseProgress(0) == 0 && WelcomeEntry.collapseProgress(WelcomeEntry.maxDragProgress) == 1,
+           "拖动阶段即可收成小球")
+    expect(WelcomeEntry.collapseProgress(WelcomeEntry.maxDragProgress / 2) < 0.6, "收拢进度随拖动推进")
+    expect(WelcomeEntry.dragOffset(translation: -90) < 0 && WelcomeEntry.dragOffset(translation: 90) > 0,
+           "上滑向上、下滑向下，方向相反")
+    expect(abs(WelcomeEntry.dragOffset(translation: 100) - 100 * WelcomeEntry.dragFollow) < 1e-9,
+           "拖动位移按比例实时跟手")
     expect(WelcomeEntry.fade(progress: 0) == 0 && WelcomeEntry.fade(progress: 1) == 1, "收拢末段才淡出")
     expect(WelcomeEntry.blur(progress: 0) == 0 && WelcomeEntry.blur(progress: 1) == WelcomeEntry.maxBlur, "收拢渐进模糊")
     expect(WelcomeEntry.blur(progress: 0.7) > WelcomeEntry.blur(progress: 0.3), "模糊随收拢加深")
     let dragToThreshold = WelcomeEntry.dragProgress(distance: WelcomeEntry.swipeThreshold)
     expect(dragToThreshold >= WelcomeEntry.orbStart, "拖到阈值时小球已经成形")
+    expect(WelcomeEntry.orbOpacity(progress: dragToThreshold) > 0.8, "拖到阈值时小球清晰可见")
     expect(WelcomeEntry.blur(progress: dragToThreshold) > 0, "拖动过程中实时模糊")
-    expect(WelcomeEntry.orbOpacity(progress: 0.2) == 0 && WelcomeEntry.orbOpacity(progress: 0.5) == 1
-           && abs(WelcomeEntry.orbOpacity(progress: 0.9) - 0.5) < 1e-9
+    expect(WelcomeEntry.orbOpacity(progress: 0.1) == 0 && WelcomeEntry.orbOpacity(progress: 0.5) == 1
+           && abs(WelcomeEntry.orbOpacity(progress: 0.89) - 0.5) < 1e-9
            && WelcomeEntry.orbOpacity(progress: 1) == 0,
            "模糊小球拖动中显现，末段融入灵动岛")
     expect(WelcomeEntry.orbScale(progress: 1) < WelcomeEntry.orbScale(progress: 0.8), "小球融入时收小")
@@ -707,8 +715,8 @@ do {
 do {
     // 版本更新历史：1.6.1 起校验结构与事实约束。
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...73).reversed()), "every build 73 → 1, newest first")
-    expect(ReleaseHistory.current.build == 73 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.7 Beta 3 (73)")
+    expect(all.map(\.build) == Array((1...74).reversed()), "every build 74 → 1, newest first")
+    expect(ReleaseHistory.current.build == 74 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.7 Beta 4 (74)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 1 && release.notes.count <= 7, "build \(release.build) has summary lines")
@@ -736,13 +744,21 @@ do {
     expect(all.first { $0.build == 26 }?.commit == "9810f1c" && all.first { $0.build == 26 }?.title == "1.1 (26)", "b26 is 1.1 (26)")
     expect(all.first { $0.build == 31 }?.commit == "11f00b7" && all.first { $0.build == 37 }?.version == "1.3 Beta", "b31 / b37 metadata")
     expect(all.first { $0.build == 38 }?.sections.first { $0.kind == .upstream }?.title == "同步上游 v2.6.1", "b38 upstream heading")
-    let b73 = ReleaseHistory.current
+    let b74 = ReleaseHistory.current
+    expect(b74.build == 74 && b74.title == "1.7 Beta 4 (74)" && b74.version == "1.7 Beta 4" && b74.commit == "48b265d", "b74 is 1.7 Beta 4 (74)")
+    let b74Text = (b74.notes + b74.sections.flatMap(\.items)).joined()
+    for phrase in ["欢迎页", "跟手", "方向", "模糊", "小球", "灵动岛", "上滑", "下滑", "弹簧"] {
+        expect(b74Text.contains(phrase), "b74 describes \(phrase)")
+    }
+    expect(!b74Text.contains("你") && !b74Text.contains("我们") && !b74Text.contains("正式版"), "b74 wording")
+    let b73 = all.first { $0.build == 73 }!
     expect(b73.build == 73 && b73.title == "1.7 Beta 3 (73)" && b73.version == "1.7 Beta 3" && b73.commit == "e48e567", "b73 is 1.7 Beta 3 (73)")
     let b73Text = (b73.notes + b73.sections.flatMap(\.items)).joined()
     for phrase in ["欢迎页", "锁屏", "今日大卡片", "实时", "模糊", "小球", "灵动岛", "上滑", "下滑"] {
         expect(b73Text.contains(phrase), "b73 describes \(phrase)")
     }
     expect(!b73Text.contains("你") && !b73Text.contains("我们") && !b73Text.contains("正式版"), "b73 wording")
+    expect(b73.items(.known).joined().contains("1.7 Beta 4 (74)"), "b73 names the build that fixed its known issues")
     let b72 = all.first { $0.build == 72 }!
     expect(b72.build == 72 && b72.title == "1.7 Beta 2 (72)" && b72.version == "1.7 Beta 2" && b72.commit == "f5920e3", "b72 is 1.7 Beta 2 (72)")
     let b72Text = (b72.notes + b72.sections.flatMap(\.items)).joined()
@@ -770,6 +786,7 @@ do {
     expect(ReleaseHistory.displayVersion(marketing: "1.7", build: "71") == "1.7 Beta (71)", "display 1.7 Beta (71)")
     expect(ReleaseHistory.displayVersion(marketing: "1.7", build: "72") == "1.7 Beta 2 (72)", "display 1.7 Beta 2 (72)")
     expect(ReleaseHistory.displayVersion(marketing: "1.7", build: "73") == "1.7 Beta 3 (73)", "display 1.7 Beta 3 (73)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.7", build: "74") == "1.7 Beta 4 (74)", "display 1.7 Beta 4 (74)")
     expect(ReleaseHistory.displayVersion(marketing: "1.6.2", build: "70") == "1.6.2 (70)", "display 1.6.2 (70)")
     // 已知问题：未获真机确认的条目继续保留真实状态。
     expect(all.first { $0.build == 67 }?.items(.known).joined().contains("待真机确认") == true, "b67 known issue keeps pending state")

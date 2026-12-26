@@ -50,6 +50,10 @@ struct WelcomeView: View {
 
     // Entry gesture / island collapse.
     @State private var entryProgress: CGFloat = 0
+    /// Signed, real-time vertical offset of the page and the blurred orb during the drag.
+    @State private var dragOffset: CGFloat = 0
+    /// Offset from the page centre to the Dynamic Island centre (set once from geometry).
+    @State private var islandOffset: CGFloat = -420
     @State private var dragAxis: Axis?
     @State private var thresholdHaptic = false
     @State private var entering = false
@@ -76,22 +80,25 @@ struct WelcomeView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let anchor = collapseAnchor(geo)
-            let islandY = 30 - geo.frame(in: .global).minY
+            let pageCenterY = geo.size.height / 2
             let p = Double(entryProgress)
-            let contentOpacity = 1 - WelcomeEntry.fade(progress: entryProgress)
+            // The drag itself drives the page almost all the way down to an orb; the release only
+            // finishes the melt into the island.
+            let collapse = WelcomeEntry.collapseProgress(entryProgress)
+            let contentOpacity = 1 - WelcomeEntry.fade(progress: collapse)
             ZStack(alignment: .top) {
                 AmbientBackground(animated: active && !entering, flows: true)
-                    .opacity(1 - WelcomeEntry.backgroundFade(progress: entryProgress))
+                    .opacity(1 - WelcomeEntry.backgroundFade(progress: collapse))
                     .ignoresSafeArea()
 
                 ZStack(alignment: .top) {
                     pageContent
                         .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                        .scaleEffect(x: 1 - WelcomeEntry.horizontalCollapse * entryProgress,
-                                     y: 1 - WelcomeEntry.verticalCollapse * entryProgress,
-                                     anchor: anchor)
-                        .blur(radius: WelcomeEntry.blur(progress: entryProgress))
+                        .scaleEffect(x: 1 - WelcomeEntry.horizontalCollapse * collapse,
+                                     y: 1 - WelcomeEntry.verticalCollapse * collapse,
+                                     anchor: .center)
+                        .offset(y: dragOffset)
+                        .blur(radius: WelcomeEntry.blur(progress: collapse))
                         .opacity(contentOpacity)
                         .allowsHitTesting(!entering)
 
@@ -100,7 +107,7 @@ struct WelcomeView: View {
                             .scaleEffect(WelcomeEntry.orbScale(progress: p))
                             .blur(radius: WelcomeEntry.orbBlur(progress: p))
                             .opacity(WelcomeEntry.orbOpacity(progress: p))
-                            .position(x: geo.size.width / 2, y: islandY)
+                            .position(x: geo.size.width / 2, y: pageCenterY + dragOffset)
                             .allowsHitTesting(false)
                     }
                 }
@@ -108,6 +115,12 @@ struct WelcomeView: View {
                 .opacity(holding ? 0 : 1)
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                let islandY = 30 - proxy.frame(in: .global).minY
+                return islandY - proxy.size.height / 2
+            } action: { value in
+                if abs(value - islandOffset) > 0.5 { islandOffset = value }
+            }
             .contentShape(Rectangle())
             .simultaneousGesture(entryGesture)
             .accessibilityAction(named: Text("进入工作区")) {
@@ -143,17 +156,6 @@ struct WelcomeView: View {
             }
             .onDisappear { entryGeneration += 1 }
         }
-    }
-
-    /// The point (unit coordinates inside the page's bounds) the welcome collapses toward: the
-    /// centre of the Dynamic Island area near the top of the screen. Uses the global frame so the
-    /// same math works whether the page's origin is the screen top or the top safe area.
-    private func collapseAnchor(_ geo: GeometryProxy) -> UnitPoint {
-        let top = geo.frame(in: .global).minY
-        let height = max(geo.size.height, 1)
-        let screenY: CGFloat = 30
-        let y = (screenY - top) / height
-        return UnitPoint(x: 0.5, y: min(0.1, max(-0.1, y)))
     }
 
     /// The page itself, from the clock down to the footer.
@@ -522,7 +524,9 @@ struct WelcomeView: View {
                 }
                 guard dragAxis == .vertical else { return }
                 let dy = value.translation.height
-                // Up or down, the page only ever collapses toward the island's centre.
+                // Real-time directional follow: up drags move the page and orb up, down drags move
+                // them down; both blur and shrink with the same distance.
+                dragOffset = WelcomeEntry.dragOffset(translation: dy)
                 entryProgress = WelcomeEntry.dragProgress(distance: abs(dy))
                 let passed = WelcomeEntry.shouldEnter(translation: dy, predicted: dy)
                 if passed != thresholdHaptic {
@@ -560,12 +564,15 @@ struct WelcomeView: View {
         }
         entryGeneration += 1
         let generation = entryGeneration
-        withAnimation(.smooth(duration: entryDuration)) {
+        // Spring, not a fixed timing curve: the page and the blurred orb continue from the
+        // finger's position into the island's centre.
+        let response = WelcomeEntry.springResponse(calm: calm, speed: speed.scale)
+        withAnimation(.spring(response: response, dampingFraction: 0.84)) {
+            dragOffset = islandOffset
             entryProgress = 1
         }
-        // Two frames after release: the progress page has been laid out behind the still-covering
-        // welcome, so its fade starts right away and overlaps the orb's melt.
-        let wait = 0.035
+        // Switch once the orb has nearly reached the island; the layer fade overlaps its melt.
+        let wait = min(0.36, max(0.22, entryDuration * 0.92))
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
             MainActor.assumeIsolated {
                 guard generation == entryGeneration, layer.layer == .welcome else { return }
@@ -578,7 +585,8 @@ struct WelcomeView: View {
         guard !entering else { return }
         withAnimation(reduceMotion ? .easeOut(duration: 0.18)
                                   : .spring(response: WelcomeEntry.springResponse(calm: calm, speed: speed.scale),
-                                            dampingFraction: 0.78)) {
+                                            dampingFraction: 0.8)) {
+            dragOffset = 0
             entryProgress = 0
         }
     }
