@@ -24,18 +24,20 @@ struct TaskLiveActivity: Widget {
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                     }
-                    .padding(.leading, 4)
                 }
+                // 1.5.4 (61): pull the island content closer to the black edge so the card fills the
+                // expanded presentation (default margins left ~22 pt of empty black around it).
+                .contentMargins(.leading, 10)
                 DynamicIslandExpandedRegion(.trailing) {
                     ElapsedText(state: state)
                         .font(.subheadline.monospacedDigit().weight(.semibold))
                         .foregroundStyle(state.isFinished ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
-                        .padding(.trailing, 4)
                 }
+                .contentMargins(.trailing, 10)
                 DynamicIslandExpandedRegion(.bottom) {
                     IslandCard(state: state, isStale: context.isStale)
-                        .padding(.horizontal, 4)
                 }
+                .contentMargins([.leading, .trailing, .bottom], 10)
             } compactLeading: {
                 StateIcon(state: state)
             } compactTrailing: {
@@ -403,10 +405,10 @@ private struct IslandCard: View {
 private extension View {
     func islandCardSurface() -> some View {
         self
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.075)))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color.white.opacity(0.075)))
+            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5))
     }
 }
 

@@ -681,20 +681,22 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...60).reversed()), "every build 60 → 1, newest first")
+    expect(all.map(\.build) == Array((1...61).reversed()), "every build 61 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 60 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.5.3 (60)")
+    expect(ReleaseHistory.current.build == 61 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.5.4 (61)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45,
-        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 for 53, 1.4.4 for 54, 1.4.5 for 55, 1.4.6 for 56, 1.5 for 57, 1.5.1 for 58, 1.5.2 for 59, 1.5.3 from 60.
+        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 for 53, 1.4.4 for 54, 1.4.5 for 55, 1.4.6 for 56, 1.5 for 57, 1.5.1 for 58, 1.5.2 for 59, 1.5.3 for 60, 1.5.4 from 61.
         let expectedVersion: String
-        if release.build >= 60 {
+        if release.build >= 61 {
+            expectedVersion = "1.5.4"
+        } else if release.build >= 60 {
             expectedVersion = "1.5.3"
         } else if release.build >= 59 {
             expectedVersion = "1.5.2"
@@ -997,15 +999,25 @@ do {
     expect(!b59.contains("你") && !b59.contains("我们") && !b59.contains("正式版"), "b59 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.5.2", build: "59") == "1.5.2 (59)", "display 1.5.2 (59)")
     // 1.5.3 (60): Dynamic Island footer row folded into the card header / chip to stop bottom clipping.
-    let b60Release = ReleaseHistory.current
+    let b60Release = ReleaseHistory.all.first { $0.build == 60 }!
     expect(b60Release.build == 60 && b60Release.title == "1.5.3 (60)" && b60Release.version == "1.5.3" && b60Release.commit == "5dbd56c", "b60 is 1.5.3 (60) (stores its parent)")
     expect(b60Release.notes.count == 4, "b60 has four summary lines")
     let b60 = (b60Release.notes + b60Release.sections.flatMap(\.items)).joined()
-    for phrase in ["1.5.3 (60)", "灵动岛", "账号", "任务类型", "今日统计", "裁切", "胶囊", "锁屏", "图标", "SF Symbols", "待真机确认"] {
+    for phrase in ["1.5.3 (60)", "灵动岛", "账号", "任务类型", "今日统计", "裁切", "胶囊", "锁屏", "图标", "SF Symbols", "待真机确认", "1.5.4 (61) 已缩小灵动岛内容边距"] {
         expect(b60.contains(phrase), "b60 describes \(phrase)")
     }
     expect(!b60.contains("你") && !b60.contains("我们") && !b60.contains("正式版"), "b60 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.5.3", build: "60") == "1.5.3 (60)", "display 1.5.3 (60)")
+    // 1.5.4 (61): Dynamic Island card enlarged with custom content margins; no text clipping.
+    let b61Release = ReleaseHistory.current
+    expect(b61Release.build == 61 && b61Release.title == "1.5.4 (61)" && b61Release.version == "1.5.4" && b61Release.commit == "3cb14c8", "b61 is 1.5.4 (61) (stores its parent)")
+    expect(b61Release.notes.count == 4, "b61 has four summary lines")
+    let b61 = (b61Release.notes + b61Release.sections.flatMap(\.items)).joined()
+    for phrase in ["1.5.4 (61)", "灵动岛", "卡片", "留白", "contentMargins", "圆角", "字体", "遮住", "锁屏", "图标", "SF Symbols", "待真机确认"] {
+        expect(b61.contains(phrase), "b61 describes \(phrase)")
+    }
+    expect(!b61.contains("你") && !b61.contains("我们") && !b61.contains("正式版"), "b61 wording")
+    expect(ReleaseHistory.displayVersion(marketing: "1.5.4", build: "61") == "1.5.4 (61)", "display 1.5.4 (61)")
     // 1.4.3 (53): settings badge icons redrawn from Apple SF Symbols (gauge, number, number.circle,
     // iphone.gen3, house.fill, speaker.slash.fill, hand.point.up.left.fill, hand.tap.fill), with
     // b52's known issue updated to the real-device 「双层玻璃已解决」 result, and b53's known

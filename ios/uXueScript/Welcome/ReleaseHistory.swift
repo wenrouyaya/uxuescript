@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 61 { return "1.5.4" }
         if build >= 60 { return "1.5.3" }
         if build >= 59 { return "1.5.2" }
         if build >= 58 { return "1.5.1" }
@@ -106,6 +107,27 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.5.4 (61): 灵动岛内容边距缩小、灰色卡片放大，减少四周黑色留白.
+        BuildRelease(
+            build: 61, date: "2026-12-26", commit: "3cb14c8",
+            notes: [
+                "灵动岛卡片四周黑色留白缩小：卡片更宽、更高，更贴近灵动岛边界，看起来不再空",
+                "使用灵动岛自定义内容边距，左侧图标、右侧计时和卡片边缘对齐；卡片圆角加大，和灵动岛圆角贴合",
+                "卡片内边距加大，文字与进度条保持完整显示，不遮挡字体；锁屏和所有图标、颜色、SF Symbols 保持不变",
+                "版本号升到 1.5.4 (61)",
+            ],
+            sections: [
+                ReleaseSection(kind: .improved, items: [
+                    "灵动岛展开态使用系统 contentMargins 覆盖默认边距：左右和底部从约 22 / 20 pt 缩小到 10 pt，顶部图标、阶段文案与右侧计时同步贴边对齐。",
+                    "灰色信息卡水平内边距 10→12、垂直 6→10，圆角 16→30；卡片宽度和高度增加，文字与进度条位置保持完整，不会遮住字体。",
+                ]),
+                ReleaseSection(kind: .fixed, items: [
+                    "真机确认：1.5.3 (60) 灵动岛卡片底部裁切已解决，但灰色卡片相对黑色灵动岛偏小、四周留白偏多。本版放大卡片并收紧边距；锁屏、紧凑态、最小态和所有图标不变。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "灵动岛放大后的卡片在课程视频、作业 / 考试、识别题目各阶段、暂停和完成态下的显示待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+                ]),
+            ]),
         // 1.5.3 (60): 灵动岛卡片去掉底部独立一行，账号 / 任务类型 / 今日统计并入卡片标题和胶囊，修复底部裁切.
         BuildRelease(
             build: 60, date: "2026-12-25", commit: "5dbd56c",
@@ -124,7 +146,7 @@ enum ReleaseHistory {
                     "真机确认：1.5.2 (59) 识别题目填写时，灵动岛展开卡片最底部的账号和今日统计被灵动岛圆角裁切。本版把账号并入标题行、今日统计并入右侧胶囊并收紧高度，全部内容收进灵动岛高度内；锁屏和所有图标、颜色、SF Symbols 不改。",
                 ]),
                 ReleaseSection(kind: .known, items: [
-                    "灵动岛新排版在课程视频、作业 / 考试、识别题目各阶段、暂停和完成态下的显示待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+                    "真机确认：1.5.3 (60) 灵动岛卡片不再裁切，但卡片偏小、四周黑色留白偏多；1.5.4 (61) 已缩小灵动岛内容边距、加大卡片内边距和圆角，让灰色卡片更贴合黑色区域。其余场景与长标题显示继续待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
                 ]),
             ]),
         // 1.5.2 (59): 灵动岛卡片信息风排版；锁屏和图标保持不变.
