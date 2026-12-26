@@ -77,7 +77,11 @@ jobs:
           # 1.7 Beta (user): the welcome page enters the workspace through a vertical swipe only
           # (SwiftUI DragGesture — never a UIKit gesture recognizer; horizontal drags stay with the
           # account card pager). 1.7 Beta 2 removed the entry button and added the blurred orb.
+          # 1.7 Beta 3: both swipe directions collapse toward the island centre while the drag itself
+          # drives the blur and the orb (no directional page offset).
           grep -q "DragGesture" ios/uXueScript/Welcome/WelcomeView.swift
+          grep -q "distance: abs(dy)" ios/uXueScript/Welcome/WelcomeView.swift
+          if grep -nE "dragTranslation|dragFollow" ios/uXueScript/Welcome/WelcomeView.swift ios/uXueScript/Welcome/AppLayer.swift; then exit 1; fi
           grep -q "上滑进入" ios/uXueScript/Welcome/WelcomeView.swift
           grep -q "WelcomeTodaySummary(" ios/uXueScript/Welcome/WelcomeView.swift
           grep -q "islandOrb" ios/uXueScript/Welcome/WelcomeView.swift

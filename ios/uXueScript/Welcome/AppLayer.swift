@@ -123,9 +123,9 @@ enum PageRevealTiming {
     static let maxDelay: TimeInterval = 0.2
     /// Duration of each element's animation (`.smooth`, no bounce).
     static let duration: TimeInterval = 0.3
-    /// Extra start delay when the page is entered from the welcome area, so its cards come in
-    /// once the welcome has mostly faded (`LayerTiming.toWorkspace`).
-    static let afterWelcome: TimeInterval = 0.08
+    /// 1.7 Beta 3: the welcome hands off immediately, so the entrance overlaps the layer fade
+    /// instead of waiting for it (was 0.08 s).
+    static let afterWelcome: TimeInterval = 0
     static let cardOffset: CGFloat = 14
     static let cardScale: CGFloat = 0.985
     static let rowOffset: CGFloat = 6
@@ -253,8 +253,8 @@ extension RevealTiming {
 
 /// Layer cross-fade durations (unit-tested).
 enum LayerTiming {
-    /// Welcome → workspace: fast ease-out fade of the welcome.
-    static let toWorkspace: TimeInterval = 0.26
+    /// Welcome → workspace: fast ease-out fade of the welcome (1.7 Beta 3: 0.22 s).
+    static let toWorkspace: TimeInterval = 0.22
     /// Workspace → welcome.
     static let toWelcome: TimeInterval = 0.32
     /// A page left for the welcome area is reset once the welcome covers it.
@@ -498,38 +498,39 @@ enum WelcomeEntry {
     static let swipeThreshold: CGFloat = 84
     /// A quick flick commits even when the finger stopped short.
     static let predictedThreshold: CGFloat = 220
-    /// The furthest progress a finger drag previews; the release spring takes it the rest of the way.
-    static let maxDragProgress: CGFloat = 0.36
-    /// How much the page follows the finger before the release.
-    static let dragFollow: CGFloat = 0.42
+    /// The furthest progress a finger drag previews; the release takes it the rest of the way.
+    /// 1.7 Beta 3: far enough that the drag itself forms the blurred orb at the island.
+    static let maxDragProgress: CGFloat = 0.70
     /// At progress 1 the page has shrunk to roughly a Dynamic Island sized capsule.
     static let horizontalCollapse: CGFloat = 0.86
     static let verticalCollapse: CGFloat = 0.955
-    /// Base collapse duration (标准, 舒缓 off); `calm` / speed scale it through `MotionTiming`.
-    static let collapseDurationBase: TimeInterval = 0.42
-    static let springResponseBase: TimeInterval = 0.4
+    /// Base collapse duration (标准, 舒缓 off); `calm` / speed scale it.
+    static let collapseDurationBase: TimeInterval = 0.26
+    static let springResponseBase: TimeInterval = 0.3
     /// Progressive blur as the page recedes into the island (0 → `maxBlur`).
     static let maxBlur: Double = 18
-    /// The soft orb takes over in the last stretch and melts into the Dynamic Island.
-    static let orbStart: Double = 0.56
-    static let orbMeltStart: Double = 0.86
+    /// The soft orb forms during the drag and melts into the Dynamic Island at the end.
+    static let orbStart: Double = 0.26
+    static let orbFull: Double = 0.46
+    static let orbMeltStart: Double = 0.80
 
     static func shouldEnter(translation: CGFloat, predicted: CGFloat) -> Bool {
         abs(translation) >= swipeThreshold || abs(predicted) >= predictedThreshold
     }
 
-    /// Preview progress from finger distance: slow start, capped before the commit threshold range.
+    /// Preview progress from finger distance: responds early, so the blur and the orb start moving
+    /// while the finger is still down; both swipe directions use the same distance.
     static func dragProgress(distance: CGFloat) -> CGFloat {
         let d = max(0, distance)
-        let normalized = min(1, d / 420)
-        return maxDragProgress * CGFloat(pow(Double(normalized), 1.15))
+        let normalized = min(1, d / 240)
+        return maxDragProgress * CGFloat(pow(Double(normalized), 0.92))
     }
 
     /// The drifting background gives way to the shared background underneath only once the page
     /// has mostly shrunk, so the workspace does not show through during the open part of the drag.
     static func backgroundFade(progress: CGFloat) -> Double {
         let p = min(1, max(0, Double(progress)))
-        let start = 0.58, end = 0.92
+        let start = 0.46, end = 0.88
         if p <= start { return 0 }
         if p >= end { return 1 }
         let t = (p - start) / (end - start)
@@ -539,21 +540,21 @@ enum WelcomeEntry {
     /// Page content stays visible until it is close to the island, then fades into the capsule.
     static func fade(progress: CGFloat) -> Double {
         let p = min(1, max(0, Double(progress)))
-        if p <= 0.72 { return 0 }
-        return (p - 0.72) / 0.28
+        if p <= 0.58 { return 0 }
+        return min(1, (p - 0.58) / 0.36)
     }
 
     /// Blur grows with the collapse: the page softens as it shrinks toward the island.
     static func blur(progress: CGFloat) -> Double {
         let p = min(1, max(0, Double(progress)))
-        return maxBlur * pow(p, 1.6)
+        return maxBlur * pow(p, 1.05)
     }
 
     /// The blurred orb fades in as the page gathers at the island, then melts away at the end.
     static func orbOpacity(progress: Double) -> Double {
         let p = min(1, max(0, progress))
         if p <= orbStart { return 0 }
-        if p < 0.74 { return (p - orbStart) / (0.74 - orbStart) }
+        if p < orbFull { return (p - orbStart) / (orbFull - orbStart) }
         if p <= orbMeltStart { return 1 }
         return max(0, 1 - (p - orbMeltStart) / (1 - orbMeltStart))
     }
@@ -570,20 +571,21 @@ enum WelcomeEntry {
         return 0.88 - 0.46 * t
     }
 
-    /// Extra blur in the final melt so the orb dissolves softly into the island.
+    /// Soft edge while the orb forms, then extra blur in the final melt into the island.
     static func orbBlur(progress: Double) -> Double {
         let p = min(1, max(0, progress))
-        if p <= orbMeltStart { return 0 }
-        return 10 * (p - orbMeltStart) / (1 - orbMeltStart)
+        guard p > orbStart else { return 0 }
+        let melt = p <= orbMeltStart ? 0 : (p - orbMeltStart) / (1 - orbMeltStart)
+        return 2.5 + 8 * melt
     }
 
     static func collapseDuration(calm: Bool, speed: Double) -> TimeInterval {
-        let base = MotionTiming.duration(collapseDurationBase, calm: calm, speed: speed)
-        return min(1.0, max(0.26, base))
+        let base = collapseDurationBase * (calm ? 1.12 : 1) * speed
+        return min(0.5, max(0.18, base))
     }
 
     static func springResponse(calm: Bool, speed: Double) -> TimeInterval {
-        let base = MotionTiming.duration(springResponseBase, calm: calm, speed: speed)
-        return min(0.8, max(0.24, base))
+        let base = springResponseBase * (calm ? 1.1 : 1) * speed
+        return min(0.6, max(0.2, base))
     }
 }

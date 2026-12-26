@@ -50,8 +50,8 @@ struct WelcomeView: View {
 
     // Entry gesture / island collapse.
     @State private var entryProgress: CGFloat = 0
-    @State private var dragTranslation: CGFloat = 0
     @State private var dragAxis: Axis?
+    @State private var thresholdHaptic = false
     @State private var entering = false
     @State private var entryGeneration = 0
 
@@ -91,7 +91,6 @@ struct WelcomeView: View {
                         .scaleEffect(x: 1 - WelcomeEntry.horizontalCollapse * entryProgress,
                                      y: 1 - WelcomeEntry.verticalCollapse * entryProgress,
                                      anchor: anchor)
-                        .offset(y: dragTranslation * WelcomeEntry.dragFollow)
                         .blur(radius: WelcomeEntry.blur(progress: entryProgress))
                         .opacity(contentOpacity)
                         .allowsHitTesting(!entering)
@@ -162,21 +161,23 @@ struct WelcomeView: View {
         VStack(spacing: 0) {
             hero
             accountRow
-                .padding(.top, 18)
+                .padding(.top, 14)
                 .modifier(float(3))
             cards
-                .padding(.top, 12)
+                .padding(.top, 16)
                 .modifier(float(4))
-            dots
-                .frame(maxWidth: .infinity)
-                .padding(.top, 11)
-                .modifier(float(5))
-            Spacer(minLength: 10)
+            if app.accounts.count > 1 {
+                dots
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 12)
+                    .modifier(float(5))
+            }
+            Spacer(minLength: 18)
             bottomBar
                 .modifier(float(6))
         }
         .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.bottom, 6)
     }
 
     /// A soft glass orb at the island landing point: the blurred, shrinking page is gathered into
@@ -339,34 +340,34 @@ struct WelcomeView: View {
                         // Off the current layout pass (never in the first frame's update).
                         DispatchQueue.main.async { spot.midY = value }
                     }
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Circle()
                         .fill(.tint)
-                        .frame(width: 5, height: 5)
+                        .frame(width: 4.5, height: 4.5)
                     Text(WelcomeClock.dateLine(context.date))
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color.primary.opacity(0.66))
                         .monospacedDigit()
                 }
-                .padding(.horizontal, 13)
-                .frame(height: 29)
+                .padding(.horizontal, 12)
+                .frame(height: 27)
                 .glassCapsule()
-                .padding(.top, 2)
+                .padding(.top, 4)
                 .modifier(float(1))
-                VStack(alignment: .center, spacing: 2) {
+                VStack(alignment: .center, spacing: 1) {
                     Text(greeting.first)
                     if let second = greeting.second {
                         Text(second)
                     }
                 }
-                .font(.system(size: 17.5, weight: .medium))
+                .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Color.primary.opacity(0.62))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.75)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 24)
-                .padding(.top, 15)
+                .padding(.top, 12)
                 .accessibilityElement(children: .combine)
                 // 1.2 Beta (30): 「灵动文字动画」 — the greeting's glyphs rise and sharpen one by one.
                 .livelyText(delay: 0.3)
@@ -431,14 +432,14 @@ struct WelcomeView: View {
         let zero = countFromZero && animations
         return TimelineView(.everyMinute) { context in
             ScrollView(.horizontal) {
-                LazyHStack(spacing: 12) {
+                LazyHStack(spacing: 14) {
                     ForEach(app.accounts) { account in
                         Group {
                             if let session = app.sessions[account.id] {
                                 WelcomeTodaySummary(session: session, now: context.date, zero: zero, title: "今天")
-                                    .padding(18)
+                                    .padding(20)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .glassCard(cornerRadius: 28)
+                                    .glassCard(cornerRadius: 30)
                             } else {
                                 Color.clear.frame(height: 1)
                             }
@@ -454,11 +455,12 @@ struct WelcomeView: View {
                 }
                 .scrollTargetLayout()
             }
-            .contentMargins(.horizontal, 18, for: .scrollContent)
+            .contentMargins(.horizontal, 20, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $page)
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -479,30 +481,30 @@ struct WelcomeView: View {
     // MARK: Bottom
 
     private var bottomBar: some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 7) {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.up")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 10.5, weight: .bold))
                 Text("上滑进入")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
             }
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary.opacity(0.78))
             .accessibilityHidden(true)
 
             HStack(spacing: 6) {
                 PulseDot(color: app.keepAliveEnabled ? Color.green : Color.secondary, animated: animations && app.keepAliveEnabled)
-                    .frame(width: 8, height: 8)
+                    .frame(width: 6, height: 6)
                 Text("后台保活 · \(app.keepAliveEnabled ? "已开启" : "已关闭")")
                 Text("·")
                 Text("v\(AppInfo.displayVersion)")
             }
-            .font(.system(size: 10.5, weight: .medium))
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.tertiary)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
         }
-        .padding(.horizontal, 18)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 2)
     }
 
     // MARK: Gesture + island collapse
@@ -520,11 +522,17 @@ struct WelcomeView: View {
                 }
                 guard dragAxis == .vertical else { return }
                 let dy = value.translation.height
-                dragTranslation = max(-170, min(170, dy))
+                // Up or down, the page only ever collapses toward the island's centre.
                 entryProgress = WelcomeEntry.dragProgress(distance: abs(dy))
+                let passed = WelcomeEntry.shouldEnter(translation: dy, predicted: dy)
+                if passed != thresholdHaptic {
+                    thresholdHaptic = passed
+                    if passed { UXSHaptic.play(.light) }
+                }
             }
             .onEnded { value in
-                guard !entering else { dragAxis = nil; return }
+                defer { dragAxis = nil; thresholdHaptic = false }
+                guard !entering else { return }
                 if dragAxis == .vertical {
                     let dy = value.translation.height
                     let predicted = value.predictedEndTranslation.height
@@ -535,7 +543,6 @@ struct WelcomeView: View {
                         cancelEntry()
                     }
                 }
-                dragAxis = nil
             }
     }
 
@@ -553,11 +560,12 @@ struct WelcomeView: View {
         }
         entryGeneration += 1
         let generation = entryGeneration
-        withAnimation(.spring(response: entryDuration, dampingFraction: 0.86)) {
-            dragTranslation = 0
+        withAnimation(.smooth(duration: entryDuration)) {
             entryProgress = 1
         }
-        let wait = entryDuration + 0.03
+        // Two frames after release: the progress page has been laid out behind the still-covering
+        // welcome, so its fade starts right away and overlaps the orb's melt.
+        let wait = 0.035
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
             MainActor.assumeIsolated {
                 guard generation == entryGeneration, layer.layer == .welcome else { return }
@@ -571,7 +579,6 @@ struct WelcomeView: View {
         withAnimation(reduceMotion ? .easeOut(duration: 0.18)
                                   : .spring(response: WelcomeEntry.springResponse(calm: calm, speed: speed.scale),
                                             dampingFraction: 0.78)) {
-            dragTranslation = 0
             entryProgress = 0
         }
     }
@@ -588,23 +595,23 @@ private struct AccountChip: View {
 
     var body: some View {
         let running = session.liveSnapshot.running
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             Text("\(number)")
-                .font(.system(size: 11.5, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 25, height: 25)
+                .frame(width: 23, height: 23)
                 .background(
                     Circle().fill(.tint)
                         .shadow(color: Color.accentColor.opacity(0.32), radius: 5, y: 3)
                 )
             Text(label)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             HStack(spacing: 5) {
-                PulseDot(color: running ? Color.green : Color.secondary, animated: animatePulse && running, diameter: 6)
+                PulseDot(color: running ? Color.green : Color.secondary, animated: animatePulse && running, diameter: 5.5)
                 Text(running ? "运行中" : "空闲")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(running ? Color.green : Color.secondary)
                     .contentTransition(.opacity)
             }
@@ -615,8 +622,8 @@ private struct AccountChip: View {
             }
         }
         .padding(.leading, 5)
-        .padding(.trailing, 12)
-        .frame(height: 36)
+        .padding(.trailing, 11)
+        .frame(height: 34)
         .glassCapsule()
         .animation(animatePulse ? .snappy : nil, value: running)
     }
@@ -662,8 +669,8 @@ private struct WelcomeClockFace: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 100, weight: .semibold, design: .rounded))
-            .tracking(-2)
+            .font(.system(size: 84, weight: .semibold, design: .rounded))
+            .tracking(-1.5)
             .monospacedDigit()
             .minimumScaleFactor(0.5)
             .lineLimit(1)

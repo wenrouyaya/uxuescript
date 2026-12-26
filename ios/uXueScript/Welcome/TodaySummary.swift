@@ -129,7 +129,7 @@ private struct ProgressBar: View {
                     .frame(width: geo.size.width * min(1, max(0, value)))
             }
         }
-        .frame(height: 6)
+        .frame(height: 7)
         .animation(.snappy, value: value)
     }
 }
@@ -162,64 +162,67 @@ struct WelcomeTodaySummary: View {
         let fraction = total > 0 ? min(1, max(0, Double(done) / Double(total))) : 0
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(title)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 17, weight: .bold))
                 Spacer(minLength: 8)
                 Text(weekdayText)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.primary.opacity(0.07)))
             }
 
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     durationValue(minutes)
                     Text("学习时长")
-                        .font(.footnote)
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                VStack(spacing: 3) {
+                VStack(spacing: 5) {
                     progressRing(fraction: fraction, percent: progressPercent(total: total, fraction: fraction))
                     Text("课程进度")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.tertiary)
                 }
             }
-            .padding(.top, 9)
+            .padding(.top, 14)
 
             Divider()
-                .padding(.top, 9)
+                .padding(.top, 14)
 
             HStack(spacing: 0) {
                 stat(value: zero ? 0 : stats.chapters, unit: "节", caption: "完成章节")
                 Rectangle()
                     .fill(Color.primary.opacity(0.09))
-                    .frame(width: 1, height: 30)
-                    .padding(.horizontal, 16)
+                    .frame(width: 1, height: 34)
+                    .padding(.horizontal, 18)
                 stat(value: zero ? 0 : stats.questions, unit: "道", caption: "自动答题")
             }
-            .padding(.vertical, 10)
+            .padding(.vertical, 13)
 
             Divider()
 
             courseBlock(running: running, course: course, chapterTitle: chapterTitle,
                         done: done, total: total, fraction: fraction)
-                .padding(.top, 11)
+                .padding(.top, 14)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func number(_ n: Int) -> some View {
         Text("\(n)")
-            .font(.system(size: 44, weight: .semibold, design: .rounded))
+            .font(.system(size: 50, weight: .semibold, design: .rounded))
             .monospacedDigit()
             .contentTransition(.numericText())
     }
 
     private func unit(_ text: String) -> Text {
         Text(text)
-            .font(.system(size: 14.5, weight: .semibold))
+            .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(.secondary)
     }
 
@@ -244,15 +247,15 @@ struct WelcomeTodaySummary: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text("\(value)")
-                    .font(.system(size: 23, weight: .semibold, design: .rounded))
+                    .font(.system(size: 25, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                 Text(u)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
             Text(caption)
-                .font(.footnote)
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -266,20 +269,20 @@ struct WelcomeTodaySummary: View {
     private func progressRing(fraction: Double, percent: String) -> some View {
         ZStack {
             Circle()
-                .stroke(Color.primary.opacity(0.10), lineWidth: 5.5)
+                .stroke(Color.primary.opacity(0.10), lineWidth: 6)
             Circle()
                 .trim(from: 0, to: max(0.001, fraction))
                 .stroke(LinearGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.55)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing),
-                        style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
+                        style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.smooth(duration: 0.6), value: fraction)
             Text(percent)
-                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .font(.system(size: 13.5, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .contentTransition(.numericText())
         }
-        .frame(width: 56, height: 56)
+        .frame(width: 64, height: 64)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("课程进度 \(percent)")
     }
@@ -287,7 +290,7 @@ struct WelcomeTodaySummary: View {
     @ViewBuilder
     private func courseBlock(running: Bool, course: String, chapterTitle: String, done: Int, total: Int, fraction: Double) -> some View {
         let empty = course.isEmpty && chapterTitle.isEmpty && total == 0
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if running {
                     Circle()
@@ -296,30 +299,31 @@ struct WelcomeTodaySummary: View {
                         .shadow(color: Color.green.opacity(0.5), radius: 3)
                 }
                 Text(running ? "正在学习" : (empty ? "还没有学习记录" : "上次停在"))
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(running ? Color.green : Color.secondary)
                 Spacer(minLength: 8)
                 if total > 0 {
                     Text("章节 \(done)/\(total)")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.tertiary)
                         .monospacedDigit()
                 }
             }
             if empty {
                 Text(running ? "正在读取课程进度…" : "在「课程」页点「进入课程」")
-                    .font(.footnote)
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             } else {
                 Text([course, chapterTitle].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 14, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.82)
+                    .fixedSize(horizontal: false, vertical: true)
                 if total > 0 {
                     ProgressBar(value: fraction)
-                        .padding(.top, 5)
+                        .padding(.top, 9)
                 }
             }
         }

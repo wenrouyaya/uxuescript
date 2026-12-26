@@ -399,7 +399,8 @@ do {
     expect(PageRevealTiming.rowDelay(section: -1, row: -5) == PageRevealTiming.rowLead, "negative indices clamp")
     expect(PageRevealTiming.total <= 0.5, "whole entrance ≤ 0.5 s (build 12)")
     expect(PageRevealTiming.total + PageRevealTiming.afterWelcome <= 0.6, "entrance from the welcome ≤ 0.6 s")
-    expect(PageRevealTiming.afterWelcome < LayerTiming.toWorkspace, "cards start while the welcome finishes fading")
+    expect(PageRevealTiming.afterWelcome == 0, "cards start while the welcome finishes fading")
+    expect(LayerTiming.toWorkspace <= 0.22, "welcome fades out fast enough for the hand-off")
     expect(LayerTiming.toWorkspace <= 0.3, "welcome fades out fast (no clock ghost over 进度)")
     expect(LayerTiming.hideUnderWelcome > LayerTiming.toWelcome, "page reset only once the welcome covers it")
     // 「动画速度」 scaling (build 12).
@@ -527,14 +528,20 @@ do {
     expect(WelcomeEntry.fade(progress: 0) == 0 && WelcomeEntry.fade(progress: 1) == 1, "收拢末段才淡出")
     expect(WelcomeEntry.blur(progress: 0) == 0 && WelcomeEntry.blur(progress: 1) == WelcomeEntry.maxBlur, "收拢渐进模糊")
     expect(WelcomeEntry.blur(progress: 0.7) > WelcomeEntry.blur(progress: 0.3), "模糊随收拢加深")
-    expect(WelcomeEntry.orbOpacity(progress: 0.5) == 0 && WelcomeEntry.orbOpacity(progress: 0.8) == 1
-           && WelcomeEntry.orbOpacity(progress: 1) == 0, "模糊小球在末段融入灵动岛")
+    let dragToThreshold = WelcomeEntry.dragProgress(distance: WelcomeEntry.swipeThreshold)
+    expect(dragToThreshold >= WelcomeEntry.orbStart, "拖到阈值时小球已经成形")
+    expect(WelcomeEntry.blur(progress: dragToThreshold) > 0, "拖动过程中实时模糊")
+    expect(WelcomeEntry.orbOpacity(progress: 0.2) == 0 && WelcomeEntry.orbOpacity(progress: 0.5) == 1
+           && abs(WelcomeEntry.orbOpacity(progress: 0.9) - 0.5) < 1e-9
+           && WelcomeEntry.orbOpacity(progress: 1) == 0,
+           "模糊小球拖动中显现，末段融入灵动岛")
     expect(WelcomeEntry.orbScale(progress: 1) < WelcomeEntry.orbScale(progress: 0.8), "小球融入时收小")
     expect(WelcomeEntry.orbBlur(progress: 1) > WelcomeEntry.orbBlur(progress: 0.8), "融入时柔化")
     expect(WelcomeEntry.backgroundFade(progress: 0) == 0 && WelcomeEntry.backgroundFade(progress: 1) == 1, "背景让位给共享背景")
     expect(WelcomeEntry.collapseDuration(calm: true, speed: 1) > WelcomeEntry.collapseDuration(calm: false, speed: 1),
            "舒缓节奏拉长收拢")
-    expect(WelcomeEntry.collapseDuration(calm: false, speed: 1) <= 0.6, "收拢不长于 0.6 s")
+    expect(WelcomeEntry.collapseDuration(calm: false, speed: 1) <= 0.35, "收拢快速完成")
+    expect(WelcomeEntry.collapseDuration(calm: true, speed: 1) <= 0.35, "舒缓模式下松手收拢也不拖沓")
 }
 
 // Build 16: 设置 → 课程 sliders.
@@ -700,8 +707,8 @@ do {
 do {
     // 版本更新历史：1.6.1 起校验结构与事实约束。
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...72).reversed()), "every build 72 → 1, newest first")
-    expect(ReleaseHistory.current.build == 72 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.7 Beta 2 (72)")
+    expect(all.map(\.build) == Array((1...73).reversed()), "every build 73 → 1, newest first")
+    expect(ReleaseHistory.current.build == 73 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.7 Beta 3 (73)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 1 && release.notes.count <= 7, "build \(release.build) has summary lines")
@@ -729,13 +736,21 @@ do {
     expect(all.first { $0.build == 26 }?.commit == "9810f1c" && all.first { $0.build == 26 }?.title == "1.1 (26)", "b26 is 1.1 (26)")
     expect(all.first { $0.build == 31 }?.commit == "11f00b7" && all.first { $0.build == 37 }?.version == "1.3 Beta", "b31 / b37 metadata")
     expect(all.first { $0.build == 38 }?.sections.first { $0.kind == .upstream }?.title == "同步上游 v2.6.1", "b38 upstream heading")
-    let b72 = ReleaseHistory.current
+    let b73 = ReleaseHistory.current
+    expect(b73.build == 73 && b73.title == "1.7 Beta 3 (73)" && b73.version == "1.7 Beta 3" && b73.commit == "e48e567", "b73 is 1.7 Beta 3 (73)")
+    let b73Text = (b73.notes + b73.sections.flatMap(\.items)).joined()
+    for phrase in ["欢迎页", "锁屏", "今日大卡片", "实时", "模糊", "小球", "灵动岛", "上滑", "下滑"] {
+        expect(b73Text.contains(phrase), "b73 describes \(phrase)")
+    }
+    expect(!b73Text.contains("你") && !b73Text.contains("我们") && !b73Text.contains("正式版"), "b73 wording")
+    let b72 = all.first { $0.build == 72 }!
     expect(b72.build == 72 && b72.title == "1.7 Beta 2 (72)" && b72.version == "1.7 Beta 2" && b72.commit == "f5920e3", "b72 is 1.7 Beta 2 (72)")
     let b72Text = (b72.notes + b72.sections.flatMap(\.items)).joined()
     for phrase in ["欢迎页", "模糊", "小球", "灵动岛", "上滑"] {
         expect(b72Text.contains(phrase), "b72 describes \(phrase)")
     }
     expect(!b72Text.contains("你") && !b72Text.contains("我们") && !b72Text.contains("正式版"), "b72 wording")
+    expect(b72.items(.known).joined().contains("1.7 Beta 3 (73)"), "b72 names the build that fixed its known issues")
     let b71 = all.first { $0.build == 71 }!
     expect(b71.build == 71 && b71.title == "1.7 Beta (71)" && b71.version == "1.7 Beta" && b71.commit == "dee48aa", "b71 is 1.7 Beta (71)")
     expect(b71.items(.known).joined().contains("1.7 Beta 2 (72)"), "b71 names the build that fixed its known issues")
@@ -754,6 +769,7 @@ do {
     expect(!b70Text.contains("文案"), "b70 does not expose copy rewrite")
     expect(ReleaseHistory.displayVersion(marketing: "1.7", build: "71") == "1.7 Beta (71)", "display 1.7 Beta (71)")
     expect(ReleaseHistory.displayVersion(marketing: "1.7", build: "72") == "1.7 Beta 2 (72)", "display 1.7 Beta 2 (72)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.7", build: "73") == "1.7 Beta 3 (73)", "display 1.7 Beta 3 (73)")
     expect(ReleaseHistory.displayVersion(marketing: "1.6.2", build: "70") == "1.6.2 (70)", "display 1.6.2 (70)")
     // 已知问题：未获真机确认的条目继续保留真实状态。
     expect(all.first { $0.build == 67 }?.items(.known).joined().contains("待真机确认") == true, "b67 known issue keeps pending state")
