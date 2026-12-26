@@ -77,6 +77,7 @@ struct WelcomeView: View {
     var body: some View {
         GeometryReader { geo in
             let anchor = collapseAnchor(geo)
+            let islandY = 30 - geo.frame(in: .global).minY
             let p = Double(entryProgress)
             let contentOpacity = 1 - WelcomeEntry.fade(progress: entryProgress)
             ZStack(alignment: .top) {
@@ -100,6 +101,7 @@ struct WelcomeView: View {
                             .scaleEffect(WelcomeEntry.orbScale(progress: p))
                             .blur(radius: WelcomeEntry.orbBlur(progress: p))
                             .opacity(WelcomeEntry.orbOpacity(progress: p))
+                            .position(x: geo.size.width / 2, y: islandY)
                             .allowsHitTesting(false)
                     }
                 }
@@ -196,8 +198,6 @@ struct WelcomeView: View {
             .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
             .frame(width: 58, height: 58)
             .shadow(color: Color.accentColor.opacity(0.42), radius: 18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.top, -20)
     }
 
     // MARK: Intro (欢迎回来)
