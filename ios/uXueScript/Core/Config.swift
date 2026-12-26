@@ -171,7 +171,7 @@ struct WelcomeConfig: Codable, Equatable {
     var pageAnimations: Bool = true
     /// 「动画速度」 of the entrances: 快 / 标准 / 柔和 (build 12; missing or unknown → 标准).
     var animationSpeed: AnimationSpeed = .standard
-    /// 1.7 Beta 5: 「变球速度」 of the welcome swipe — 更快 / 标准 / 更慢 (default 标准).
+    /// 1.7 Beta 5: 「欢迎页收拢速度」 of the welcome swipe — 更快 / 标准 / 更慢 (default 标准).
     var orbSpeed: WelcomeOrbSpeed = .standard
     /// 「背景配色」 of the welcome area and the non-web pages (build 12; missing or unknown → 随时间).
     var background: BackgroundPreset = .timeOfDay

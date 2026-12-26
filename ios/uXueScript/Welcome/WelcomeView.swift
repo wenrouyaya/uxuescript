@@ -54,7 +54,7 @@ struct WelcomeView: View {
     @State private var dragOffset: CGFloat = 0
     /// Offset from the page centre to the Dynamic Island centre (set once from geometry).
     @State private var islandOffset: CGFloat = -420
-    /// Welcome page height (safe area), used to scale the 「变球速度」 drag distance.
+    /// Welcome page height (safe area), used to scale the 「欢迎页收拢速度」 drag distance.
     @State private var pageHeight: CGFloat = 760
     @State private var dragAxis: Axis?
     @State private var thresholdHaptic = false
@@ -73,7 +73,7 @@ struct WelcomeView: View {
         WelcomeEntry.collapseDuration(calm: calm, speed: speed.scale)
     }
     private var orbSpeed: WelcomeOrbSpeed { app.config.welcome.orbSpeed }
-    /// Drag distance (pt) for full condensation, per 「变球速度」; upward and downward swipes use
+    /// Drag distance (pt) for full condensation, per 「欢迎页收拢速度」; upward and downward swipes use
     /// the same symmetric distance.
     private var fullDragDistance: CGFloat {
         min(520, max(170, pageHeight * orbSpeed.fullDistanceFraction))

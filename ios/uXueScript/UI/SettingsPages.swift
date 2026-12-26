@@ -488,9 +488,9 @@ struct WelcomeSettingsPage: View {
                 .buttonStyle(.plain)
                 .simultaneousGesture(TapGesture().onEnded { waveReplay &+= 1 })
                 .iconRow()
-                // 1.7 Beta 5: 「变球速度」 — how far a vertical drag travels before the welcome condenses
+                // 1.7 Beta 5: 「欢迎页收拢速度」 — how far a vertical drag travels before the welcome condenses
                 // into the blurred orb; 更快 / 标准 / 更慢, upward and downward swipes alike.
-                MenuPickerRow("变球速度", selection: Binding(get: { app.config.welcome.orbSpeed }, set: { value in
+                MenuPickerRow("欢迎页收拢速度", selection: Binding(get: { app.config.welcome.orbSpeed }, set: { value in
                     var welcome = app.config.welcome
                     guard welcome.orbSpeed != value else { return }
                     welcome.orbSpeed = value
@@ -500,7 +500,7 @@ struct WelcomeSettingsPage: View {
                         Text(option.title).tag(option)
                     }
                 } label: {
-                    SettingsIcon("变球速度", symbol: SettingsSymbols.symbol("animationSpeed"), color: .teal)
+                    SettingsIcon("欢迎页收拢速度", symbol: SettingsSymbols.symbol("animationSpeed"), color: .teal)
                 }
                 .iconRow()
                 // Build 19: one row (name + small swatch); tap → the grouped theme previews open inline.

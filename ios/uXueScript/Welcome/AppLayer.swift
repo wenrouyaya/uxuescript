@@ -204,7 +204,7 @@ enum UXSTopTiming {
     }
 }
 
-/// 1.7 Beta 5: 「变球速度」 (设置 → 欢迎区与外观) — how far a vertical drag travels before the
+/// 1.7 Beta 5: 「欢迎页收拢速度」 (设置 → 欢迎区与外观) — how far a vertical drag travels before the
 /// welcome page condenses into the blurred orb. The three levels differ clearly: the drag distance
 /// is a fraction of the page height, applied symmetrically to upward and downward swipes.
 enum WelcomeOrbSpeed: String, Codable, CaseIterable, Identifiable {
