@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6, 64: 1.5.7 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 64 { return "1.5.7" }
         if build >= 63 { return "1.5.6" }
         if build >= 62 { return "1.5.5" }
         if build >= 61 { return "1.5.4" }
@@ -109,6 +110,25 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.5.7 (64): AI 设置抽屉展开时，内容行图标从上方落下；保留原有图标和分部件动画.
+        BuildRelease(
+            build: 64, date: "2026-12-26", commit: "558c8c2",
+            notes: [
+                "AI 设置抽屉点开后，展开区域里的行图标会从上方落进位置，带一点回弹，并按行错开起步",
+                "原有图标和分部件动画都保留，只在外面加了一层下落；抽屉标题图标不跟着落",
+                "关闭「图标动效」「全部动画」或开启「减弱动态效果」时保持静止；行高、布局和其他页面图标不变",
+                "版本号升到 1.5.7 (64)",
+            ],
+            sections: [
+                ReleaseSection(kind: .improved, items: [
+                    "AI 设置五个抽屉（答题方式、服务商与模型、接口与 API Key、并发与批量、本地答案缓存）展开后，内容行图标的徽标从上方 16 pt 落回原位，使用带轻微回弹的弹簧，并按标题错开 0–0.14 秒起步。",
+                    "没有重画图标：现有圆角徽标都适合整体下落，内部仍播放各自的分部件动画；只给徽标加位移，不改变行高、文字位置和点击区域。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "AI 设置抽屉图标下落动效待真机确认；1.5.6 (63) 灵动岛恢复默认安全区后的显示仍待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+                ]),
+            ]),
+        ),
         // 1.5.6 (63): 灵动岛贴合边缘会触发系统裁切；恢复 1.5.3 真机验证过的默认边距和安全区，宁可小一点.
         BuildRelease(
             build: 63, date: "2026-12-26", commit: "51e25c6",

@@ -23,6 +23,11 @@ struct SettingsIcon: View {
     /// carries the recognition instead of a glowing background. Geometry, animation, timing and
     /// the 60 % visibility gate stay untouched.
     @Environment(\.colorScheme) private var colorScheme
+    /// 1.5.7 (64): AI 设置抽屉展开时，内容行图标从上方落进位置；只影响图标本身，不改行高和布局。
+    @Environment(\.features) private var features
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @State private var dropSettled = false
+    @State private var dropToken = 0
 
     init(_ title: String, symbol: String, color: Color = .blue, replay: Int = 0, iconKey: String? = nil) {
         self.title = title
@@ -30,6 +35,38 @@ struct SettingsIcon: View {
         self.color = color
         self.replay = replay
         self.iconKey = iconKey
+    }
+
+    /// 1.5.7 (64): 只有 AI 设置抽屉展开后的内容行图标才下落；标题行（iconKey == "header"）仍走
+    /// 原有 replay，不跟着落。减弱动态效果 / 「全部动画」关掉 / 「图标动效」关掉时保持静止。
+    private var dropEnabled: Bool {
+        drawerReplay > 0 && iconKey != "header"
+            && features.motion(\.settingsIconMotion, reduceMotion: systemReduceMotion)
+    }
+
+    private var dropOffset: CGFloat { dropEnabled && !dropSettled ? -16 : 0 }
+
+    /// 同一个抽屉里的图标按标题错开一点起步，落下时不要齐刷刷一块砸下来。
+    private var dropDelay: Double {
+        guard dropEnabled else { return 0 }
+        let hash = title.unicodeScalars.reduce(UInt32(0)) { ($0 &* 31 &+ $1.value) & 0x7fffffff }
+        return Double(hash % 5) * 0.035
+    }
+
+    private func startDropIfNeeded() {
+        dropToken += 1
+        guard dropEnabled else {
+            dropSettled = true
+            return
+        }
+        dropSettled = false
+        let token = dropToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + dropDelay) {
+            guard token == dropToken else { return }
+            withAnimation(.spring(duration: 0.52, bounce: 0.34)) {
+                dropSettled = true
+            }
+        }
     }
 
     var body: some View {
@@ -50,10 +87,13 @@ struct SettingsIcon: View {
                         .saturation(colorScheme == .dark ? 0.75 : 1)
                         .brightness(colorScheme == .dark ? -0.03 : 0)
                 )
+                .offset(y: dropOffset)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             Text(title)
         }
+        .onAppear { startDropIfNeeded() }
+        .onChange(of: drawerReplay) { _, _ in startDropIfNeeded() }
     }
 }
 
