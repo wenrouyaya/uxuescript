@@ -108,7 +108,7 @@ private struct CourseCoverContent: View {
                         .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 2))
                     tiles
                         .revealItem(.card, delay: PageRevealTiming.cardDelay(section: 3))
-                    Text("网页在后台照常加载，点「进入课程」直接接着学")
+                    Text("网页后台持续加载 · 点「进入课程」即刻衔接")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -510,9 +510,9 @@ private struct CourseCoverContent: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("还没有学习记录")
+                    Text("暂无学习记录")
                         .font(.title2.weight(.bold))
-                    Text("点「进入课程」，在网页里打开课程章节，这里就会记下学到哪儿。")
+                    Text("进入课程并打开章节，学习进度将在此自动落位。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

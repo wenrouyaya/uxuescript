@@ -73,7 +73,7 @@ struct AccountSettingsPage: View {
                 do { try app.close(account.id) } catch { self.error = Solver.describe(error) }
             }
         } message: { _ in
-            Text("这个账号会退出登录，网页数据一并删掉；正在跑的任务也会停，删了就回不来。")
+            Text("账号将退出登录 · 网页数据与运行任务一并清除，操作不可恢复。")
         }
         .alert("账号备注", isPresented: Binding(get: { noting != nil }, set: { if !$0 { noting = nil } })) {
             TextField("例如：我的账号", text: $noteDraft)
@@ -83,7 +83,7 @@ struct AccountSettingsPage: View {
                 noting = nil
             }
         } message: {
-            Text("会显示在欢迎页和课程封面上，代替「账号 N」；留空还是显示「账号 N」。")
+            Text("备注将呈现于欢迎页与课程封面，替代默认「账号 N」；留空保持默认。")
         }
         .alert("新建账号", isPresented: $showingNewAccount) {
             TextField("名称", text: $newAccountName)
@@ -595,11 +595,11 @@ struct PrivacySettingsPage: View {
         } message: { action in
             switch action {
             case .clear:
-                Text("所有账号都会退出登录，网页数据清掉，只留下一个新的空账号；其他设置不动。")
+                Text("全部账号退出登录 · 网页数据清空，仅保留一个全新空账号；其他设置不变。")
             case .factory:
-                Text("所有账号、网页数据和设置（包括 API Key）都会清掉并回到默认，免责声明也得重新看、重新同意。")
+                Text("账号、网页数据与全部设置（含 API Key）将清空并恢复默认；免责声明需重新阅读并同意。")
             case .factoryFinal:
-                Text("再确认一次：恢复出厂设置后撤不回来。真要继续吗？")
+                Text("再次确认 · 恢复出厂设置不可撤销，是否继续？")
             }
         }
     }
@@ -608,7 +608,7 @@ struct PrivacySettingsPage: View {
         switch confirmAction {
         case .clear?: return "清除网页数据？"
         case .factory?: return "恢复出厂设置？"
-        case .factoryFinal?: return "真的恢复出厂设置？"
+        case .factoryFinal?: return "确认恢复出厂设置？"
         case nil: return ""
         }
     }

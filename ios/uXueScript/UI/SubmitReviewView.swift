@@ -34,7 +34,7 @@ struct SubmitReviewView: View {
                 .padding(.horizontal, RowMetrics.horizontalPadding + RowMetrics.sideMargin)
                 .revealItem(.text, delay: 0)
                 if !answers.isEmpty {
-                    GlassSection("本软件填好的答案", footer: "选「否」就不会提交，网页上填好的答案会留着，可以逐题核对完自己交。", order: 1) {
+                    GlassSection("本软件填好的答案", footer: "选「否」则不提交，已填答案完整保留，可逐题核对后自行提交。", order: 1) {
                         ForEach(Array(answers.enumerated()), id: \.offset) { _, line in
                             Text(line)
                                 .font(.subheadline)

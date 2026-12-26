@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 70 { return "1.6.2" }
         if build >= 69 { return "1.6.1" }
         if build >= 68 { return "1.6" }
         if build >= 67 { return "1.5.10" }
@@ -115,6 +116,24 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.6.2 (70): 全局说明、介绍与提示文案统一为克制的发布宣传语；免责声明、欢迎语与按钮标签不动.
+        BuildRelease(
+            build: 70, date: "2026-12-26", commit: "45fa6c5",
+            notes: [
+                "信息呈现优化 · 全场景一屏读懂",
+                "应用介绍、使用说明与提示信息完成梳理，关键能力与使用边界更清晰",
+                "既有功能、默认值与交互保持不变",
+                "版本号升到 1.6.2 (70)",
+            ],
+            sections: [
+                ReleaseSection(kind: .improved, items: [
+                    "关于 › 功能介绍、使用说明、设置说明与提示信息完成统一梳理，表述更清晰。",
+                    "原有功能、默认值、风险提示与交互逻辑保持不变。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
+                ]),
+            ]),
         BuildRelease(
             build: 69, date: "2026-12-26", commit: "d724c01",
             notes: [

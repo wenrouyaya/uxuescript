@@ -680,8 +680,8 @@ do {
 do {
     // 版本更新历史：1.6.1 起校验结构与事实约束。
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...69).reversed()), "every build 69 → 1, newest first")
-    expect(ReleaseHistory.current.build == 69 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.6.1 (69)")
+    expect(all.map(\.build) == Array((1...70).reversed()), "every build 69 → 1, newest first")
+    expect(ReleaseHistory.current.build == 70 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.6.2 (70)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 1 && release.notes.count <= 7, "build \(release.build) has summary lines")
@@ -709,18 +709,18 @@ do {
     expect(all.first { $0.build == 26 }?.commit == "9810f1c" && all.first { $0.build == 26 }?.title == "1.1 (26)", "b26 is 1.1 (26)")
     expect(all.first { $0.build == 31 }?.commit == "11f00b7" && all.first { $0.build == 37 }?.version == "1.3 Beta", "b31 / b37 metadata")
     expect(all.first { $0.build == 38 }?.sections.first { $0.kind == .upstream }?.title == "同步上游 v2.6.1", "b38 upstream heading")
-    let b69 = ReleaseHistory.current
-    expect(b69.build == 69 && b69.title == "1.6.1 (69)" && b69.version == "1.6.1" && b69.commit == "d724c01", "b69 is 1.6.1 (69)")
-    let b69Text = (b69.notes + b69.sections.flatMap(\.items)).joined()
-    for phrase in ["一屏读懂", "体验", "默认值"] {
-        expect(b69Text.contains(phrase), "b69 describes \(phrase)")
+    let b70 = ReleaseHistory.current
+    expect(b70.build == 70 && b70.title == "1.6.2 (70)" && b70.version == "1.6.2" && b70.commit == "45fa6c5", "b70 is 1.6.2 (70)")
+    let b70Text = (b70.notes + b70.sections.flatMap(\.items)).joined()
+    for phrase in ["信息呈现", "使用说明", "默认值"] {
+        expect(b70Text.contains(phrase), "b70 describes \(phrase)")
     }
-    expect(!b69Text.contains("你") && !b69Text.contains("我们") && !b69Text.contains("正式版"), "b69 wording")
-    expect(!b69Text.contains("文案"), "b69 does not expose copy rewrite")
-    expect(ReleaseHistory.displayVersion(marketing: "1.6.1", build: "69") == "1.6.1 (69)", "display 1.6.1 (69)")
+    expect(!b70Text.contains("你") && !b70Text.contains("我们") && !b70Text.contains("正式版"), "b70 wording")
+    expect(!b70Text.contains("文案"), "b70 does not expose copy rewrite")
+    expect(ReleaseHistory.displayVersion(marketing: "1.6.2", build: "70") == "1.6.2 (70)", "display 1.6.2 (70)")
     // 已知问题：未获真机确认的条目继续保留真实状态。
     expect(all.first { $0.build == 67 }?.items(.known).joined().contains("待真机确认") == true, "b67 known issue keeps pending state")
-    expect(all.first { $0.build == 69 }?.items(.known).joined().contains("1.5.10 (67)") == true, "b69 carries pending b67 state")
+    expect(all.first { $0.build == 70 }?.items(.known).joined().contains("1.5.10 (67)") == true, "b70 carries pending b67 state")
 }
 
 do {

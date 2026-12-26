@@ -59,9 +59,9 @@ struct AISettingsView: View {
 
         var message: String {
             switch self {
-            case .provider: return "接口地址、模型列表和 API Key 会一起删掉，删了就找不回来。"
-            case .model: return "这个模型会从当前服务商的列表里移除。"
-            case .apiKey: return "当前服务商就没有 API Key 了，重新填好之前 AI 答题用不了。"
+            case .provider: return "服务商将整体移除 · 接口、模型与 API Key 一并清除，操作不可恢复。"
+            case .model: return "模型将退出当前服务商列表，操作不可恢复。"
+            case .apiKey: return "API Key 清空后自动答题暂不可用，重新配置即可恢复。"
             }
         }
     }
@@ -93,7 +93,7 @@ struct AISettingsView: View {
                 Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
                 Button("新建") { addProvider() }
             } message: {
-                Text("自定义接口要兼容 OpenAI Chat Completions 格式（也可以在下面换协议），建好后到「模型」里加上它支持的模型。")
+                Text("自定义接口需兼容 OpenAI Chat Completions 协议；创建后至「模型」添加可用模型。")
             }
             .alert("重命名服务商", isPresented: $showingRename) {
                 TextField("名称", text: $renameDraft)
@@ -109,7 +109,7 @@ struct AISettingsView: View {
                 Button("取消", role: .cancel) { UXSHaptic.play(.soft) }
                 Button("添加") { addModel() }
             } message: {
-                Text("照服务商控制台里的模型 ID 填，一个字都不能差。")
+                Text("模型 ID 需与服务商控制台保持一致，逐字精确。")
             }
             .alert(pendingDelete?.title ?? "", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                    presenting: pendingDelete) { item in
@@ -574,7 +574,7 @@ struct AISettingsView: View {
         case .keychain:
             message = ("API Key 已保存", "已经放进 iOS 钥匙串。")
         case .file:
-            message = ("API Key 已保存", "钥匙串用不了（自签安装常见），已经存到应用内受保护的本地文件。")
+            message = ("API Key 已保存", "系统钥匙串不可用（自签环境常见），已安全存至应用内受保护文件。")
         case .none:
             if wasConfigured {
                 message = ("API Key 已清除", "当前服务商还没有配置 API Key。")
