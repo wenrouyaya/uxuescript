@@ -74,16 +74,22 @@ jobs:
           WS="$(awk '/^struct WorkspaceView: View/{f=1} f{print} f&&/^}/{exit}' ios/uXueScript/App/UXSApp.swift)"
           if printf '%s\n' "$WS" | grep -v '^ *//' | grep -nE "webView|reload|goHome|evaluateJavaScript|load\(URLRequest"; then exit 1; fi
           grep -q "WKWebView(frame: .zero, configuration: configuration)" ios/uXueScript/Web/AccountSession.swift
-          # Build 15: the welcome page enters the workspace only through its button (no swipe-up).
-          if grep -nE "DragGesture|上滑进入" ios/uXueScript/Welcome/WelcomeView.swift; then exit 1; fi
+          # 1.7 Beta (user): the welcome page enters the workspace through its button and vertical
+          # swipe (SwiftUI DragGesture only — never a UIKit gesture recognizer; horizontal drags
+          # stay with the account card pager). See the UIKit recognizer guard above.
+          grep -q "DragGesture" ios/uXueScript/Welcome/WelcomeView.swift
+          grep -q "上滑进入" ios/uXueScript/Welcome/WelcomeView.swift
+          grep -q "WelcomeTodaySummary(" ios/uXueScript/Welcome/WelcomeView.swift
+          if grep -nE "UIGestureRecognizer|addGestureRecognizer|DragGesture.*minimumDistance: 0" ios/uXueScript/Welcome/WelcomeView.swift; then exit 1; fi
           # Build 18: the 课程 cover never talks to the web page and has no gestures; it is a sibling
           # above the unchanged CourseTabView. Build 19: no custom segmented control any more —
           # DragGesture only for the existing row swipe in GlassPage.swift; the 倍速 slider and the
           # 等待时间 wheel (GlassControls.swift) carry no gesture modifiers at all.
           if grep -nE "evaluateJavaScript|webView|WebStage|scrollView|Gesture" ios/uXueScript/UI/CourseCoverView.swift | grep -vE "^[0-9]+: *//"; then exit 1; fi
           grep -q "CourseTabContainer()" ios/uXueScript/App/UXSApp.swift
-          # 1.3 Beta (38): the custom tab bar (and its DragGesture) is gone — GlassPage.swift only again.
-          if grep -rln "DragGesture" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "ios/uXueScript/UI/GlassPage.swift"; then exit 1; fi
+          # 1.3 Beta (38): the custom tab bar (and its DragGesture) is gone — GlassPage.swift only again;
+          # 1.7 Beta adds the welcome page's vertical entry swipe.
+          if grep -rln "DragGesture" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "ios/uXueScript/UI/GlassPage.swift|ios/uXueScript/Welcome/WelcomeView.swift"; then exit 1; fi
           # Build 20: 等待时间 is the native Picker(.wheel) again (custom ruled wheel removed).
           if grep -nE "Gesture|GlassSegmentedControl|RuledWheel" ios/uXueScript/UI/GlassControls.swift ios/uXueScript/UI/SettingsView.swift | grep -vE "^[^:]+:[0-9]+: *//"; then exit 1; fi
           # Build 20 (b19 freeze on 进去看看): nothing in the app overrides the colour scheme — no forced

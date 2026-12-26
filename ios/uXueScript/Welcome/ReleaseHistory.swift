@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 71 { return "1.7 Beta" }
         if build >= 70 { return "1.6.2" }
         if build >= 69 { return "1.6.1" }
         if build >= 68 { return "1.6" }
@@ -116,7 +117,29 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
-        // 1.6.2 (70): 全局说明、介绍与提示文案统一为克制的发布宣传语；免责声明、欢迎语与按钮标签不动.
+        // 1.7 Beta (71): 欢迎区重做 — 锁屏式层级、今日玻璃小组件、按钮 / 上下滑进入并收拢至灵动岛。
+        BuildRelease(
+            build: 71, date: "2026-12-27", commit: "dee48aa",
+            notes: [
+                "欢迎区焕新 · 一屏入境",
+                "锁屏式时钟、账号状态与今日学习玻璃小组件重排，主次更清晰",
+                "上下滑或点按进入工作区，页面向灵动岛收拢后再分层展开",
+                "动效与触感统一升级；1.7 Beta 阶段持续观察真机表现",
+                "版本号升到 1.7 Beta (71)",
+            ],
+            sections: [
+                ReleaseSection(kind: .improved, items: [
+                    "欢迎区采用新排版：大时钟与日期胶囊作为主视觉，欢迎语收为两行副标题。",
+                    "今日卡片以学习时长为主指标，课程进度环、完成章节、自动答题与当前课程分层呈现。",
+                    "账号胶囊加入运行状态脉冲点，底部仅保留主按钮与轻量状态信息。",
+                    "支持上滑、下滑与按钮进入工作区；进入时页面向顶部灵动岛区域收拢，再分层显示进度页。",
+                    "统一使用弹簧与触感反馈，保留减弱动态效果与动画速度设置。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "1.7 Beta 为欢迎区重做后的首个测试版本，转场手感、不同机型灵动岛贴合与布局适配待真机确认。",
+                    "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
+                ]),
+            ]),
         BuildRelease(
             build: 70, date: "2026-12-26", commit: "45fa6c5",
             notes: [

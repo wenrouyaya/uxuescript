@@ -1,20 +1,26 @@
 import SwiftUI
 
-/// 欢迎区, laid out like the Lock Screen: small date above a large rounded clock, the greeting
-/// beneath, then the account capsule, a 「今天」 summary card per account (swipeable) and the button
-/// into the workspace. Shows only the app's own labels (「账号 N」 or the user's 备注), never the
-/// 学习通 name or phone number.
+/// 欢迎区, laid out like a Lock Screen widget page: a large rounded clock, a date capsule, the
+/// greeting, the account capsule, a 「今天」 glass widget per account (swipe left / right to switch
+/// accounts), and the entry controls. Shows only the app's own labels (「账号 N」 or the user's 备注),
+/// never the 学习通 name or phone number.
 ///
-/// App entries (cold launch, back after the background rule) open with a short 「欢迎回来」 intro
-/// phase of this same page: the text sharpens in, holds, then dissolves while the page's items float
-/// in one by one. It is not a layer or a screen of its own; the workspace underneath keeps loading.
+/// Entering the workspace (button, swipe up or swipe down):
+/// 1. the 进度 tab is selected silently while this opaque page still covers the workspace, so the
+///    page is built in its hidden start state;
+/// 2. the page follows the finger, then the whole welcome content springs up into the Dynamic
+///    Island area (x / y scale toward the island, the drifting background fades to the shared one);
+/// 3. `LayerModel.enterWorkspace()` reveals the workspace and its `WorkspacePage` entrance staggers
+///    the cards in — the welcome collapses first, then the next level enters.
+///
+/// App entries (cold launch, back after the background rule) still open with the short 「欢迎回来」
+/// intro phase of this same page.
 struct WelcomeView: View {
     /// The welcome layer is in front (drives the background drift and the reveal).
     var active: Bool
 
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var layer = LayerModel.shared
-    @State private var offset: CGFloat = 0
     @State private var page: UUID?
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.features) private var motionFeatures
@@ -41,8 +47,12 @@ struct WelcomeView: View {
     /// Build 15: the page's items have floated in (from a blur, one after another).
     @State private var entered = false
 
-    /// 0 = big clock, 1 = collapsed into the small header.
-    private var collapse: CGFloat { min(1, max(0, (offset - 30) / 90)) }
+    // Entry gesture / island collapse.
+    @State private var entryProgress: CGFloat = 0
+    @State private var dragTranslation: CGFloat = 0
+    @State private var dragAxis: Axis?
+    @State private var entering = false
+    @State private var entryGeneration = 0
 
     private var introPending: Bool { layer.introEntries > playedIntro }
     /// The page's content waits while 「欢迎回来」 is on screen.
@@ -50,98 +60,125 @@ struct WelcomeView: View {
     private var animations: Bool { app.config.welcome.pageAnimations && !reduceMotion }
     private var revealLive: Bool { active && !holding }
     private var speed: AnimationSpeed { app.config.welcome.animationSpeed }
+    /// 「舒缓动画节奏」 × 「动画速度」, used by the collapse spring as well as the item entrances.
+    private var calm: Bool { app.config.features.calmMotion }
+    private var entryDuration: TimeInterval {
+        WelcomeEntry.collapseDuration(calm: calm, speed: speed.scale)
+    }
 
     /// One item's float-in (see `WelcomeFloat`).
     private func float(_ order: Int, clock: Bool = false) -> WelcomeFloat {
         WelcomeFloat(shown: entered, order: order, animated: app.config.welcome.pageAnimations, reduceMotion: reduceMotion,
                      speed: speed, blur: clock ? WelcomeEntrance.clockBlur : WelcomeEntrance.itemBlur,
-                     calm: app.config.features.calmMotion)
+                     calm: calm)
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            AmbientBackground(animated: active, flows: true)
+        GeometryReader { geo in
+            let anchor = collapseAnchor(geo)
+            let p = Double(entryProgress)
+            let contentOpacity = 1 - WelcomeEntry.fade(progress: entryProgress)
+            ZStack(alignment: .top) {
+                AmbientBackground(animated: active && !entering, flows: true)
+                    .opacity(1 - WelcomeEntry.backgroundFade(progress: entryProgress))
+                    .ignoresSafeArea()
 
-            ScrollView(.vertical) {
-                VStack(spacing: 0) {
-                    GeometryReader { geo in
-                        let y = geo.frame(in: .named("welcomeScroll")).minY
-                        Color.clear
-                            .onAppear { offset = -y }
-                            .onChange(of: y) { _, value in offset = -value }
+                ZStack(alignment: .top) {
+                    pageContent
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                        .scaleEffect(x: 1 - WelcomeEntry.horizontalCollapse * entryProgress,
+                                     y: 1 - WelcomeEntry.verticalCollapse * entryProgress,
+                                     anchor: anchor)
+                        .offset(y: dragTranslation * WelcomeEntry.dragFollow)
+                        .opacity(contentOpacity)
+                        .allowsHitTesting(!entering)
+
+                    if !holding && p > 0.62 {
+                        staticTopGlow
+                            .opacity(WelcomeEntry.islandGlow(progress: p))
+                            .allowsHitTesting(false)
                     }
-                    .frame(height: 0)
-
-                    header
-                        .opacity(1 - collapse)
-                        .scaleEffect(1 - 0.12 * collapse, anchor: .top)
-                        .blur(radius: reduceMotion ? 0 : 6 * collapse)
-                        .padding(.horizontal, 24)
-
-                    // Build 15 (plan C): account chip, then the 「今天」 card right under it.
-                    // Build 16: the chip is centred under the header; the card stays full width.
-                    accountRow
-                        .padding(.horizontal, 24)
-                        .padding(.top, 26)
-                        .modifier(float(3))
-
-                    cards
-                        .padding(.top, 12)
-                        .modifier(float(4))
-
-                    dots
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 12)
-                        .modifier(float(5))
-
-                    Spacer(minLength: 160)
                 }
-                .padding(.top, 56)
-            }
-            .coordinateSpace(name: "welcomeScroll")
-            .scrollIndicators(.hidden)
-            // Build 16: the container is shown at once, NOT faded with the intro's dissolve. Every
-            // item inside is still transparent (WelcomeFloat) until it floats in. In build 15 the
-            // container faded in on the dissolve's ease-in, so the clock (first item, no delay)
-            // finished most of its blur-in while the whole page was still nearly invisible — the
-            // clock looked as if it had no blur-in while the later items did.
-            .opacity(holding ? 0 : 1)
-            .transaction(value: holding) { $0.animation = nil }
-
-            compactHeader
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomBar
+                .frame(width: geo.size.width, height: geo.size.height)
                 .opacity(holding ? 0 : 1)
-                .transaction(value: holding) { $0.animation = nil }
-        }
-        .overlay {
-            if introPending || introRunning {
-                intro
             }
-        }
-        .onAppear {
-            page = app.config.tabs.active
-            playIntro()
-            if revealLive {
-                startCountUp()
-                enter()
+            .frame(width: geo.size.width, height: geo.size.height)
+            .contentShape(Rectangle())
+            .simultaneousGesture(entryGesture)
+            .overlay {
+                if introPending || introRunning {
+                    intro
+                }
             }
-        }
-        .onChange(of: layer.introEntries) { _, _ in playIntro() }
-        .onChange(of: revealLive) { _, live in
-            if live {
-                startCountUp()
-                enter()
+            .onAppear {
+                page = app.config.tabs.active
+                playIntro()
+                if revealLive {
+                    startCountUp()
+                    enter()
+                }
             }
+            .onChange(of: layer.introEntries) { _, _ in playIntro() }
+            .onChange(of: revealLive) { _, live in
+                if live {
+                    startCountUp()
+                    enter()
+                }
+            }
+            .onChange(of: app.config.tabs.active) { _, id in
+                if page != id { withAnimation(.snappy) { page = id } }
+            }
+            .onChange(of: page) { _, id in
+                // Swiping the cards switches the account (the workspace shows it too).
+                if let id, !app.isActive(id) { app.select(id) }
+            }
+            .onDisappear { entryGeneration += 1 }
         }
-        .onChange(of: app.config.tabs.active) { _, id in
-            if page != id { withAnimation(.snappy) { page = id } }
+    }
+
+    /// The point (unit coordinates inside the page's bounds) the welcome collapses toward: the
+    /// centre of the Dynamic Island area near the top of the screen. Uses the global frame so the
+    /// same math works whether the page's origin is the screen top or the top safe area.
+    private func collapseAnchor(_ geo: GeometryProxy) -> UnitPoint {
+        let top = geo.frame(in: .global).minY
+        let height = max(geo.size.height, 1)
+        let screenY: CGFloat = 30
+        let y = (screenY - top) / height
+        return UnitPoint(x: 0.5, y: min(0.1, max(-0.1, y)))
+    }
+
+    /// The page itself, from the clock down to the footer.
+    private var pageContent: some View {
+        VStack(spacing: 0) {
+            hero
+            accountRow
+                .padding(.top, 18)
+                .modifier(float(3))
+            cards
+                .padding(.top, 12)
+                .modifier(float(4))
+            dots
+                .frame(maxWidth: .infinity)
+                .padding(.top, 11)
+                .modifier(float(5))
+            Spacer(minLength: 10)
+            bottomBar
+                .modifier(float(6))
         }
-        .onChange(of: page) { _, id in
-            // Swiping the cards switches the account (the workspace shows it too).
-            if let id, !app.isActive(id) { app.select(id) }
-        }
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+    }
+
+    /// A faint glow at the island landing point; it appears only as the content reaches the
+    /// capsule, then fades with the page.
+    private var staticTopGlow: some View {
+        Capsule()
+            .fill(.tint)
+            .frame(width: 72, height: 22)
+            .blur(radius: 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.top, -20)
+            .opacity(0.35)
     }
 
     // MARK: Intro (欢迎回来)
@@ -248,25 +285,23 @@ struct WelcomeView: View {
         withTransaction(instant) { countFromZero = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             guard revealLive else { return }
-            withAnimation(.smooth(duration: MotionTiming.duration(0.6, calm: app.config.features.calmMotion,
-                                                                  speed: app.config.welcome.animationSpeed.scale))) { countFromZero = false }
+            withAnimation(.smooth(duration: MotionTiming.duration(0.6, calm: calm, speed: speed.scale))) {
+                countFromZero = false
+            }
         }
     }
 
     // MARK: Header
 
-    /// Build 16: centred header — clock, 「周X · M月D日」, the greeting (centred lines). The clock is
-    /// SF Rounded semibold ~100 pt with slightly tighter tracking and a soft primary gradient. Each
-    /// item floats in from a blur (clock first) and blurs out with the layer. The block drifts a
-    /// few points per minute around the centre (burn-in).
+    /// The lock-screen style hero: big clock, date capsule, two-line greeting. The block keeps the
+    /// subtle burn-in drift and every item keeps its staggered blur-in (`WelcomeFloat`).
     private var header: some View {
         TimelineView(.everyMinute) { context in
             let drift = WelcomeClock.drift(context.date)
             let greeting = GreetingPicker.twoLines(layer.greetingLine, nickname: app.config.welcome.nickname)
             let spot = clockSpot
-            // Build 17: the spot is only read by the 「欢迎回来」 intro. Outside it, nothing is
-            // recorded, so the layer's scale during the cross-fade (which moves the clock's global
-            // frame every frame) schedules no work per frame.
+            // The spot is only read by the 「欢迎回来」 intro. Outside it, nothing is recorded, so the
+            // layer's scale during the cross-fade schedules no work per frame.
             let tracking = introPending || introRunning
             VStack(alignment: .center, spacing: 0) {
                 // The clock is its own view (its digit roll animation stays inside it) and is
@@ -285,24 +320,34 @@ struct WelcomeView: View {
                         // Off the current layout pass (never in the first frame's update).
                         DispatchQueue.main.async { spot.midY = value }
                     }
-                Text(WelcomeClock.dateLine(context.date))
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(Color.primary.opacity(0.78))
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 2)
-                    .modifier(float(1))
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(.tint)
+                        .frame(width: 5, height: 5)
+                    Text(WelcomeClock.dateLine(context.date))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Color.primary.opacity(0.66))
+                        .monospacedDigit()
+                }
+                .padding(.horizontal, 13)
+                .frame(height: 29)
+                .glassCapsule()
+                .padding(.top, 2)
+                .modifier(float(1))
                 VStack(alignment: .center, spacing: 2) {
                     Text(greeting.first)
                     if let second = greeting.second {
                         Text(second)
                     }
                 }
-                .font(.system(size: 30, weight: .light))
+                .font(.system(size: 17.5, weight: .medium))
+                .foregroundStyle(Color.primary.opacity(0.62))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.75)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 14)
+                .padding(.horizontal, 24)
+                .padding(.top, 15)
                 .accessibilityElement(children: .combine)
                 // 1.2 Beta (30): 「灵动文字动画」 — the greeting's glyphs rise and sharpen one by one.
                 .livelyText(delay: 0.3)
@@ -314,24 +359,11 @@ struct WelcomeView: View {
         }
     }
 
+    private var hero: some View { header }
+
     private static func spokenTime(_ date: Date) -> String {
         let c = Calendar.current.dateComponents([.hour, .minute], from: date)
         return "\(c.hour ?? 0)点\(c.minute ?? 0)分"
-    }
-
-    /// The big clock, collapsed: a small centred rounded time over a progressive blur at the top edge.
-    private var compactHeader: some View {
-        TimelineView(.everyMinute) { context in
-            Text(Self.clockText(context.date))
-                .font(.system(.headline, design: .rounded))
-                .monospacedDigit()
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity)
-                .background { EdgeBlur(edge: .top).ignoresSafeArea(edges: .top) }
-        }
-        .opacity(collapse)
-        .allowsHitTesting(false)
     }
 
     static func clockText(_ date: Date) -> String { WelcomeClock.clockText(date) }
@@ -340,7 +372,7 @@ struct WelcomeView: View {
 
     private var shownID: UUID? { page ?? app.config.tabs.active }
 
-    /// The account capsule, centred under the greeting (build 16). With several accounts it is a menu (切换账号).
+    /// The account capsule, centred under the greeting. With several accounts it is a menu (切换账号).
     @ViewBuilder
     private var accountRow: some View {
         if let id = shownID, let session = app.sessions[id] {
@@ -360,22 +392,23 @@ struct WelcomeView: View {
                         }
                     } label: {
                         AccountChip(session: session, number: app.accountNumber(id),
-                                    label: app.displayLabel(for: id), menu: true)
+                                    label: app.displayLabel(for: id), menu: true,
+                                    animatePulse: animations)
                     }
-                    // Build 18: no `.tint(.primary)` here any more — the chip's number badge uses
-                    // the palette tint; every text in the chip sets its own colour.
                     .accessibilityHint("切换账号")
                 } else {
                     AccountChip(session: session, number: app.accountNumber(id),
-                                label: app.displayLabel(for: id), menu: false)
+                                label: app.displayLabel(for: id), menu: false,
+                                animatePulse: animations)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .center)
+        } else {
+            Color.clear.frame(height: 0)
         }
     }
 
     private var cards: some View {
-        let blurSides = !reduceMotion
         let zero = countFromZero && animations
         return TimelineView(.everyMinute) { context in
             ScrollView(.horizontal) {
@@ -383,10 +416,10 @@ struct WelcomeView: View {
                     ForEach(app.accounts) { account in
                         Group {
                             if let session = app.sessions[account.id] {
-                                TodaySummary(session: session, now: context.date, zero: zero, title: "今天")
-                                    .padding(20)
+                                WelcomeTodaySummary(session: session, now: context.date, zero: zero, title: "今天")
+                                    .padding(18)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .glassCard(cornerRadius: 22)
+                                    .glassCard(cornerRadius: 28)
                             } else {
                                 Color.clear.frame(height: 1)
                             }
@@ -394,16 +427,15 @@ struct WelcomeView: View {
                         .containerRelativeFrame(.horizontal)
                         .scrollTransition(.interactive, axis: .horizontal) { content, phase in
                             content
-                                .scaleEffect(phase.isIdentity ? 1 : 0.92)
-                                .blur(radius: phase.isIdentity || !blurSides ? 0 : 4)
-                                .opacity(phase.isIdentity ? 1 : 0.7)
+                                .scaleEffect(phase.isIdentity ? 1 : 0.94)
+                                .opacity(phase.isIdentity ? 1 : 0.78)
                         }
                         .id(account.id)
                     }
                 }
                 .scrollTargetLayout()
             }
-            .contentMargins(.horizontal, 20, for: .scrollContent)
+            .contentMargins(.horizontal, 18, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $page)
             .scrollIndicators(.hidden)
@@ -412,87 +444,225 @@ struct WelcomeView: View {
     }
 
     private var dots: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if app.accounts.count > 1 {
                 ForEach(app.accounts) { account in
                     Capsule()
-                        .fill(Color.primary.opacity(account.id == shownID ? 0.5 : 0.18))
-                        .frame(width: account.id == shownID ? 16 : 8, height: 8)
+                        .fill(Color.primary.opacity(account.id == shownID ? 0.46 : 0.16))
+                        .frame(width: account.id == shownID ? 16 : 6, height: 6)
                 }
             }
         }
-        .animation(.snappy, value: shownID)
+        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7), value: shownID)
         .accessibilityHidden(true)
     }
 
     // MARK: Bottom
 
     private var bottomBar: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 9) {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 10, weight: .bold))
+                Text("上滑进入")
+                    .font(.system(size: 10.5, weight: .semibold))
+            }
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
+
             enterButton
-            Text("v\(AppInfo.displayVersion) · 后台保活（实验性）\(app.keepAliveEnabled ? "已开启" : "已关闭")")
-                .font(.footnote)
-                .foregroundStyle(.tertiary)
+
+            HStack(spacing: 6) {
+                PulseDot(color: app.keepAliveEnabled ? Color.green : Color.secondary, animated: animations && app.keepAliveEnabled)
+                    .frame(width: 8, height: 8)
+                Text("后台保活 · \(app.keepAliveEnabled ? "已开启" : "已关闭")")
+                Text("·")
+                Text("v\(AppInfo.displayVersion)")
+            }
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(.tertiary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 32)
-        .padding(.bottom, 8)
-        .background { EdgeBlur(edge: .bottom).ignoresSafeArea(edges: .bottom) }
-        .modifier(float(6))
+        .padding(.horizontal, 18)
+        .padding(.bottom, 4)
     }
 
-    /// 「进去看看 →」 / 「回去看看 →」: enters the workspace on its 进度 tab (that is all it does).
+    /// 「进去看看 →」 / 「回去看看 →」: starts the same island collapse as a swipe, then enters the
+    /// workspace on its 进度 tab.
     private var enterButton: some View {
-        let label = Text(app.anyRunning ? "回去看看 →" : "进去看看 →")
-            .font(.headline)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-        return Button {
+        Button {
+            guard !entering, !holding else { return }
             UXSHaptic.play(.medium)
+            completeEntry()
+        } label: {
+            Text(app.anyRunning ? "回去看看 →" : "进去看看 →")
+                .font(.headline)
+                .foregroundStyle(.tint)
+                .frame(maxWidth: .infinity)
+                .frame(height: 54)
+        }
+        .buttonStyle(WelcomeEntryButtonStyle(animate: animations && !reduceMotion))
+        .disabled(entering)
+        .accessibilityHint("进入工作区")
+    }
+
+    // MARK: Gesture + island collapse
+
+    private var entryGesture: some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .local)
+            .onChanged { value in
+                guard !entering, !holding else { return }
+                if dragAxis == nil {
+                    let dx = abs(value.translation.width)
+                    let dy = abs(value.translation.height)
+                    guard max(dx, dy) >= 10 else { return }
+                    // Vertical drags enter; horizontal drags stay with the account card pager.
+                    dragAxis = dy > dx * 1.12 ? .vertical : .horizontal
+                }
+                guard dragAxis == .vertical else { return }
+                let dy = value.translation.height
+                dragTranslation = max(-170, min(170, dy))
+                entryProgress = WelcomeEntry.dragProgress(distance: abs(dy))
+            }
+            .onEnded { value in
+                guard !entering else { dragAxis = nil; return }
+                if dragAxis == .vertical {
+                    let dy = value.translation.height
+                    let predicted = value.predictedEndTranslation.height
+                    if WelcomeEntry.shouldEnter(translation: dy, predicted: predicted) {
+                        UXSHaptic.play(.medium)
+                        completeEntry()
+                    } else {
+                        cancelEntry()
+                    }
+                }
+                dragAxis = nil
+            }
+    }
+
+    /// Swipe committed or button tapped: select 进度 silently under this still-opaque page, then
+    /// collapse the welcome into the Dynamic Island area. Only after the capsule lands does the
+    /// layer switch, so the workspace page entrance starts on a clean next level.
+    private func completeEntry() {
+        guard !entering else { return }
+        entering = true
+        dragAxis = nil
+        layer.prepareWorkspaceFromWelcome()
+        if reduceMotion {
             layer.enterWorkspace()
-        } label: { label }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            .foregroundStyle(.tint)
+            return
+        }
+        entryGeneration += 1
+        let generation = entryGeneration
+        withAnimation(.spring(response: entryDuration, dampingFraction: 0.86)) {
+            dragTranslation = 0
+            entryProgress = 1
+        }
+        let wait = entryDuration + 0.03
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+            MainActor.assumeIsolated {
+                guard generation == entryGeneration, layer.layer == .welcome else { return }
+                layer.enterWorkspace()
+            }
+        }
+    }
+
+    private func cancelEntry() {
+        guard !entering else { return }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.18)
+                                  : .spring(response: WelcomeEntry.springResponse(calm: calm, speed: speed.scale),
+                                            dampingFraction: 0.78)) {
+            dragTranslation = 0
+            entryProgress = 0
+        }
     }
 }
 
-/// Account capsule like an iOS menu capsule: number, 「账号 N」 / 备注, status symbol, ⌃⌄ when it
+/// Account capsule like an iOS menu capsule: number, 「账号 N」 / 备注, live status dot, ⌃⌄ when it
 /// opens the account menu.
 private struct AccountChip: View {
     @ObservedObject var session: AccountSession
     let number: Int
     let label: String
     let menu: Bool
+    let animatePulse: Bool
 
     var body: some View {
         let running = session.liveSnapshot.running
         HStack(spacing: 8) {
             Text("\(number)")
-                .font(.footnote.weight(.semibold))
+                .font(.system(size: 11.5, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 24, height: 24)
-                .background(Circle().fill(.tint))
+                .frame(width: 25, height: 25)
+                .background(
+                    Circle().fill(.tint)
+                        .shadow(color: Color.accentColor.opacity(0.32), radius: 5, y: 3)
+                )
             Text(label)
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
-            Label(running ? "运行中" : "空闲", systemImage: running ? "play.circle.fill" : "pause.circle")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(running ? Color.green : Color.secondary)
-                .contentTransition(.symbolEffect(.replace))
+            HStack(spacing: 5) {
+                PulseDot(color: running ? Color.green : Color.secondary, animated: animatePulse && running, diameter: 6)
+                Text(running ? "运行中" : "空闲")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(running ? Color.green : Color.secondary)
+                    .contentTransition(.opacity)
+            }
             if menu {
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption2.weight(.semibold))
+                    .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 14)
-        .padding(.vertical, 6)
+        .padding(.leading, 5)
+        .padding(.trailing, 12)
+        .frame(height: 36)
         .glassCapsule()
-        .animation(.snappy, value: running)
+        .animation(animatePulse ? .snappy : nil, value: running)
+    }
+}
+
+/// A dot with a soft expanding ring, used for 运行中 / 后台保活. The ring animation is optional so
+/// Reduce Motion and 「页面入场动画」 off leave a still dot.
+private struct PulseDot: View {
+    var color: Color
+    var animated: Bool
+    var diameter: CGFloat = 6
+    @State private var pulsing = false
+
+    var body: some View {
+        ZStack {
+            if animated {
+                Circle()
+                    .stroke(color.opacity(0.55), lineWidth: 1)
+                    .frame(width: diameter, height: diameter)
+                    .scaleEffect(pulsing ? 2.1 : 1)
+                    .opacity(pulsing ? 0.02 : 0.65)
+                    .animation(.easeOut(duration: 1.6).repeatForever(autoreverses: false), value: pulsing)
+            }
+            Circle()
+                .fill(color)
+                .frame(width: diameter, height: diameter)
+                .shadow(color: color.opacity(0.45), radius: 3)
+        }
+        .frame(width: diameter, height: diameter)
+        .onAppear { pulsing = animated }
+        .onChange(of: animated) { _, value in pulsing = value }
+    }
+}
+
+/// The glass entry capsule with a spring press: it sinks slightly under the finger and rebounds.
+private struct WelcomeEntryButtonStyle: ButtonStyle {
+    var animate: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .glassCapsule(tint: Color.accentColor.opacity(0.08), interactive: true)
+            .scaleEffect(configuration.isPressed && animate ? 0.965 : 1)
+            .opacity(configuration.isPressed && animate ? 0.9 : 1)
+            .animation(animate ? .spring(response: 0.3, dampingFraction: 0.68) : nil, value: configuration.isPressed)
     }
 }
 

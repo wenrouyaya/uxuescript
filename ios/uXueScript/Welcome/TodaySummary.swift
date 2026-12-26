@@ -133,3 +133,195 @@ private struct ProgressBar: View {
         .animation(.snappy, value: value)
     }
 }
+
+/// 欢迎区的「今天」玻璃小组件（1.7 Beta）: 学习时长为主指标，右侧课程进度环；完成章节与自动答题
+/// 作为次级数据；下方是当前 / 上次课程与章节进度。数据与 `TodaySummary` 完全同源，只重排层级。
+struct WelcomeTodaySummary: View {
+    @ObservedObject var session: AccountSession
+    @ObservedObject private var store = DailyStatsStore.shared
+    let now: Date
+    let zero: Bool
+    let title: String
+
+    private static let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+
+    private var weekdayText: String {
+        let index = Calendar.current.component(.weekday, from: now) - 1
+        return Self.weekdays[((index % 7) + 7) % 7]
+    }
+
+    var body: some View {
+        let stats = store.today(session.id, now: now)
+        let running = session.liveSnapshot.running
+        let minutes = zero ? 0 : max(0, Int(stats.studySeconds / 60))
+        let chapter = session.chapterTracker.chapter
+        let course = running ? (session.progress.metadata?.title ?? stats.last?.course ?? "") : (stats.last?.course ?? "")
+        let chapterTitle = running && !chapter.title.isEmpty ? chapter.title : (stats.last?.chapter ?? "")
+        let done = running && chapter.total > 0 ? chapter.completed : (stats.last?.completed ?? 0)
+        let total = running && chapter.total > 0 ? chapter.total : (stats.last?.total ?? 0)
+        let fraction = total > 0 ? min(1, max(0, Double(done) / Double(total))) : 0
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                Spacer(minLength: 8)
+                Text(weekdayText)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.tertiary)
+            }
+
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    durationValue(minutes)
+                    Text("学习时长")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                VStack(spacing: 3) {
+                    progressRing(fraction: fraction, percent: progressPercent(total: total, fraction: fraction))
+                    Text("课程进度")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.top, 9)
+
+            Divider()
+                .padding(.top, 9)
+
+            HStack(spacing: 0) {
+                stat(value: zero ? 0 : stats.chapters, unit: "节", caption: "完成章节")
+                Rectangle()
+                    .fill(Color.primary.opacity(0.09))
+                    .frame(width: 1, height: 30)
+                    .padding(.horizontal, 16)
+                stat(value: zero ? 0 : stats.questions, unit: "道", caption: "自动答题")
+            }
+            .padding(.vertical, 10)
+
+            Divider()
+
+            courseBlock(running: running, course: course, chapterTitle: chapterTitle,
+                        done: done, total: total, fraction: fraction)
+                .padding(.top, 11)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func number(_ n: Int) -> Text {
+        Text("\(n)")
+            .font(.system(size: 44, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .contentTransition(.numericText())
+    }
+
+    private func unit(_ text: String) -> Text {
+        Text(text)
+            .font(.system(size: 14.5, weight: .semibold))
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func durationValue(_ minutes: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            if minutes >= 60 {
+                number(minutes / 60)
+                unit("时").padding(.trailing, 3)
+                number(minutes % 60)
+                unit("分")
+            } else {
+                number(minutes)
+                unit("分")
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.65)
+    }
+
+    private func stat(value: Int, unit u: String, caption: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text("\(value)")
+                    .font(.system(size: 23, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Text(u)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            Text(caption)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func progressPercent(total: Int, fraction: Double) -> String {
+        guard total > 0 else { return "—" }
+        return "\(Int((fraction * 100).rounded()))%"
+    }
+
+    private func progressRing(fraction: Double, percent: String) -> some View {
+        ZStack {
+            Circle()
+                .stroke(Color.primary.opacity(0.10), lineWidth: 5.5)
+            Circle()
+                .trim(from: 0, to: max(0.001, fraction))
+                .stroke(LinearGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.55)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.smooth(duration: 0.6), value: fraction)
+            Text(percent)
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+        }
+        .frame(width: 56, height: 56)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("课程进度 \(percent)")
+    }
+
+    @ViewBuilder
+    private func courseBlock(running: Bool, course: String, chapterTitle: String, done: Int, total: Int, fraction: Double) -> some View {
+        let empty = course.isEmpty && chapterTitle.isEmpty && total == 0
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if running {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 5, height: 5)
+                        .shadow(color: Color.green.opacity(0.5), radius: 3)
+                }
+                Text(running ? "正在学习" : (empty ? "还没有学习记录" : "上次停在"))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(running ? Color.green : Color.secondary)
+                Spacer(minLength: 8)
+                if total > 0 {
+                    Text("章节 \(done)/\(total)")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                }
+            }
+            if empty {
+                Text(running ? "正在读取课程进度…" : "在「课程」页点「进入课程」")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            } else {
+                Text([course, chapterTitle].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                if total > 0 {
+                    ProgressBar(value: fraction)
+                        .padding(.top, 5)
+                }
+            }
+        }
+    }
+}

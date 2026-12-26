@@ -78,6 +78,16 @@ final class LayerModel: ObservableObject {
         waiters.forEach { $0() }
     }
 
+    /// 1.7 Beta: select 进度 silently while the welcome page still covers the workspace, so the
+    /// page is built in its hidden start state and waits for `enterWorkspace()` to reveal it after
+    /// the welcome has collapsed into the island.
+    func prepareWorkspaceFromWelcome() {
+        guard state.layer == .welcome, AppModel.shared.selectedTab != .progress else { return }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { AppModel.shared.selectedTab = .progress }
+    }
+
     /// A tab switch for 「进去看看」 is committed; the cross-fade starts on the next frames (build 17).
     private var enterPending = false
 

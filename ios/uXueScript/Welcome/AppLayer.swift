@@ -489,3 +489,70 @@ enum CourseOptionStops {
         return stepped.rounded() == stepped ? "\(Int(stepped)) 秒" : String(format: "%.1f 秒", stepped)
     }
 }
+
+// MARK: Entry collapse math
+
+/// Pure numbers of the swipe-to-enter gesture and the island collapse (unit-tested).
+enum WelcomeEntry {
+    /// A drag beyond this distance (up or down) commits on release.
+    static let swipeThreshold: CGFloat = 84
+    /// A quick flick commits even when the finger stopped short.
+    static let predictedThreshold: CGFloat = 220
+    /// The furthest progress a finger drag previews; the release spring takes it the rest of the way.
+    static let maxDragProgress: CGFloat = 0.36
+    /// How much the page follows the finger before the release.
+    static let dragFollow: CGFloat = 0.42
+    /// At progress 1 the page has shrunk to roughly a Dynamic Island sized capsule.
+    static let horizontalCollapse: CGFloat = 0.86
+    static let verticalCollapse: CGFloat = 0.955
+    /// Base collapse duration (标准, 舒缓 off); `calm` / speed scale it through `MotionTiming`.
+    static let collapseDurationBase: TimeInterval = 0.42
+    static let springResponseBase: TimeInterval = 0.4
+
+    static func shouldEnter(translation: CGFloat, predicted: CGFloat) -> Bool {
+        abs(translation) >= swipeThreshold || abs(predicted) >= predictedThreshold
+    }
+
+    /// Preview progress from finger distance: slow start, capped before the commit threshold range.
+    static func dragProgress(distance: CGFloat) -> CGFloat {
+        let d = max(0, distance)
+        let normalized = min(1, d / 420)
+        return maxDragProgress * CGFloat(pow(Double(normalized), 1.15))
+    }
+
+    /// The drifting background gives way to the shared background underneath only once the page
+    /// has mostly shrunk, so the workspace does not show through during the open part of the drag.
+    static func backgroundFade(progress: CGFloat) -> Double {
+        let p = min(1, max(0, Double(progress)))
+        let start = 0.58, end = 0.92
+        if p <= start { return 0 }
+        if p >= end { return 1 }
+        let t = (p - start) / (end - start)
+        return t * t * (3 - 2 * t)
+    }
+
+    /// Page content stays visible until it is close to the island, then fades into the capsule.
+    static func fade(progress: CGFloat) -> Double {
+        let p = min(1, max(0, Double(progress)))
+        if p <= 0.72 { return 0 }
+        return (p - 0.72) / 0.28
+    }
+
+    /// A faint glow at the landing point, only during the final part of the collapse.
+    static func islandGlow(progress: Double) -> Double {
+        let p = min(1, max(0, progress))
+        guard p > 0.62 else { return 0 }
+        if p >= 0.9 { return max(0, 1 - (p - 0.9) / 0.1) * 0.35 }
+        return (p - 0.62) / 0.28 * 0.35
+    }
+
+    static func collapseDuration(calm: Bool, speed: Double) -> TimeInterval {
+        let base = MotionTiming.duration(collapseDurationBase, calm: calm, speed: speed)
+        return min(1.0, max(0.26, base))
+    }
+
+    static func springResponse(calm: Bool, speed: Double) -> TimeInterval {
+        let base = MotionTiming.duration(springResponseBase, calm: calm, speed: speed)
+        return min(0.8, max(0.24, base))
+    }
+}

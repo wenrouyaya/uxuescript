@@ -515,6 +515,20 @@ do {
     expect(WelcomeEntrance.clockBlur >= 20 && WelcomeEntrance.layerBlur >= 10, "clock blurs in noticeably (≈24 pt, build 16)")
     expect(WelcomeEntrance.clockBlur > WelcomeEntrance.itemBlur, "clock blur stronger than the small items")
     expect(WelcomeEntrance.delay(order: 6, speed: .gentle) + WelcomeEntrance.duration(speed: .gentle) < 1.6, "whole entrance < 1.6 s even 柔和")
+
+    // 1.7 Beta: 上下滑进入与向灵动岛收拢的纯参数。
+    expect(WelcomeEntry.shouldEnter(translation: -90, predicted: -90), "上滑过阈值")
+    expect(WelcomeEntry.shouldEnter(translation: 90, predicted: 90), "下滑过阈值")
+    expect(!WelcomeEntry.shouldEnter(translation: -50, predicted: -100), "短拖不触发")
+    expect(WelcomeEntry.shouldEnter(translation: -40, predicted: -230), "快抛触发")
+    expect(WelcomeEntry.dragProgress(distance: 0) == 0, "拖动预览从 0 开始")
+    expect(WelcomeEntry.dragProgress(distance: 200) > 0 && WelcomeEntry.dragProgress(distance: 200) <= WelcomeEntry.maxDragProgress,
+           "拖动预览有上限")
+    expect(WelcomeEntry.fade(progress: 0) == 0 && WelcomeEntry.fade(progress: 1) == 1, "收拢末段才淡出")
+    expect(WelcomeEntry.backgroundFade(progress: 0) == 0 && WelcomeEntry.backgroundFade(progress: 1) == 1, "背景让位给共享背景")
+    expect(WelcomeEntry.collapseDuration(calm: true, speed: 1) > WelcomeEntry.collapseDuration(calm: false, speed: 1),
+           "舒缓节奏拉长收拢")
+    expect(WelcomeEntry.collapseDuration(calm: false, speed: 1) <= 0.6, "收拢不长于 0.6 s")
 }
 
 // Build 16: 设置 → 课程 sliders.
@@ -680,8 +694,8 @@ do {
 do {
     // 版本更新历史：1.6.1 起校验结构与事实约束。
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...70).reversed()), "every build 69 → 1, newest first")
-    expect(ReleaseHistory.current.build == 70 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.6.2 (70)")
+    expect(all.map(\.build) == Array((1...71).reversed()), "every build 71 → 1, newest first")
+    expect(ReleaseHistory.current.build == 71 && ReleaseHistory.current.notes.count == 5, "本次更新 = 1.7 Beta (71)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 1 && release.notes.count <= 7, "build \(release.build) has summary lines")
@@ -709,14 +723,22 @@ do {
     expect(all.first { $0.build == 26 }?.commit == "9810f1c" && all.first { $0.build == 26 }?.title == "1.1 (26)", "b26 is 1.1 (26)")
     expect(all.first { $0.build == 31 }?.commit == "11f00b7" && all.first { $0.build == 37 }?.version == "1.3 Beta", "b31 / b37 metadata")
     expect(all.first { $0.build == 38 }?.sections.first { $0.kind == .upstream }?.title == "同步上游 v2.6.1", "b38 upstream heading")
-    let b70 = ReleaseHistory.current
-    expect(b70.build == 70 && b70.title == "1.6.2 (70)" && b70.version == "1.6.2" && b70.commit == "45fa6c5", "b70 is 1.6.2 (70)")
+    let b71 = ReleaseHistory.current
+    expect(b71.build == 71 && b71.title == "1.7 Beta (71)" && b71.version == "1.7 Beta" && b71.commit == "dee48aa", "b71 is 1.7 Beta (71)")
+    let b71Text = (b71.notes + b71.sections.flatMap(\.items)).joined()
+    for phrase in ["欢迎区", "灵动岛", "上滑", "下滑", "Beta"] {
+        expect(b71Text.contains(phrase), "b71 describes \(phrase)")
+    }
+    expect(!b71Text.contains("你") && !b71Text.contains("我们") && !b71Text.contains("正式版"), "b71 wording")
+    let b70 = all.first { $0.build == 70 }!
+    expect(b70.title == "1.6.2 (70)" && b70.version == "1.6.2" && b70.commit == "45fa6c5", "b70 is 1.6.2 (70)")
     let b70Text = (b70.notes + b70.sections.flatMap(\.items)).joined()
     for phrase in ["信息呈现", "使用说明", "默认值"] {
         expect(b70Text.contains(phrase), "b70 describes \(phrase)")
     }
     expect(!b70Text.contains("你") && !b70Text.contains("我们") && !b70Text.contains("正式版"), "b70 wording")
     expect(!b70Text.contains("文案"), "b70 does not expose copy rewrite")
+    expect(ReleaseHistory.displayVersion(marketing: "1.7", build: "71") == "1.7 Beta (71)", "display 1.7 Beta (71)")
     expect(ReleaseHistory.displayVersion(marketing: "1.6.2", build: "70") == "1.6.2 (70)", "display 1.6.2 (70)")
     // 已知问题：未获真机确认的条目继续保留真实状态。
     expect(all.first { $0.build == 67 }?.items(.known).joined().contains("待真机确认") == true, "b67 known issue keeps pending state")
