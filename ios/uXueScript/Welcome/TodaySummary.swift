@@ -210,7 +210,7 @@ struct WelcomeTodaySummary: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func number(_ n: Int) -> Text {
+    private func number(_ n: Int) -> some View {
         Text("\(n)")
             .font(.system(size: 44, weight: .semibold, design: .rounded))
             .monospacedDigit()
