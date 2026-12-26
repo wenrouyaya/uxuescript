@@ -23,6 +23,15 @@ struct SettingsIcon: View {
     /// carries the recognition instead of a glowing background. Geometry, animation, timing and
     /// the 60 % visibility gate stay untouched.
     @Environment(\.colorScheme) private var colorScheme
+
+    init(_ title: String, symbol: String, color: Color = .blue, replay: Int = 0, iconKey: String? = nil) {
+        self.title = title
+        self.symbol = symbol
+        self.color = color
+        self.replay = replay
+        self.iconKey = iconKey
+    }
+
     var body: some View {
         // Fixed geometry (28 pt badge, 14 pt gap) so the row's own separator can start exactly at
         // the title (`RowMetrics.iconTextLeading`), like iOS Settings.
@@ -329,7 +338,15 @@ struct AnimatedSymbol: View {
                 Image(systemName: symbol)
             }
         }
+        .modifier(DrawerGlyphDrop(trigger: dropTrigger))
         .allowsHitTesting(false)
+    }
+
+    /// 1.5.8 (65): glyph drop — 只移动图形本身，圆角徽标不动；已有内置下落的图标跳过。
+    private func startDrawerDropIfNeeded() {
+        guard drawerDrop, motionOn, !hasDropped, part?.entersFromAbove != true else { return }
+        hasDropped = true
+        dropTrigger += 1
     }
 
     private func measure(_ frame: CGRect, _ band: IconViewport) {
