@@ -207,7 +207,7 @@ struct FeatureEntry {
 
     /// 使用说明 body: 作用、何时开、默认值、风险.
     var guideBody: String {
-        "\(what)\(when)默认\(defaultOn ? "开启" : "关闭")。\(risk)"
+        "\(FeatureCatalog.tagline(id))。\(what)\(when)默认\(defaultOn ? "开启" : "关闭")。\(risk)"
     }
 }
 
@@ -388,6 +388,45 @@ enum FeatureCatalog {
                      when: "后台刷视频常被控制中心或灵动岛媒体控件暂停，或出现在「正在播放」时可尝试开启。",
                      risk: "实验性功能，默认关闭。系统与网页仍可能自行显示或暂停媒体，本软件无法完全拦截；开启后耳机按键与控制中心不能控制课程视频。关闭后恢复原状。"),
     ]
+
+    static let taglines: [String: String] = [
+        "livelyText": "文字有度 · 模糊成序",
+        "numberRoll": "数字滚动 · 变化可见",
+        "countUp": "自零而起 · 数值落位",
+        "symbolMotion": "封面图标 · 各有节奏",
+        "haptics": "触感分层 · 轻重有度",
+        "glassMorph": "液态成舱 · 一触成形",
+        "progressRing": "圆环随行 · 进度可见",
+        "elasticScroll": "弹性随指 · 松手归位",
+        "zoomTransition": "由点及面 · 放大入境",
+        "pressBounce": "按压回弹 · 手感清晰",
+        "tabBlur": "模糊过渡 · 层次渐显",
+        "celebration": "完成有礼 · 静默庆祝",
+        "shimmer": "光晕流动 · 运行可见",
+        "listCascade": "逐行浮现 · 瀑布入场",
+        "coverFlow": "渐变流动 · 封面有呼吸",
+        "coverParallax": "随动生景 · 纵深可见",
+        "toastBlur": "提示轻弹 · 来去有度",
+        "liveVideo": "视频进度 · 一屏在握",
+        "livePhaseIcons": "阶段图标 · 一望即知",
+        "liveQuickEnd": "完成即收 · 静默有序",
+        "answerCache": "本地缓存 · 同题直答",
+        "autoSolveStatus": "答题过程 · 全程可见",
+        "autoSolveReasoning": "思考流转 · 实时展开",
+        "liveBatchAnswers": "批次答案 · 先见为快",
+        "fillProgressDisplay": "填写进度 · 落笔有数",
+        "detailedReasoning": "思考分组 · 细节完整",
+        "studyOverview": "学习总览 · 未竟了然",
+        "allMotion": "动效总控 · 一键收放",
+        "settingsIconMotion": "图标分动 · 可见才播",
+        "liveQuestion": "实时题号 · 答了多少一眼知",
+        "liveBackgroundPause": "后台中断 · 一眼可见",
+        "liveVideoRealtime": "视频实时进度 · 剩余时间了然",
+        "calmMotion": "舒缓节奏 · 动效统一",
+        "mixPlayback": "混音播放 · 后台不被打断",
+    ]
+
+    static func tagline(_ id: String) -> String { taglines[id] ?? "" }
 
     /// 1.2 (31): the 动画 page's sub-switches (every motion switch except the master).
     static var motionSubEntries: [FeatureEntry] {
