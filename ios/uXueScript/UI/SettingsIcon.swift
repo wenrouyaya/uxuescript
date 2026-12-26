@@ -26,7 +26,8 @@ struct SettingsIcon: View {
     /// 1.5.7 (64): AI 设置抽屉展开时，内容行图标从上方落进位置；只影响图标本身，不改行高和布局。
     @Environment(\.features) private var features
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @State private var dropSettled = false
+    @State private var hasDropped = false
+    @State private var dropSettled = true
     @State private var dropToken = 0
 
     init(_ title: String, symbol: String, color: Color = .blue, replay: Int = 0, iconKey: String? = nil) {
@@ -44,24 +45,17 @@ struct SettingsIcon: View {
             && features.motion(\.settingsIconMotion, reduceMotion: systemReduceMotion)
     }
 
-    private var dropOffset: CGFloat { dropEnabled && !dropSettled ? -16 : 0 }
+    private var dropOffset: CGFloat { dropEnabled && hasDropped && !dropSettled ? -16 : 0 }
 
-    /// 同一个抽屉里的图标按标题错开一点起步，落下时不要齐刷刷一块砸下来。
-    private var dropDelay: Double {
-        guard dropEnabled else { return 0 }
-        let hash = title.unicodeScalars.reduce(UInt32(0)) { ($0 &* 31 &+ $1.value) & 0x7fffffff }
-        return Double(hash % 5) * 0.035
-    }
-
-    private func startDropIfNeeded() {
-        dropToken += 1
-        guard dropEnabled else {
-            dropSettled = true
-            return
-        }
+    /// 只在图标通过可见性门控、真正开始播放时触发一次；关抽屉 / 重开时视图重建，重新落。
+    /// 行与行之间的错开沿用 AnimatedSymbol 原有的可见性 stagger，屏幕外的图标不会提前落。
+    private func handleIconPlay() {
+        guard dropEnabled, !hasDropped else { return }
+        hasDropped = true
         dropSettled = false
+        dropToken += 1
         let token = dropToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + dropDelay) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
             guard token == dropToken else { return }
             withAnimation(.spring(duration: 0.52, bounce: 0.34)) {
                 dropSettled = true
@@ -75,7 +69,8 @@ struct SettingsIcon: View {
         HStack(alignment: .center, spacing: RowMetrics.iconSpacing) {
             // 1.2 (32): the badge never takes touches — the whole row's tap is the row's action.
             AnimatedSymbol(symbol: symbol, id: namespace + (iconKey.map { $0 + "." } ?? "") + title,
-                           replay: replay + drawerReplay, size: RowMetrics.partIconSize)
+                           replay: replay + drawerReplay, size: RowMetrics.partIconSize,
+                           onPlay: { handleIconPlay() })
                 .font(.system(size: 14, weight: colorScheme == .dark ? .bold : .semibold))
                 .foregroundStyle(.white)
                 .shadow(color: colorScheme == .dark ? .black.opacity(0.35) : .clear,
@@ -92,8 +87,6 @@ struct SettingsIcon: View {
                 .accessibilityHidden(true)
             Text(title)
         }
-        .onAppear { startDropIfNeeded() }
-        .onChange(of: drawerReplay) { _, _ in startDropIfNeeded() }
     }
 }
 
@@ -280,6 +273,9 @@ struct AnimatedSymbol: View {
     var motionKey: WritableKeyPath<FeaturesConfig, Bool> = \.settingsIconMotion
     /// Plays when scrolled into view (pages) — false: only when `replay` changes (课程封面).
     var autoPlay = true
+    /// 1.5.7 (64): called when a visibility-gated or replay play actually starts. Used by
+    /// SettingsIcon to drop the AI drawer row badge only when the row is really on screen.
+    var onPlay: (() -> Void)? = nil
 
     @Environment(\.features) private var features
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -323,6 +319,7 @@ struct AnimatedSymbol: View {
                 box.gate.fired()
                 Self.debugStart(id + "|" + symbol, reason: "replay")
                 plays += 1
+                onPlay?()
             }
             // 1.2 (34): appearing again re-decides from the last measurement (b33 zeroed the row on
             // disappear and, with an unchanged frame, nothing ever measured it again).
@@ -442,6 +439,7 @@ struct AnimatedSymbol: View {
                 if let visit, !visit.claim(key) { return }
                 Self.debugStart(key, reason: "visible")
                 plays += 1
+                onPlay?()
             }
         }
     }
