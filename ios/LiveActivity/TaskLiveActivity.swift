@@ -27,17 +27,17 @@ struct TaskLiveActivity: Widget {
                 }
                 // 1.5.4 (61): pull the island content closer to the black edge so the card fills the
                 // expanded presentation (default margins left ~22 pt of empty black around it).
-                .contentMargins(.leading, 10)
+                .contentMargins(.leading, 12)
                 DynamicIslandExpandedRegion(.trailing) {
                     ElapsedText(state: state)
                         .font(.subheadline.monospacedDigit().weight(.semibold))
                         .foregroundStyle(state.isFinished ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
                 }
-                .contentMargins(.trailing, 10)
+                .contentMargins(.trailing, 12)
                 DynamicIslandExpandedRegion(.bottom) {
                     IslandCard(state: state, isStale: context.isStale)
                 }
-                .contentMargins([.leading, .trailing, .bottom], 10)
+                .contentMargins([.leading, .trailing, .bottom], 12)
             } compactLeading: {
                 StateIcon(state: state)
             } compactTrailing: {
@@ -387,17 +387,13 @@ private struct IslandCard: View {
     let isStale: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            if state.isFinished {
-                IslandFinishedCard(state: state)
-            } else {
-                IslandRunningCard(state: state)
-            }
-            // Account / kind live in the card header and today's numbers in the chip, so the card
-            // plus this optional note is the tallest island content (inside the 160 pt cap).
-            if state.pausedShown || state.phase == .waiting || isStale {
-                NoteLine(state: state, isStale: isStale)
-            }
+        // 1.5.5 (62): never add a fifth row below the card (the bottom island region caps around
+        // 80 pt and silently clips extra height). Pause / waiting / stale notes replace the
+        // normal detail row inside IslandNoteBody, so every state keeps the same row count.
+        if state.isFinished {
+            IslandFinishedCard(state: state)
+        } else {
+            IslandRunningCard(state: state, isStale: isStale)
         }
     }
 }
@@ -406,9 +402,9 @@ private extension View {
     func islandCardSurface() -> some View {
         self
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color.white.opacity(0.075)))
-            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5))
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.white.opacity(0.075)))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5))
     }
 }
 
@@ -429,6 +425,9 @@ private struct IslandChip: View {
 
 private struct IslandRunningCard: View {
     let state: SolveActivityAttributes.ContentState
+    let isStale: Bool
+
+    private var hasNote: Bool { state.pausedShown || state.phase == .waiting || isStale }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -444,7 +443,9 @@ private struct IslandRunningCard: View {
                         .layoutPriority(1)
                 }
             }
-            if let question = state.question {
+            if hasNote {
+                IslandNoteBody(state: state, isStale: isStale)
+            } else if let question = state.question {
                 IslandQuestionBody(state: state, question: question)
             } else if state.aiActive {
                 IslandAIBody(state: state)
@@ -572,6 +573,39 @@ private struct IslandCourseBody: View {
     }
 }
 
+/// 1.5.5 (62): paused / waiting / stale state inside the same row budget as a normal card:
+/// main line + NoteLine + progress bar. Never appended below the card, so the island bottom
+/// region does not grow past its ~80 pt cap.
+private struct IslandNoteBody: View {
+    let state: SolveActivityAttributes.ContentState
+    let isStale: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: islandNoteTitle(state))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 4)
+                if let percent = islandNotePercent(state) {
+                    Text(verbatim: percent)
+                        .font(.caption2.monospacedDigit().weight(.bold))
+                        .foregroundStyle(state.tint)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule().fill(state.tint.opacity(0.16)))
+                }
+            }
+            NoteLine(state: state, isStale: isStale)
+            if let fraction = islandNoteFraction(state) {
+                ProgressView(value: fraction)
+                    .tint(state.tint)
+            }
+        }
+    }
+}
+
 private struct IslandPlainBody: View {
     let state: SolveActivityAttributes.ContentState
 
@@ -649,6 +683,25 @@ private struct IslandFinishedCard: View {
 }
 
 // MARK: 1.5.2 (59) Dynamic Island text helpers
+
+private func islandNoteTitle(_ state: SolveActivityAttributes.ContentState) -> String {
+    if let question = state.question { return islandQuestionLine(question) }
+    if state.isCourse { return islandCourseTitle(state) }
+    if let step = state.step, !step.isEmpty { return step }
+    return state.phaseTitle
+}
+
+private func islandNotePercent(_ state: SolveActivityAttributes.ContentState) -> String? {
+    guard let fraction = islandNoteFraction(state) else { return nil }
+    return islandPercent(fraction)
+}
+
+private func islandNoteFraction(_ state: SolveActivityAttributes.ContentState) -> Double? {
+    if let question = state.question { return question.fraction }
+    if state.aiActive, state.totalBatches > 0 { return state.aiFraction }
+    if state.isCourse, state.chapterTotal > 0 { return state.chapterFraction }
+    return nil
+}
 
 private func islandTitle(_ state: SolveActivityAttributes.ContentState) -> String {
     if state.pausedShown { return LivePause.compact }
