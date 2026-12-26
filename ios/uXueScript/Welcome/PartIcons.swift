@@ -191,6 +191,16 @@ struct PartIcon: Equatable {
 
     /// How many parts actually move.
     var movingParts: Int { parts.filter { !$0.tracks.isEmpty }.count }
+
+    /// 1.5.8 (65): 图标自己已经有「从上方进入」的分部件（例如 archivebox.fill 的箱子、
+    /// tray.full.fill 的纸、film.fill 的齿孔）。AI 设置抽屉下落时不再给它叠一层外部位移，
+    /// 避免同一只图标落两次。
+    var entersFromAbove: Bool {
+        parts.contains { part in
+            guard let y = part.tracks[.y] else { return false }
+            return y.start < -0.5
+        }
+    }
 }
 
 // MARK: Building blocks

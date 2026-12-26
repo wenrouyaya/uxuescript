@@ -23,46 +23,6 @@ struct SettingsIcon: View {
     /// carries the recognition instead of a glowing background. Geometry, animation, timing and
     /// the 60 % visibility gate stay untouched.
     @Environment(\.colorScheme) private var colorScheme
-    /// 1.5.7 (64): AI 设置抽屉展开时，内容行图标从上方落进位置；只影响图标本身，不改行高和布局。
-    @Environment(\.features) private var features
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @State private var hasDropped = false
-    @State private var dropSettled = true
-    @State private var dropToken = 0
-
-    init(_ title: String, symbol: String, color: Color = .blue, replay: Int = 0, iconKey: String? = nil) {
-        self.title = title
-        self.symbol = symbol
-        self.color = color
-        self.replay = replay
-        self.iconKey = iconKey
-    }
-
-    /// 1.5.7 (64): 只有 AI 设置抽屉展开后的内容行图标才下落；标题行（iconKey == "header"）仍走
-    /// 原有 replay，不跟着落。减弱动态效果 / 「全部动画」关掉 / 「图标动效」关掉时保持静止。
-    private var dropEnabled: Bool {
-        drawerReplay > 0 && iconKey != "header"
-            && features.motion(\.settingsIconMotion, reduceMotion: systemReduceMotion)
-    }
-
-    private var dropOffset: CGFloat { dropEnabled && hasDropped && !dropSettled ? -16 : 0 }
-
-    /// 只在图标通过可见性门控、真正开始播放时触发一次；关抽屉 / 重开时视图重建，重新落。
-    /// 行与行之间的错开沿用 AnimatedSymbol 原有的可见性 stagger，屏幕外的图标不会提前落。
-    private func handleIconPlay() {
-        guard dropEnabled, !hasDropped else { return }
-        hasDropped = true
-        dropSettled = false
-        dropToken += 1
-        let token = dropToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
-            guard token == dropToken else { return }
-            withAnimation(.spring(duration: 0.52, bounce: 0.34)) {
-                dropSettled = true
-            }
-        }
-    }
-
     var body: some View {
         // Fixed geometry (28 pt badge, 14 pt gap) so the row's own separator can start exactly at
         // the title (`RowMetrics.iconTextLeading`), like iOS Settings.
@@ -70,7 +30,7 @@ struct SettingsIcon: View {
             // 1.2 (32): the badge never takes touches — the whole row's tap is the row's action.
             AnimatedSymbol(symbol: symbol, id: namespace + (iconKey.map { $0 + "." } ?? "") + title,
                            replay: replay + drawerReplay, size: RowMetrics.partIconSize,
-                           onPlay: { handleIconPlay() })
+                           drawerDrop: drawerReplay > 0 && iconKey != "header")
                 .font(.system(size: 14, weight: colorScheme == .dark ? .bold : .semibold))
                 .foregroundStyle(.white)
                 .shadow(color: colorScheme == .dark ? .black.opacity(0.35) : .clear,
@@ -82,7 +42,6 @@ struct SettingsIcon: View {
                         .saturation(colorScheme == .dark ? 0.75 : 1)
                         .brightness(colorScheme == .dark ? -0.03 : 0)
                 )
-                .offset(y: dropOffset)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             Text(title)
@@ -273,9 +232,9 @@ struct AnimatedSymbol: View {
     var motionKey: WritableKeyPath<FeaturesConfig, Bool> = \.settingsIconMotion
     /// Plays when scrolled into view (pages) — false: only when `replay` changes (课程封面).
     var autoPlay = true
-    /// 1.5.7 (64): called when a visibility-gated or replay play actually starts. Used by
-    /// SettingsIcon to drop the AI drawer row badge only when the row is really on screen.
-    var onPlay: (() -> Void)? = nil
+    /// 1.5.8 (65): AI 设置抽屉的内容行图标；标记为 true 时，图标本身的图形在第一次可见播放时
+    /// 从上方落进徽标（不是徽标背景下落）。已有内置下落的图标（entersFromAbove）不再叠加。
+    var drawerDrop = false
 
     @Environment(\.features) private var features
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -286,6 +245,9 @@ struct AnimatedSymbol: View {
     @Environment(\.motionClock) private var clock
 
     @State private var plays = 0
+    /// 1.5.8 (65): glyph drop plays once per view, only when the icon's own visibility gate fires.
+    @State private var dropTrigger = 0
+    @State private var hasDropped = false
     /// Visibility bookkeeping that changes on every scroll frame: kept out of the view's state so
     /// scrolling never re-renders the icon (only `plays` does).
     @State private var box = IconPlayBox()
@@ -319,7 +281,7 @@ struct AnimatedSymbol: View {
                 box.gate.fired()
                 Self.debugStart(id + "|" + symbol, reason: "replay")
                 plays += 1
-                onPlay?()
+                startDrawerDropIfNeeded()
             }
             // 1.2 (34): appearing again re-decides from the last measurement (b33 zeroed the row on
             // disappear and, with an unchanged frame, nothing ever measured it again).
@@ -439,7 +401,7 @@ struct AnimatedSymbol: View {
                 if let visit, !visit.claim(key) { return }
                 Self.debugStart(key, reason: "visible")
                 plays += 1
-                onPlay?()
+                startDrawerDropIfNeeded()
             }
         }
     }
@@ -476,6 +438,29 @@ private struct RevealMask: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// 1.5.8 (65): one clean glyph-only drop for AI 设置 drawer rows. Triggered once by the icon's own
+/// visibility-gated play; it offsets the drawn glyph, never the colour badge, so nothing appears to
+/// jump back up and bounce again.
+private struct DrawerGlyphPose {
+    var y: Double = 0
+}
+
+private struct DrawerGlyphDrop: ViewModifier {
+    let trigger: Int
+
+    func body(content: Content) -> some View {
+        content
+            .keyframeAnimator(initialValue: DrawerGlyphPose(), trigger: trigger) { content, pose in
+                content.offset(y: pose.y)
+            } keyframes: { _ in
+                KeyframeTrack(\DrawerGlyphPose.y) {
+                    LinearKeyframe(-8, duration: 0.001)
+                    SpringKeyframe(0, duration: 0.5, spring: .bouncy(duration: 0.42))
+                }
+            }
     }
 }
 
