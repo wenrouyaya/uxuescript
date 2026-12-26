@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6, 64: 1.5.7, 65: 1.5.8 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6, 64: 1.5.7, 65: 1.5.8, 66: 1.5.9 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 66 { return "1.5.9" }
         if build >= 65 { return "1.5.8" }
         if build >= 64 { return "1.5.7" }
         if build >= 63 { return "1.5.6" }
@@ -111,6 +112,28 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.5.9 (66): 抽屉图标改成完整图形在徽标内下落，不再一边描线一边移动，避免碎片悬空.
+        BuildRelease(
+            build: 66, date: "2026-12-26", commit: "9893b8a",
+            notes: [
+                "AI 设置抽屉展开后，内容行图标以完整图形在圆角徽标内从上方落下，带一点回弹，徽标背景不动",
+                "「本地答案缓存」「已缓存」「视频」这类本身有分部件下落的图标继续播原来的分部件动画",
+                "其余抽屉图标不再一边描线一边下移，不会再出现空白徽标或白色碎片跑到徽标外面的情况",
+                "版本号升到 1.5.9 (66)",
+            ],
+            sections: [
+                ReleaseSection(kind: .improved, items: [
+                    "AI 设置抽屉里没有内置下落的图标改为完整静止图形下落：图形在 28 pt 徽标内从中心上方 5 pt、0.9 倍大小弹簧落回原位，圆角徽标保持不动。",
+                    "archivebox.fill、tray.full.fill、film.fill 继续播原有分部件下落，不叠加外部位移。",
+                ]),
+                ReleaseSection(kind: .fixed, items: [
+                    "修正 1.5.8 (65) 图形位移和描线同时进行、前半段只剩碎片并跑出徽标上方的问题。",
+                    "抽屉图标只在第一次通过 60% 可见性门控时下落一次，屏幕外不提前播放，关闭动效时保持静止。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "1.5.9 (66) 抽屉图标按完整图形下落的效果待真机确认；1.5.6 (63) 灵动岛恢复默认安全区后的显示仍待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+                ]),
+            ]),
         // 1.5.8 (65): 抽屉里的图标改成图形本身下落；去掉徽标位移和重复抽动.
         BuildRelease(
             build: 65, date: "2026-12-26", commit: "ae5d46e",
@@ -130,7 +153,7 @@ enum ReleaseHistory {
                     "去掉上一版挂在图标播放回调上的徽标位移，解决部分图标反复抽动的问题。",
                 ]),
                 ReleaseSection(kind: .known, items: [
-                    "1.5.8 (65) 抽屉图标图形下落效果待真机确认；1.5.6 (63) 灵动岛恢复默认安全区后的显示仍待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+                    "真机确认：这一版让图形和分部件描线同时动、位移 8 pt，图形前半段只是碎片还会跑到徽标上方，看起来像白点悬在徽标外；已在 1.5.9 (66) 改成完整图形在徽标内下落。1.5.6 (63) 灵动岛恢复默认安全区后的显示仍待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
                 ]),
             ]),
         // 1.5.7 (64): AI 设置抽屉展开时，内容行图标从上方落下；保留原有图标和分部件动画.
@@ -148,7 +171,7 @@ enum ReleaseHistory {
                     "没有重画图标：现有圆角徽标都适合整体下落，内部仍播放各自的分部件动画；只给徽标加位移，不改变行高、文字位置和点击区域。",
                 ]),
                 ReleaseSection(kind: .known, items: [
-                    "真机确认：这一版的图标下落只落在圆角徽标上，图形本身没有下落，部分图标还会反复抽动；已在 1.5.8 (65) 改成图形本身下落，并去掉徽标位移。1.5.6 (63) 灵动岛恢复默认安全区后的显示仍待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
+                    "真机确认：这一版的图标下落只落在圆角徽标上，图形本身没有下落，部分图标还会反复抽动；1.5.8 (65) 改成图形下落后又出现碎片悬空，已在 1.5.9 (66) 改成完整图形在徽标内下落。1.5.6 (63) 灵动岛恢复默认安全区后的显示仍待真机确认；1.5 (57) 自动答题过程提示的其余项目继续待真机确认；1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回仍待真机反馈。",
                 ]),
             ]),
         // 1.5.6 (63): 灵动岛贴合边缘会触发系统裁切；恢复 1.5.3 真机验证过的默认边距和安全区，宁可小一点.

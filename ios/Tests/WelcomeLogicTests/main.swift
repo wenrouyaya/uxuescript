@@ -681,20 +681,22 @@ do {
     // Build 19: 版本更新历史. Build 20: detailed record for every build. Build 25: every build is
     // 「1.0 (n)」 (no 正式版 / 2.5.12 titles), warm 「我们 / 用户」 wording without 「你」, 2–4 notes.
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...65).reversed()), "every build 65 → 1, newest first")
+    expect(all.map(\.build) == Array((1...66).reversed()), "every build 66 → 1, newest first")
     for build in 1...31 {
         expect(all.contains { $0.build == build }, "build \(build) has an entry")
     }
-    expect(ReleaseHistory.current.build == 65 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.5.8 (65)")
+    expect(ReleaseHistory.current.build == 66 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.5.9 (66)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= (release.build >= 36 ? 1 : 2) && release.notes.count <= (release.build >= 35 ? 7 : 4), "build \(release.build) has 2–4 summary lines (≤ 7 from 1.2 (35), ≥ 1 from 1.2 (36))")
         expect(Set(release.notes).count == release.notes.count, "build \(release.build) unique lines")
         expect(release.date.count == 10 && release.dateText.hasSuffix("日"), "build \(release.build) date")
         // 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45,
-        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 for 53, 1.4.4 for 54, 1.4.5 for 55, 1.4.6 for 56, 1.5 for 57, 1.5.1 for 58, 1.5.2 for 59, 1.5.3 for 60, 1.5.4 for 61, 1.5.5 for 62, 1.5.6 for 63, 1.5.7 for 64, 1.5.8 from 65.
+        // 1.3 for 46–47, 1.3.1 for 48, 1.3.2 for 49, 1.4 for 50, 1.4.1 for 51, 1.4.2 for 52, 1.4.3 for 53, 1.4.4 for 54, 1.4.5 for 55, 1.4.6 for 56, 1.5 for 57, 1.5.1 for 58, 1.5.2 for 59, 1.5.3 for 60, 1.5.4 for 61, 1.5.5 for 62, 1.5.6 for 63, 1.5.7 for 64, 1.5.8 for 65, 1.5.9 from 66.
         let expectedVersion: String
-        if release.build >= 65 {
+        if release.build >= 66 {
+            expectedVersion = "1.5.9"
+        } else if release.build >= 65 {
             expectedVersion = "1.5.8"
         } else if release.build >= 64 {
             expectedVersion = "1.5.7"
@@ -1027,16 +1029,24 @@ do {
     expect(!b64.contains("你") && !b64.contains("我们") && !b64.contains("正式版"), "b64 wording")
     expect(ReleaseHistory.displayVersion(marketing: "1.5.7", build: "64") == "1.5.7 (64)", "display 1.5.7 (64)")
     // 1.5.8 (65): 抽屉图标改成图形本身下落，去掉徽标位移和抽动。
-    let b65Release = ReleaseHistory.current
-    expect(b65Release.build == 65 && b65Release.title == "1.5.8 (65)" && b65Release.version == "1.5.8" && b65Release.commit == "ae5d46e", "b65 is 1.5.8 (65) (stores its parent)")
+    let b65Release = ReleaseHistory.all.first { $0.build == 65 }!
+    expect(b65Release.title == "1.5.8 (65)" && b65Release.version == "1.5.8" && b65Release.commit == "ae5d46e", "b65 is 1.5.8 (65) (stores its parent)")
     let b65 = (b65Release.notes + b65Release.sections.flatMap(\.items)).joined()
     for phrase in ["1.5.8 (65)", "图形", "圆角", "回弹", "本地答案缓存", "抽动", "可见区域"] {
         expect(b65.contains(phrase), "b65 describes \(phrase)")
     }
     let b64Text = (b64Release.sections.flatMap(\.items)).joined()
     expect(b64Text.contains("1.5.8 (65)") && b64Text.contains("反复抽动") && !b64Text.contains("下落动效待真机确认"), "b64 known issue updated with real device result")
-    expect(ReleaseHistory.displayVersion(marketing: "1.5.8", build: "65") == "1.5.8 (65)", "display 1.5.8 (65)")
-    expect(!b65.contains("你") && !b65.contains("我们") && !b65.contains("正式版"), "b65 wording")
+    let b65TextAll = (b65Release.notes + b65Release.sections.flatMap(\.items)).joined()
+    expect(b65TextAll.contains("白点悬在徽标外") && b65TextAll.contains("1.5.9 (66)") && !b65TextAll.contains("下落效果待真机确认"), "b65 known issue updated with real device result")
+    let b66Release = ReleaseHistory.current
+    expect(b66Release.build == 66 && b66Release.title == "1.5.9 (66)" && b66Release.version == "1.5.9" && b66Release.commit == "9893b8a", "b66 is 1.5.9 (66) (stores its parent)")
+    let b66 = (b66Release.notes + b66Release.sections.flatMap(\.items)).joined()
+    for phrase in ["1.5.9 (66)", "完整图形", "5 pt", "回弹", "徽标", "碎片", "可见性门控"] {
+        expect(b66.contains(phrase), "b66 describes \(phrase)")
+    }
+    expect(ReleaseHistory.displayVersion(marketing: "1.5.9", build: "66") == "1.5.9 (66)", "display 1.5.9 (66)")
+    expect(!b66.contains("你") && !b66.contains("我们") && !b66.contains("正式版"), "b66 wording")
     // 1.5.6 (63): remove the bottom contentMargins and restore the 1.5.3 card height; keep only
     // the horizontal margins. Pause / waiting / stale notes stay inside the card.
     let b63Release = ReleaseHistory.all.first { $0.build == 63 }!

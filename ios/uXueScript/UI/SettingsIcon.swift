@@ -289,8 +289,7 @@ struct AnimatedSymbol: View {
                 box.work += 1
                 box.gate.fired()
                 Self.debugStart(id + "|" + symbol, reason: "replay")
-                plays += 1
-                startDrawerDropIfNeeded()
+                startPlay()
             }
             // 1.2 (34): appearing again re-decides from the last measurement (b33 zeroed the row on
             // disappear and, with an unchanged frame, nothing ever measured it again).
@@ -338,15 +337,23 @@ struct AnimatedSymbol: View {
                 Image(systemName: symbol)
             }
         }
-        .modifier(DrawerGlyphDrop(trigger: dropTrigger))
+        .modifier(DrawerGlyphDrop(trigger: dropTrigger, startsRaised: usesGlyphDrop && motionOn))
         .allowsHitTesting(false)
     }
 
-    /// 1.5.8 (65): glyph drop — 只移动图形本身，圆角徽标不动；已有内置下落的图标跳过。
-    private func startDrawerDropIfNeeded() {
-        guard drawerDrop, motionOn, !hasDropped, part?.entersFromAbove != true else { return }
-        hasDropped = true
-        dropTrigger += 1
+    /// 1.5.9 (66): 抽屉内容行里，本身没有内置下落的图标不再先播分部件描线（描线前半段只有碎片，
+    /// 一移动就像白点悬在徽标外面）；改为让完整的静止图形在徽标内部从上方落下。已有内置下落的
+    /// 图标（archivebox.fill / tray.full.fill / film.fill）继续播原来的分部件动画。
+    private var usesGlyphDrop: Bool { drawerDrop && part?.entersFromAbove != true }
+
+    private func startPlay() {
+        if usesGlyphDrop {
+            guard motionOn, !hasDropped else { return }
+            hasDropped = true
+            dropTrigger += 1
+        } else {
+            plays += 1
+        }
     }
 
     private func measure(_ frame: CGRect, _ band: IconViewport) {
@@ -417,8 +424,7 @@ struct AnimatedSymbol: View {
                 // Once per page visit, also across lazily rebuilt rows.
                 if let visit, !visit.claim(key) { return }
                 Self.debugStart(key, reason: "visible")
-                plays += 1
-                startDrawerDropIfNeeded()
+                startPlay()
             }
         }
     }
@@ -458,24 +464,33 @@ private struct RevealMask: ViewModifier {
     }
 }
 
-/// 1.5.8 (65): one clean glyph-only drop for AI 设置 drawer rows. Triggered once by the icon's own
-/// visibility-gated play; it offsets the drawn glyph, never the colour badge, so nothing appears to
-/// jump back up and bounce again.
+/// 1.5.9 (66): one clean glyph-only drop for AI 设置 drawer rows. The complete resting glyph starts
+/// 5 pt above centre inside the 28 pt badge and springs down to its place; the colour badge never
+/// moves, and the glyph never leaves the badge during the drop.
 private struct DrawerGlyphPose {
     var y: Double = 0
+    var scale: Double = 1
 }
 
 private struct DrawerGlyphDrop: ViewModifier {
     let trigger: Int
+    let startsRaised: Bool
 
     func body(content: Content) -> some View {
         content
-            .keyframeAnimator(initialValue: DrawerGlyphPose(), trigger: trigger) { content, pose in
-                content.offset(y: pose.y)
+            .keyframeAnimator(initialValue: startsRaised ? DrawerGlyphPose(y: -5, scale: 0.9) : DrawerGlyphPose(),
+                              trigger: trigger) { content, pose in
+                content
+                    .offset(y: pose.y)
+                    .scaleEffect(pose.scale)
             } keyframes: { _ in
                 KeyframeTrack(\DrawerGlyphPose.y) {
-                    LinearKeyframe(-8, duration: 0.001)
+                    LinearKeyframe(-5, duration: 0.001)
                     SpringKeyframe(0, duration: 0.5, spring: .bouncy(duration: 0.42))
+                }
+                KeyframeTrack(\DrawerGlyphPose.scale) {
+                    LinearKeyframe(0.9, duration: 0.001)
+                    SpringKeyframe(1, duration: 0.5, spring: .bouncy(duration: 0.42))
                 }
             }
     }
