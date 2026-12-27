@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6, 64: 1.5.7, 65: 1.5.8, 66: 1.5.9, 67: 1.5.10, 68: 1.6, 69: 1.6.1, 70: 1.6.2, 71: 1.7 Beta, 72: 1.7 Beta 2, 73: 1.7 Beta 3, 74: 1.7 Beta 4, 75: 1.7 Beta 5, 76: 1.7 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6, 64: 1.5.7, 65: 1.5.8, 66: 1.5.9, 67: 1.5.10, 68: 1.6, 69: 1.6.1, 70: 1.6.2, 71: 1.7 Beta, 72: 1.7 Beta 2, 73: 1.7 Beta 3, 74: 1.7 Beta 4, 75: 1.7 Beta 5, 76: 1.7, 77: 1.7.1 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72), 1.7 Beta 3 (build 73), 1.7 Beta 4 (build 74), 1.7 Beta 5 (build 75), 1.7 (build 76 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72), 1.7 Beta 3 (build 73), 1.7 Beta 4 (build 74), 1.7 Beta 5 (build 75), 1.7 (build 76), 1.7.1 (build 77 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 77 { return "1.7.1" }
         if build >= 76 { return "1.7" }
         if build >= 75 { return "1.7 Beta 5" }
         if build >= 74 { return "1.7 Beta 4" }
@@ -122,6 +123,26 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.7.1 (77): 课程封面账号胶囊整区可点，实时活动回前台自动恢复。
+        BuildRelease(
+            build: 77, date: "2026-12-28", commit: "c3cb8e2",
+            notes: [
+                "封面账号 · 整颗可点",
+                "实时活动 · 回前台即恢复",
+                "课程封面换号即时同步 · 暂停提示回前台自动清除，再切后台重新判定",
+                "版本号升到 1.7.1 (77)",
+            ],
+            sections: [
+                ReleaseSection(kind: .fixed, items: [
+                    "课程封面右上角「课程」旁的账号胶囊改为整颗可点，点按即弹出账号列表；选择后封面、顶栏、课程网页与实时活动同步切换。",
+                    "实时活动过期进入「已暂停」后，回到前台立即刷新当前任务与过期时间并清除暂停提示；再次切到后台按当前进度重新判断暂停，不再沿用旧状态。",
+                    "实时活动进入过期状态后仍可继续接收更新；回前台无条件恢复正常进度显示。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "不同机型灵动岛贴合、横屏 / 小高度屏幕布局及拖动实时的模糊与小球观感仍待真机确认。",
+                    "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
+                ]),
+            ]),
         // 1.7 (76): 1.7 正式版，欢迎页焕新定型，收拢节奏三档可选。
         BuildRelease(
             build: 76, date: "2026-12-27", commit: "eb941b3",
@@ -138,6 +159,7 @@ enum ReleaseHistory {
                     "设置 › 欢迎区与外观新增「欢迎页收拢速度」：更快 / 标准 / 更慢三档，按页面高度比例对称控制上下滑收拢进度；轻滑只轻微模糊，拖到上下半程才完全成球。",
                 ]),
                 ReleaseSection(kind: .known, items: [
+                    "1.7 (76) 课程封面账号胶囊点击区域不完整，且实时活动回到前台后仍停在「已暂停」，已在 1.7.1 (77) 修复。",
                     "不同机型灵动岛贴合、横屏 / 小高度屏幕布局及拖动实时的模糊与小球观感仍待真机确认。",
                     "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
                 ]),

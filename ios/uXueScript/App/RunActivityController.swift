@@ -225,18 +225,19 @@ final class RunActivityController {
     /// An activity can only be requested in the foreground; a run that became 运行中 in the
     /// background gets its activity when the app comes back (scenePhase .active / didBecomeActive).
     func applicationDidBecomeActive() {
-        // 1.2 (34): back in front — the next update clears 「已暂停」 (also the stale state: new staleDate).
+        // 1.7.1: back in front always refreshes the activity — even when the pause flag was not set by
+        // this process but the system moved the activity to `stale` (「已暂停」).
         lastProgressAt = Date()
-        if backgroundPaused {
-            backgroundPaused = false
-            logInfo("[灵动岛] 回到前台，取消「已暂停」提示")
-            if runActive && runRequested { sendUpdate(force: true) }
-        }
+        let wasPaused = backgroundPaused
+        backgroundPaused = false
+        if wasPaused { logInfo("[灵动岛] 回到前台，取消「已暂停」提示") }
         // 1.2 (35): reconcile with the real run state (ends runs that went idle while suspended) and end
         // activities no run owns.
         refresh()
         endOrphans()
-        if runActive && !runRequested { startActivity() }
+        if runActive {
+            if runRequested { sendUpdate(force: true) } else { startActivity() }
+        }
     }
 
     /// 1.2 (35): the app went to the background. Idle runs end now (no grace: a suspended app fires no
@@ -264,7 +265,10 @@ final class RunActivityController {
             let owned = self.runActive ? self.current?.activity.id : nil
             let all = TaskActivity.activities
             let orphanIDs = Set(LiveRunRules.orphans(all.map(\.id), owned: owned))
-            let orphans = all.filter { orphanIDs.contains($0.id) && $0.activityState == .active }
+            let orphans = all.filter {
+                orphanIDs.contains($0.id) && LivePause.canUpdate(ended: $0.activityState == .ended,
+                                                                 dismissed: $0.activityState == .dismissed)
+            }
             guard !orphans.isEmpty else { return }
             for activity in orphans {
                 await activity.end(activity.content, dismissalPolicy: .immediate)
@@ -312,7 +316,8 @@ final class RunActivityController {
         let semaphore = DispatchSemaphore(value: 0)
         Task.detached {
             for activity in activities {
-                if let state, activity.activityState == .active {
+                if let state, LivePause.canUpdate(ended: activity.activityState == .ended,
+                                                  dismissed: activity.activityState == .dismissed) {
                     // 1.2 (35): final 已中断, gone a few seconds later (was 2 min).
                     await activity.end(ActivityContent(state: state, staleDate: nil),
                                        dismissalPolicy: .after(Date().addingTimeInterval(LiveRunRules.finalVisible)))
@@ -1077,7 +1082,8 @@ final class RunActivityController {
         let run = runID
         enqueue { [weak self] in
             guard let self, let current = self.current, current.run == run,
-                  current.activity.activityState == .active else { return }
+                  LivePause.canUpdate(ended: current.activity.activityState == .ended,
+                                      dismissed: current.activity.activityState == .dismissed) else { return }
             await current.activity.update(ActivityContent(state: state, staleDate: self.staleDate(for: state)))
         }
     }

@@ -257,6 +257,8 @@ private struct CourseCoverContent: View {
         .padding(.trailing, 12)
         .padding(.vertical, 6)
         .glassCapsule()
+        // 1.7.1: the whole capsule is the menu hit target, not only the text / avatar inside it.
+        .contentShape(Capsule())
     }
 
     private var position: CoverPosition {

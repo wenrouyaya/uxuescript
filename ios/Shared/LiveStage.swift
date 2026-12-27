@@ -383,6 +383,10 @@ enum LivePause {
     static let symbol = "pause.circle.fill"
     static let colorName = "orange"
 
+    /// 1.7.1: a Live Activity that reached `stale` must still receive updates, or returning to the
+    /// foreground can never clear 「已暂停」. Only ended / dismissed activities are final.
+    static func canUpdate(ended: Bool, dismissed: Bool) -> Bool { !ended && !dismissed }
+
     /// Whether the widget shows the paused state: the switch is on (carried in the state), the task is
     /// still running / waiting, and the activity went stale or the app reported the pause.
     static func shows(enabled: Bool, finished: Bool, isStale: Bool, reported: Bool) -> Bool {
