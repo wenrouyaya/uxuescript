@@ -432,19 +432,21 @@ private struct GlassRow: View {
     var body: some View {
         let leading = row.containerValues.rowSeparatorLeading
         ZStack(alignment: .trailing) {
-            if !actions.isEmpty && offset < 0 {
-                actionButtons
-            }
             rowContent
-                .offset(x: offset)
                 .overlay {
                     if offset < 0 {
                         // Tapping the row while its actions are open closes them (like a list).
+                        // The overlay must move with the row, leaving the revealed buttons clear.
                         Color.clear
                             .contentShape(Rectangle())
                             .onTapGesture { close() }
                     }
                 }
+                .offset(x: offset)
+            // 1.7.2: keep the revealed buttons above the row's close-tap overlay so they receive taps.
+            if !actions.isEmpty && offset < 0 {
+                actionButtons
+            }
         }
         .overlay(alignment: .bottomLeading) {
             if !last {
