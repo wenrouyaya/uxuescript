@@ -403,8 +403,13 @@ jobs:
           # 1.5.1 (58): AppModel only gains `$0.manualAnswer.isActive` in isRunning (manual answer keep-alive).
           if git diff -U0 b123332 HEAD -- ios/uXueScript/App/AppModel.swift | grep -E '^[-+][^-+]' | grep -vE '^\+ *\|\| \$0\.manualAnswer\.isActive$'; then
             echo "AppModel changed beyond the manual-answer running flag"; exit 1; fi
-          git diff --quiet b123332 HEAD -- ios/uXueScript/Web/WebStage.swift ios/uXueScript/UI/PromptTransition.swift ios/uXueScript/UI/GlassPage.swift \
-            || { echo "WebStage / PromptTransition / GlassPage unchanged since 1.2 (36)"; exit 1; }
+          git diff --quiet b123332 HEAD -- ios/uXueScript/Web/WebStage.swift ios/uXueScript/UI/PromptTransition.swift \
+            || { echo "WebStage / PromptTransition unchanged since 1.2 (36)"; exit 1; }
+          # 1.7.2 (78): GlassRow moves its close-tap overlay under the row offset and places actionButtons on top,
+          # so the revealed 备注 / 重命名 / 删除 buttons receive taps. No other GlassPage changes are allowed.
+          if git diff -U0 b123332 HEAD -- ios/uXueScript/UI/GlassPage.swift | grep -E '^[-+][^-+]' \
+            | grep -vE '^[+-] *(if !actions\.isEmpty && offset < 0 \{|actionButtons|rowContent|\}|\.offset\(x: offset\)|// 1\.7\.2:.*|// The overlay must move with the row, leaving the revealed buttons clear\.)$'; then
+            echo "GlassPage changed beyond the 1.7.2 swipe action layering fix"; exit 1; fi
           # 1.4 (50): Telegram-style top bar on native pages; the 课程 web layer stays untouched.
           # The bar itself is native SwiftUI (public glassEffect only, no private API, no gestures)
           # and its icons reuse the existing symbol-motion switch / clock.
