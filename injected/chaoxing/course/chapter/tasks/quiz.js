@@ -8,6 +8,7 @@ import {
   recordSubmission,
 } from "@injected/chaoxing/course/chapter/tasks/quiz/retry.js";
 import { SELECTORS } from "@injected/chaoxing/selectors.js";
+import { hasPendingReview } from "@injected/chaoxing/course/chapter/tasks/pending-review.js";
 import { reviewBeforeSubmit } from "@injected/chaoxing/questions/review.js";
 
 /** @param {Document} quizDoc */
@@ -159,21 +160,29 @@ const waitForResult = async (taskDoc, oldDoc, container) => {
   const next = await wait.until(() => {
     if (container.classList.contains(SELECTORS.taskPoint.finishedClass))
       return oldDoc;
+    // 1.7.3 (79) / Android 1.0 Alpha 4：提交后明确显示待批阅，不再等待完成标记。
+    if (hasPendingReview(container, taskDoc)) {
+      console.info("测验已提交，任务点显示待批阅，视为已处理");
+      return oldDoc;
+    }
     if (!dismissedFailure && dismissFailurePrompt()) dismissedFailure = true;
     dismissConfirmIfShown();
     const frame = /** @type {HTMLIFrameElement|null} */ (
       taskDoc.querySelector(SELECTORS.quiz.frameContentId)
     );
     const doc = frame?.contentDocument;
-    if (
-      doc &&
-      doc !== oldDoc &&
-      doc.body?.children.length &&
-      doc
-        .querySelector(SELECTORS.quiz.status)
-        ?.textContent.includes("未达到及格线")
-    )
-      return doc;
+    if (doc && doc !== oldDoc && doc.body?.children.length) {
+      if (hasPendingReview(doc)) {
+        console.info("测验结果页显示待批阅，视为已处理");
+        return oldDoc;
+      }
+      if (
+        doc
+          .querySelector(SELECTORS.quiz.status)
+          ?.textContent.includes("未达到及格线")
+      )
+        return doc;
+    }
     return null;
   }, 60000);
   assert(next, "等待测验结果或任务点完成超时");
@@ -198,7 +207,8 @@ export const handleQuiz = async (taskDoc, container) => {
   const debugging = config.debugTaskTypes.includes("Quiz");
   while (
     debugging ||
-    !container.classList.contains(SELECTORS.taskPoint.finishedClass)
+    (!container.classList.contains(SELECTORS.taskPoint.finishedClass) &&
+      !hasPendingReview(container, taskDoc))
   ) {
     const stage = quizStage(quizDoc);
     if (stage === "model") {

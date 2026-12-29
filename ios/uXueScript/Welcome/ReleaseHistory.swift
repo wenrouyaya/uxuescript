@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6, 64: 1.5.7, 65: 1.5.8, 66: 1.5.9, 67: 1.5.10, 68: 1.6, 69: 1.6.1, 70: 1.6.2, 71: 1.7 Beta, 72: 1.7 Beta 2, 73: 1.7 Beta 3, 74: 1.7 Beta 4, 75: 1.7 Beta 5, 76: 1.7, 77: 1.7.1, 78: 1.7.2 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6, 64: 1.5.7, 65: 1.5.8, 66: 1.5.9, 67: 1.5.10, 68: 1.6, 69: 1.6.1, 70: 1.6.2, 71: 1.7 Beta, 72: 1.7 Beta 2, 73: 1.7 Beta 3, 74: 1.7 Beta 4, 75: 1.7 Beta 5, 76: 1.7, 77: 1.7.1, 78: 1.7.2, 79: 1.7.3 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72), 1.7 Beta 3 (build 73), 1.7 Beta 4 (build 74), 1.7 Beta 5 (build 75), 1.7 (build 76), 1.7.1 (build 77), 1.7.2 (build 78 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72), 1.7 Beta 3 (build 73), 1.7 Beta 4 (build 74), 1.7 Beta 5 (build 75), 1.7 (build 76), 1.7.1 (build 77), 1.7.2 (build 78), 1.7.3 (build 79 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 79 { return "1.7.3" }
         if build >= 78 { return "1.7.2" }
         if build >= 77 { return "1.7.1" }
         if build >= 76 { return "1.7" }
@@ -124,6 +125,26 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.7.3 (79): 章节任务点显示待批阅时视为已处理并继续，不再等待完成标记。
+        BuildRelease(
+            build: 79, date: "2026-12-29", commit: "98e3109",
+            notes: [
+                "待批阅 · 自动续行",
+                "章节任务点显示待批阅时视为已处理，继续下一个任务点",
+                "仅识别明确待批阅提示 · 其余任务点保持原完成判定",
+                "版本号升到 1.7.3 (79)",
+            ],
+            sections: [
+                ReleaseSection(kind: .fixed, items: [
+                    "修复章节任务点提交后等待老师批阅、平台长时间不显示完成导致自动运行停住：任务点容器或任务文档明确出现「待批阅 / 待教师批阅 / 等待批阅」时视为已处理，继续下一个任务点。",
+                    "章节测验提交后若结果页或任务点显示待批阅，不再等待完成标记或触发结果等待超时。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "1.7.2 (78) 章节任务点提交后等待批阅时，自动运行可能停在完成标记等待，已在 1.7.3 (79) 修复。",
+                    "不同机型灵动岛贴合、横屏 / 小高度屏幕布局及拖动实时的模糊与小球观感仍待真机确认。",
+                    "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
+                ]),
+            ]),
         // 1.7.2 (78): 修复账号页与 AI 模型行的滑动操作按钮被透明手势层遮挡。
         BuildRelease(
             build: 78, date: "2026-12-28", commit: "65a3f38",
@@ -139,6 +160,7 @@ enum ReleaseHistory {
                     "同一滑动组件用于设置 › AI 设置的模型行，滑动「删除 / 重命名」一并恢复。",
                 ]),
                 ReleaseSection(kind: .known, items: [
+                    "1.7.2 (78) 章节任务点提交后等待批阅时，自动运行可能停在完成标记等待，已在 1.7.3 (79) 修复。",
                     "不同机型灵动岛贴合、横屏 / 小高度屏幕布局及拖动实时的模糊与小球观感仍待真机确认。",
                     "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
                 ]),
