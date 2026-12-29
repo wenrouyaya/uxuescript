@@ -278,8 +278,8 @@ object Solver {
         folio: Folio,
         general: GeneralConfig,
         allowPartial: Boolean,
-        transport: HttpTransport = UrlConnectionTransport,
         observer: SolveObserver? = null,
+        transport: HttpTransport = UrlConnectionTransport,
     ): List<AnswerItem> {
         val model = snapshot.config.model.trim()
         if (model.isEmpty()) throw QuizError("未为提供商 [$PROVIDER_NAME] 选择有效模型")
@@ -338,8 +338,8 @@ object Solver {
         allowPartial: Boolean,
         cache: AnswerCache = AnswerCache.shared,
         web: WebGenerator? = null,
-        onWebFailure: (top.wenrouyaya.uxs.core.DeepSeekFailure, Boolean) -> Unit = { _, _ -> },
         observer: SolveObserver? = null,
+        onWebFailure: (top.wenrouyaya.uxs.core.DeepSeekFailure, Boolean) -> Unit = { _, _ -> },
     ): List<AnswerItem> {
         val decrypted = FontMapper.decrypt(folio)
         if (decrypted.entries.isEmpty()) throw QuizError("题目解析失败")
@@ -374,6 +374,6 @@ object Solver {
     /** quiz.rs `check_model`: a fixed short-answer probe (测试连接). */
     suspend fun checkModel(snapshot: ProviderSnapshot, general: GeneralConfig, transport: HttpTransport = UrlConnectionTransport) {
         val probe = Folio(listOf(Entry.Item(Question(QuestionData("1", "简答题", "天空为什么是蓝色的？请用一句话回答。", emptyList(), null), emptyList()))), null, FolioContext())
-        solveFolio(snapshot, probe, general, false, transport)
+        solveFolio(snapshot, probe, general, false, transport = transport)
     }
 }
