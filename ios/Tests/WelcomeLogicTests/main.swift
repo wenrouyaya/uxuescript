@@ -1943,9 +1943,9 @@ do {
     // 1.2 (33) — part-drawn icons (Telegram-like: separate parts, staggered, overshoot, soft settle).
     // 1.2 (35): every icon is part-drawn (20 of 1.2 (33) + 65 more).
     let partSymbols = PartIconLibrary.icons.map(\.symbol)
-    expect(Set(partSymbols).count == 87 && PartIconLibrary.icons.count == 87, "87 part icons (\(PartIconLibrary.icons.count))")
+    expect(Set(partSymbols).count == 88 && PartIconLibrary.icons.count == 88, "88 part icons (\(PartIconLibrary.icons.count))")
     expect(PartIconLibrary.b37Symbols == ["dock.rectangle"], "1.3 Beta (37): 「Telegram 式底栏」 row icon")
-    expect(PartIconLibrary.extraSymbols.count == 66, "66 new part icons (65 in 1.2 (35) + sunrise.fill in 1.3 (46))")
+    expect(PartIconLibrary.extraSymbols.count == 67, "67 new part icons (65 in 1.2 (35) + sunrise.fill in 1.3 (46) + magnifyingglass in 1.7.6 (82))")
     for symbol in IconChoreography.usedSymbols {
         expect(PartIconLibrary.icon(symbol) != nil, "\(symbol): drawn as a part icon (no whole-glyph shake left)")
     }

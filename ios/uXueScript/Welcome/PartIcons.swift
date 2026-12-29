@@ -722,7 +722,7 @@ enum PartIconLibrary {
                 .quad(12.4, 13.44, 12, 13.44), .close
             ], .fill, pivot: (12, 12),
                  [.y: T(-8, w(0.06), sp(0, 0.34)), .scale: T(1, w(0.42), o(0.86, 0.08), sp(1, 0.24)),
-                  .rotation: T(0, w(0.3), o(-28, 0.1), e(384, 0.58), sp(360, 0.3), l(0, 0.001))]),
+                  .rotation: T(0, w(0.2), o(-28, 0.06), e(384, 0.46), sp(360, 0.2), l(0, 0.001))]),
         ], summary: "表盘从上方落进位置并轻轻转会正，指针随后落下，蓄力后顺时针转满一整圈、回弹到位"),
         // 1.4.3 (53): 按压回弹 — Apple SF hand.point.up.left.fill 原形（一整只指向手），不再用棒状手指加方块手掌。
         PartIcon(symbol: "hand.point.up.left.fill", parts: [
