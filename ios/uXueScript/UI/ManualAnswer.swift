@@ -569,13 +569,10 @@ final class ManualAnswerController: ObservableObject {
     private func scheduleAutoFillTimeout(token runToken: String) {
         autoFillTimeoutTask?.cancel()
         autoFillTimeoutTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            // 1.7.4 (80)：页面没有回传整次完成时只收起过程提示，不把「本页填完」当成整次完成。
+            try? await Task.sleep(nanoseconds: 300_000_000_000)
             guard !Task.isCancelled, let self, self.isActiveAuto(runToken), self.phase == .filling else { return }
-            self.flushReasoning()
-            self.filled = max(self.filled, self.answers.count)
-            self.phase = self.skippedCount > 0 ? .partial : .completed
-            self.finishedAt = Date()
-            self.scheduleAutoDismiss(after: 4)
+            self.autoDismiss()
         }
     }
 

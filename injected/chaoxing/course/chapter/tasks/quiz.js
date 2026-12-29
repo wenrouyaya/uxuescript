@@ -1,7 +1,10 @@
 import { config } from "@injected/chaoxing/runtime.js";
 import { wait, assert } from "@injected/utils/async.js";
 import { confirm } from "@injected/utils/backend.js";
-import { answerPage } from "@injected/chaoxing/questions/page.js";
+import {
+  answerPage,
+  finishAutoFill,
+} from "@injected/chaoxing/questions/page.js";
 import {
   createRetryState,
   fillRetry,
@@ -212,7 +215,7 @@ export const handleQuiz = async (taskDoc, container) => {
   ) {
     const stage = quizStage(quizDoc);
     if (stage === "model") {
-      const skipped = await answerPage(quizDoc, SELECTORS.quiz, false);
+      const skipped = await answerPage(quizDoc, SELECTORS.quiz, false, false);
       assert(
         skipped.length === 0,
         `存在未作答的题目（未支持题型、答案未通过自查或图片无法读取），停止提交：${skipped.join("、")}`,
@@ -227,9 +230,13 @@ export const handleQuiz = async (taskDoc, container) => {
       await fillRetry(quizDoc, state, stage === "feedback");
     }
     await submitQuiz(quizDoc, state);
-    if (debugging) return;
+    if (debugging) {
+      finishAutoFill();
+      return;
+    }
     quizDoc = await waitForResult(taskDoc, quizDoc, container);
   }
+  finishAutoFill();
   console.info("测验任务点已完成");
 };
 
@@ -257,11 +264,12 @@ export const handleUnmarkedQuiz = async (taskDoc) => {
     console.info("该测验没有提交按钮（可能已提交过），跳过");
     return;
   }
-  const skipped = await answerPage(quizDoc, SELECTORS.quiz, false);
+  const skipped = await answerPage(quizDoc, SELECTORS.quiz, false, false);
   assert(
     skipped.length === 0,
     `存在未作答的题目（未支持题型、答案未通过自查或图片无法读取），停止提交：${skipped.join("、")}`,
   );
   await submitQuiz(quizDoc, createRetryState());
+  finishAutoFill();
   console.info("无任务点标记的测验已提交");
 };

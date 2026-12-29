@@ -723,8 +723,8 @@ do {
 do {
     // 版本更新历史：1.6.1 起校验结构与事实约束。
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...79).reversed()), "every build 79 → 1, newest first")
-    expect(ReleaseHistory.current.build == 79 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.7.3 (79)")
+    expect(all.map(\.build) == Array((1...80).reversed()), "every build 80 → 1, newest first")
+    expect(ReleaseHistory.current.build == 80 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.7.4 (80)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 1 && release.notes.count <= 7, "build \(release.build) has summary lines")
@@ -752,7 +752,14 @@ do {
     expect(all.first { $0.build == 26 }?.commit == "9810f1c" && all.first { $0.build == 26 }?.title == "1.1 (26)", "b26 is 1.1 (26)")
     expect(all.first { $0.build == 31 }?.commit == "11f00b7" && all.first { $0.build == 37 }?.version == "1.3 Beta", "b31 / b37 metadata")
     expect(all.first { $0.build == 38 }?.sections.first { $0.kind == .upstream }?.title == "同步上游 v2.6.1", "b38 upstream heading")
-    let b79 = ReleaseHistory.current
+    let b80 = ReleaseHistory.current
+    expect(b80.build == 80 && b80.title == "1.7.4 (80)" && b80.version == "1.7.4" && b80.commit == "43eeedf", "b80 is 1.7.4 (80)")
+    let b80Text = (b80.notes + b80.sections.flatMap(\.items)).joined()
+    for phrase in ["已填完", "整次", "待批阅", "批改", "评阅"] {
+        expect(b80Text.contains(phrase), "b80 describes \(phrase)")
+    }
+    expect(!b80Text.contains("你") && !b80Text.contains("我们") && !b80Text.contains("正式版"), "b80 wording")
+    let b79 = all.first { $0.build == 79 }!
     expect(b79.build == 79 && b79.title == "1.7.3 (79)" && b79.version == "1.7.3" && b79.commit == "98e3109", "b79 is 1.7.3 (79)")
     let b79Text = (b79.notes + b79.sections.flatMap(\.items)).joined()
     for phrase in ["待批阅", "任务点", "继续"] {
@@ -836,6 +843,7 @@ do {
     expect(ReleaseHistory.displayVersion(marketing: "1.7.1", build: "77") == "1.7.1 (77)", "display 1.7.1 (77)")
     expect(ReleaseHistory.displayVersion(marketing: "1.7.2", build: "78") == "1.7.2 (78)", "display 1.7.2 (78)")
     expect(ReleaseHistory.displayVersion(marketing: "1.7.3", build: "79") == "1.7.3 (79)", "display 1.7.3 (79)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.7.4", build: "80") == "1.7.4 (80)", "display 1.7.4 (80)")
     expect(ReleaseHistory.displayVersion(marketing: "1.6.2", build: "70") == "1.6.2 (70)", "display 1.6.2 (70)")
     // 已知问题：未获真机确认的条目继续保留真实状态。
     expect(all.first { $0.build == 67 }?.items(.known).joined().contains("待真机确认") == true, "b67 known issue keeps pending state")

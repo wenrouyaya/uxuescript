@@ -5,11 +5,13 @@ import { config } from "@injected/chaoxing/runtime.js";
 const backend = vi.hoisted(() => ({ invoke: vi.fn(), confirm: vi.fn() }));
 const pageMock = vi.hoisted(() => ({
   answerPage: vi.fn(async () => []),
+  finishAutoFill: vi.fn(),
   lastFilled: [],
 }));
 vi.mock("@injected/utils/backend.js", () => backend);
 vi.mock("@injected/chaoxing/questions/page.js", () => ({
   answerPage: pageMock.answerPage,
+  finishAutoFill: pageMock.finishAutoFill,
   lastFilled: pageMock.lastFilled,
 }));
 
@@ -40,15 +42,23 @@ const answerFlags = (flags) => {
       /** @type {any} */ (window).__uxsFlags = flags;
       return;
     }
-    if (command === "options") return { switchingCd: null, reviewBeforeSubmit: false };
+    if (command === "options")
+      return { switchingCd: null, reviewBeforeSubmit: false };
     return [];
   });
 };
 
 beforeEach(() => {
-  vi.stubGlobal("submitForm", vi.fn((_save, _submit, callback) => callback()));
+  vi.stubGlobal(
+    "submitForm",
+    vi.fn((_save, _submit, callback) => callback()),
+  );
   backend.confirm.mockResolvedValue(true);
-  answerFlags({ answerOtherTasks: true, autoSubmitExam: false, promptOnDetectedQuestions: true });
+  answerFlags({
+    answerOtherTasks: true,
+    autoSubmitExam: false,
+    promptOnDetectedQuestions: true,
+  });
   pageMock.answerPage.mockReset().mockResolvedValue([]);
   config.reviewBeforeSubmit = false;
 });
@@ -74,14 +84,20 @@ describe("考试自动交卷 / 是否提交", () => {
       true,
       expect.any(Function),
     );
-    expect(backend.confirm.mock.calls.at(-1)[1]).toMatchObject({ title: "考试已交卷" });
+    expect(backend.confirm.mock.calls.at(-1)[1]).toMatchObject({
+      title: "考试已交卷",
+    });
   });
 
   it("default off with no does not submit and leaves answers on the page", async () => {
-    backend.confirm.mockImplementation(async (_message, options) => options?.title !== "是否提交");
+    backend.confirm.mockImplementation(
+      async (_message, options) => options?.title !== "是否提交",
+    );
     await finishExamPaper({ skipped: [], autoSubmitExam: false });
     expect(globalThis.submitForm).not.toHaveBeenCalled();
-    expect(backend.confirm.mock.calls.at(-1)[1]).toMatchObject({ title: "已保留答案" });
+    expect(backend.confirm.mock.calls.at(-1)[1]).toMatchObject({
+      title: "已保留答案",
+    });
   });
 
   it("on submits right away without asking 是否提交", async () => {
@@ -91,8 +107,14 @@ describe("考试自动交卷 / 是否提交", () => {
       true,
       expect.any(Function),
     );
-    expect(backend.confirm.mock.calls.some(([, options]) => options?.title === "是否提交")).toBe(false);
-    expect(backend.confirm.mock.calls.at(-1)[1]).toMatchObject({ title: "考试已交卷" });
+    expect(
+      backend.confirm.mock.calls.some(
+        ([, options]) => options?.title === "是否提交",
+      ),
+    ).toBe(false);
+    expect(backend.confirm.mock.calls.at(-1)[1]).toMatchObject({
+      title: "考试已交卷",
+    });
   });
 
   it("on does not auto-submit when some questions were skipped", async () => {
@@ -120,7 +142,9 @@ describe("考试自动交卷 / 是否提交", () => {
       <div class="modal"><button class="ok">确定</button></div>`;
     const button = document.getElementById("examSubmitBtn");
     const ok = document.querySelector(".ok");
-    button.addEventListener("click", () => ok.setAttribute("data-clicked", "1"));
+    button.addEventListener("click", () =>
+      ok.setAttribute("data-clicked", "1"),
+    );
     ok.addEventListener("click", () => {
       document.body.insertAdjacentHTML("beforeend", "<p>交卷成功</p>");
     });
@@ -144,7 +168,11 @@ describe("检测到题目先提示 / 其他任务点", () => {
   });
 
   it("off starts answering without the detection prompt, then submits after review switch off", async () => {
-    answerFlags({ answerOtherTasks: true, autoSubmitExam: false, promptOnDetectedQuestions: false });
+    answerFlags({
+      answerOtherTasks: true,
+      autoSubmitExam: false,
+      promptOnDetectedQuestions: false,
+    });
     document.body.innerHTML = quizHtml();
     const taskDoc = document;
     const result = await handleOtherQuestions(taskDoc, document.body);
@@ -179,6 +207,8 @@ describe("识别本页题目并作答", () => {
       expect.objectContaining({ title: "提交前复核" }),
     );
     expect(pageMock.answerPage).toHaveBeenCalledOnce();
-    expect(backend.confirm.mock.calls.at(-1)[1]).toMatchObject({ title: "已提交" });
+    expect(backend.confirm.mock.calls.at(-1)[1]).toMatchObject({
+      title: "已提交",
+    });
   });
 });

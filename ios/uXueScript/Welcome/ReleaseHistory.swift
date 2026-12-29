@@ -5,7 +5,7 @@ import Foundation
 /// items 新增 / 改进 / 修复 / 已知问题 (incl. builds that were unusable, what broke and where it was fixed).
 /// Generated from the same source as CHANGELOG.md. Build 25: builds 1–25 are version 1.0, titled
 /// 「1.0 (n)」; build 26: 1.1 (26); builds 27–30: 1.2 Beta (n); builds 31–36: 1.2 (n); builds 37–45: 1.3 Beta (n);
-/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6, 64: 1.5.7, 65: 1.5.8, 66: 1.5.9, 67: 1.5.10, 68: 1.6, 69: 1.6.1, 70: 1.6.2, 71: 1.7 Beta, 72: 1.7 Beta 2, 73: 1.7 Beta 3, 74: 1.7 Beta 4, 75: 1.7 Beta 5, 76: 1.7, 77: 1.7.1, 78: 1.7.2, 79: 1.7.3 current) (the upstream script
+/// build 46 on: 1.3 (n) (48: 1.3.1, 49: 1.3.2, 50: 1.4, 57: 1.5, 58: 1.5.1, 59: 1.5.2, 60: 1.5.3, 61: 1.5.4, 62: 1.5.5, 63: 1.5.6, 64: 1.5.7, 65: 1.5.8, 66: 1.5.9, 67: 1.5.10, 68: 1.6, 69: 1.6.1, 70: 1.6.2, 71: 1.7 Beta, 72: 1.7 Beta 2, 73: 1.7 Beta 3, 74: 1.7 Beta 4, 75: 1.7 Beta 5, 76: 1.7, 77: 1.7.1, 78: 1.7.2, 79: 1.7.3, 80: 1.7.4 current) (the upstream script
 /// version is shown separately in 关于 only). Pure data, unit-tested (every build 1…31 present, order,
 /// dates, commits, sections, versions).
 enum ReleaseSectionKind: String, CaseIterable {
@@ -43,7 +43,7 @@ struct BuildRelease: Equatable {
     /// Detailed items, in the order 新增 / 改进 / 修复 / 已知问题 (empty kinds left out).
     let sections: [ReleaseSection]
 
-    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45, 1.3 from build 46, 1.7 Beta for 71, 1.7 Beta 2 for 72, 1.7 Beta 3 for 73, 1.7 Beta 4 for 74, 1.7 Beta 5 for 75, 1.7 from 76.
+    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45, 1.3 from build 46, 1.7 Beta for 71, 1.7 Beta 2 for 72, 1.7 Beta 3 for 73, 1.7 Beta 4 for 74, 1.7 Beta 5 for 75, 1.7 from 76, 1.7.4 from 80.
     var version: String { ReleaseHistory.version(ofBuild: build) }
 
     var title: String { "\(version) (\(build))" }
@@ -64,8 +64,9 @@ enum ReleaseHistory {
     static var current: BuildRelease { all[0] }
 
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
-    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72), 1.7 Beta 3 (build 73), 1.7 Beta 4 (build 74), 1.7 Beta 5 (build 75), 1.7 (build 76), 1.7.1 (build 77), 1.7.2 (build 78), 1.7.3 (build 79 on).
+    /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72), 1.7 Beta 3 (build 73), 1.7 Beta 4 (build 74), 1.7 Beta 5 (build 75), 1.7 (build 76), 1.7.1 (build 77), 1.7.2 (build 78), 1.7.3 (build 79), 1.7.4 (build 80 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 80 { return "1.7.4" }
         if build >= 79 { return "1.7.3" }
         if build >= 78 { return "1.7.2" }
         if build >= 77 { return "1.7.1" }
@@ -125,6 +126,28 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.7.4 (80): 自动答题整次完成判定，待批阅识别扩充到批阅 / 批改 / 评阅。
+        BuildRelease(
+            build: 80, date: "2026-12-29", commit: "43eeedf",
+            notes: [
+                "填答状态 · 完成判定归位",
+                "修复自动答题提前显示「已填完」：本页填完不再视为整次任务结束",
+                "待批阅识别覆盖批阅 / 批改 / 评阅及进行中写法",
+                "版本号升到 1.7.4 (80)",
+            ],
+            sections: [
+                ReleaseSection(kind: .fixed, items: [
+                    "修复自动答题填写过程中提前显示「已填完」：章节测验重试、考试分页时仅更新已填题数，整次答题真正结束后才显示完成并收起。",
+                    "自动答题填答提示的兜底超时不再误判为完成：未收到整次完成信号时只收起过程提示，不显示「已填完」。",
+                    "待批阅识别扩展为「待批阅 / 待批改 / 待评阅」及「等待教师批阅 / 老师批改 / 教师评阅中」等写法，仍不匹配「已批阅」「批阅完成」。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "1.7.3 (79) 自动答题填写过程中可能提前显示「已填完」，实际仍在继续填题，已在 1.7.4 (80) 修复。",
+                    "1.7.3 (79) 待批阅提示仅覆盖部分常见写法，更多写法已在 1.7.4 (80) 补齐。",
+                    "不同机型灵动岛贴合、横屏 / 小高度屏幕布局及拖动实时的模糊与小球观感仍待真机确认。",
+                    "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
+                ]),
+            ]),
         // 1.7.3 (79): 章节任务点显示待批阅时视为已处理并继续，不再等待完成标记。
         BuildRelease(
             build: 79, date: "2026-12-29", commit: "98e3109",
@@ -141,6 +164,8 @@ enum ReleaseHistory {
                 ]),
                 ReleaseSection(kind: .known, items: [
                     "1.7.2 (78) 章节任务点提交后等待批阅时，自动运行可能停在完成标记等待，已在 1.7.3 (79) 修复。",
+                    "1.7.3 (79) 自动答题填写过程中可能提前显示「已填完」，实际仍在继续填题，已在 1.7.4 (80) 修复。",
+                    "1.7.3 (79) 待批阅提示仅覆盖部分常见写法，更多写法已在 1.7.4 (80) 补齐。",
                     "不同机型灵动岛贴合、横屏 / 小高度屏幕布局及拖动实时的模糊与小球观感仍待真机确认。",
                     "1.5.10 (67) 图标原生下落的幅度与节奏仍待真机确认；1.5.6 (63) 灵动岛默认安全区显示、1.5 (57) 自动答题过程提示其余项目、1.4.3 (53) 图标观感与 1.4.4 (54) 右滑返回继续待真机反馈；本次更新不改变上述实测状态。",
                 ]),
