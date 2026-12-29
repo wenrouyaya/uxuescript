@@ -66,6 +66,7 @@ enum ReleaseHistory {
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
     /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72), 1.7 Beta 3 (build 73), 1.7 Beta 4 (build 74), 1.7 Beta 5 (build 75), 1.7 (build 76), 1.7.1 (build 77), 1.7.2 (build 78), 1.7.3 (build 79), 1.7.4 (build 80 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 81 { return "1.7.5" }
         if build >= 80 { return "1.7.4" }
         if build >= 79 { return "1.7.3" }
         if build >= 78 { return "1.7.2" }
@@ -126,6 +127,32 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.7.5 (81): DeepSeek 实验性联网搜索、动态字体本地识别兜底、普通请求临时错误重试。
+        BuildRelease(
+            build: 81, date: "2026-12-30", commit: "e27565b",
+            notes: [
+                "联网检索 · 字形自识别 · 断点续答",
+                "内置 DeepSeek 新增实验性联网搜索，可按需搜索并自动回退普通答题",
+                "动态混淆字体新增本地识别兜底，失败自动沿用原静态解密",
+                "普通请求遇到临时网络错误自动退避重试，版本号升到 1.7.5 (81)",
+            ],
+            sections: [
+                ReleaseSection(kind: .added, items: [
+                    "内置 DeepSeek 服务商新增「联网搜索（实验）」开关：默认关闭，仅 DeepSeek 官方接口可用；模型自行判断是否搜索，搜索无结果、失败或工具不支持时自动按普通模式继续，连续失败则本次任务暂停联网。",
+                    "新增「动态字体识别（实验）」开关：静态字体表未命中时，在本机用系统字形渲染与文字识别补全混淆字形；识别失败、超时或低置信度时不猜测，自动回退原静态解密结果。",
+                    "普通请求遇到连接中断、超时、408、429 限流、500/502/503/504 等临时错误时自动退避重试，最多两次；额度不足、鉴权失败、内容审核与答案格式错误不重试。",
+                ]),
+                ReleaseSection(kind: .improved, items: [
+                    "联网搜索与动态字体识别各自独立运行、互不阻塞：任一功能失败或超时只回退自身，另一项继续完成；旧配置、旧字体映射、答案缓存与 DeepSeek 网页版路由保持兼容。",
+                    "设置页联网搜索说明标明实验性范围与可能的不完善情况；当前 DeepSeek 模型不是 deepseek-flash 时显示建议切换提示。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "DeepSeek 联网搜索为实验性能力：模型可能不发起搜索、搜索无结果或搜索失败，网页资料也可能过时或有误；会增加等待时间并可能产生额外调用费用。",
+                    "动态字体识别依赖本机文字识别能力，对部分特殊字形、生僻字或艺术字形可能识别不出，此时按原静态解密结果继续，待真机实测反馈。",
+                    "1.7.4 (80) 修复的自动答题完成判定与待批阅识别保持有效；不同机型灵动岛贴合与横屏布局仍待真机确认。",
+                ]),
+            ]),
+        ),
         // 1.7.4 (80): 自动答题整次完成判定，待批阅识别扩充到批阅 / 批改 / 评阅。
         BuildRelease(
             build: 80, date: "2026-12-29", commit: "43eeedf",

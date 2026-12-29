@@ -93,10 +93,17 @@ final class RequestPool {
         }
     }
 
+    private func wait(_ seconds: TimeInterval) async {
+        guard seconds > 0 else { return }
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// 普通请求：保留 429 并发收缩/全局冷却；新增传输临时错误与 5xx/408 退避重试，最多 2 次。
+    /// 429 额度耗尽、401/403、400/422 等业务错误立即返回，由 Solver 按来源处理。
     func send(_ build: () -> URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let maxRetries = 3
         var retry = 0
         while true {
+            if Task.isCancelled { throw CancellationError() }
             await slots.acquire()
             let usesSerial = serial.isSet
             if usesSerial { await serialSlot.acquire() }
@@ -107,6 +114,14 @@ final class RequestPool {
             } catch {
                 if usesSerial { await serialSlot.release() }
                 await slots.release()
+                if Task.isCancelled { throw error }
+                if RequestRetry.shouldRetry(error: error, attempt: retry) {
+                    let delay = RequestRetry.delay(attempt: retry)
+                    retry += 1
+                    logWarn("请求遇到临时网络错误，将在 \(String(format: "%.1f", delay))s 后重试 \(retry)/\(RequestRetry.maxRetries)：\(error.localizedDescription)")
+                    await wait(delay)
+                    continue
+                }
                 throw error
             }
             guard let response = result.1 as? HTTPURLResponse else {
@@ -114,71 +129,75 @@ final class RequestPool {
                 await slots.release()
                 throw QuizError("模型服务返回了无效响应")
             }
-            if response.statusCode != 429 {
+            if RequestRetry.isRateLimited(response.statusCode), !RequestRetry.isQuotaExhausted(result.0) {
                 if usesSerial { await serialSlot.release() }
                 await slots.release()
-                return (result.0, response)
+                let delay = RequestRetry.delay(attempt: retry, retryAfter: response.value(forHTTPHeaderField: "Retry-After"))
+                await cooldown.postpone(delay)
+                shrink()
+                if retry >= RequestRetry.maxRetries { return (result.0, response) }
+                retry += 1
+                logWarn("触发 API 限流 (429)，将在 \(String(format: "%.1f", delay))s 后重试 \(retry)/\(RequestRetry.maxRetries)...")
+                continue
             }
-            let header = response.value(forHTTPHeaderField: "Retry-After")?.trimmingCharacters(in: .whitespaces)
-            let delay: TimeInterval
-            if let header, let seconds = UInt64(header) {
-                delay = TimeInterval(seconds)
-            } else {
-                delay = TimeInterval(1 << retry)
+            if RequestRetry.isRetryableStatus(response.statusCode), retry < RequestRetry.maxRetries {
+                if usesSerial { await serialSlot.release() }
+                await slots.release()
+                let delay = RequestRetry.delay(attempt: retry, retryAfter: response.value(forHTTPHeaderField: "Retry-After"))
+                retry += 1
+                logWarn("服务端临时错误 (HTTP \(response.statusCode))，将在 \(String(format: "%.1f", delay))s 后重试 \(retry)/\(RequestRetry.maxRetries)...")
+                await wait(delay)
+                continue
             }
-            await cooldown.postpone(delay)
-            shrink()
             if usesSerial { await serialSlot.release() }
             await slots.release()
-            if retry == maxRetries {
-                return (result.0, response)
-            }
-            logWarn("触发 API 限流 (429)，将在 \(delay)s 后进行第 \(retry + 1)/\(maxRetries) 次重试...")
-            retry += 1
+            return (result.0, response)
         }
     }
 
-    /// 1.4.5 (55): streaming variant of `send`, used only by the manual 识别本页题目 run when the
-    /// provider returns model reasoning. Same concurrency slots, serial 429 shrink / Retry-After
-    /// and cooldown as `send`; each SSE line is handed to `onLine` as it arrives, while the raw
-    /// body is also kept so error messages and non-stream JSON responses still work.
+    /// 流式请求：只有在尚未向界面输出任何内容时才允许重试，避免重复思考流。
     func sendStreaming(_ build: () -> URLRequest,
                        onLine: @escaping (String) async throws -> Void) async throws -> (Data, HTTPURLResponse) {
-        let maxRetries = 3
         var retry = 0
         while true {
+            if Task.isCancelled { throw CancellationError() }
             await slots.acquire()
             let usesSerial = serial.isSet
             if usesSerial { await serialSlot.acquire() }
+            var delivered = false
             do {
                 await cooldown.wait()
                 let (bytes, response) = try await session.bytes(for: build())
                 guard let http = response as? HTTPURLResponse else {
                     throw QuizError("模型服务返回了无效响应")
                 }
-                if http.statusCode == 429 {
+                if RequestRetry.isRateLimited(http.statusCode) {
                     if usesSerial { await serialSlot.release() }
                     await slots.release()
-                    let header = http.value(forHTTPHeaderField: "Retry-After")?.trimmingCharacters(in: .whitespaces)
-                    let delay: TimeInterval
-                    if let header, let seconds = UInt64(header) {
-                        delay = TimeInterval(seconds)
-                    } else {
-                        delay = TimeInterval(1 << retry)
-                    }
+                    // 流式 429 需要读取 body 判断额度；先不重试额度不足以外的情况，保持旧行为收缩。
+                    let header = http.value(forHTTPHeaderField: "Retry-After")
+                    let delay = RequestRetry.delay(attempt: retry, retryAfter: header)
                     await cooldown.postpone(delay)
                     shrink()
-                    if retry == maxRetries {
-                        return (Data(), http)
-                    }
-                    logWarn("触发 API 限流 (429)，将在 \(delay)s 后进行第 \(retry + 1)/\(maxRetries) 次重试...")
+                    if retry >= RequestRetry.maxRetries { return (Data(), http) }
+                    logWarn("触发 API 限流 (429)，将在 \(String(format: "%.1f", delay))s 后重试 \(retry + 1)/\(RequestRetry.maxRetries)...")
                     retry += 1
+                    continue
+                }
+                if RequestRetry.isRetryableStatus(http.statusCode), retry < RequestRetry.maxRetries {
+                    if usesSerial { await serialSlot.release() }
+                    await slots.release()
+                    let delay = RequestRetry.delay(attempt: retry, retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
+                    retry += 1
+                    logWarn("流式请求遇到服务端临时错误 (HTTP \(http.statusCode))，将在 \(String(format: "%.1f", delay))s 后重试 \(retry)/\(RequestRetry.maxRetries)...")
+                    await wait(delay)
                     continue
                 }
                 var raw = Data()
                 if (200..<300).contains(http.statusCode) {
                     for try await line in bytes.lines {
                         raw.append(Data((line + "\n").utf8))
+                        delivered = true
                         try await onLine(line)
                     }
                 } else {
@@ -190,6 +209,13 @@ final class RequestPool {
             } catch {
                 if usesSerial { await serialSlot.release() }
                 await slots.release()
+                if !delivered, Task.isCancelled == false, RequestRetry.shouldRetry(error: error, attempt: retry) {
+                    let delay = RequestRetry.delay(attempt: retry)
+                    retry += 1
+                    logWarn("流式请求遇到临时网络错误，将在 \(String(format: "%.1f", delay))s 后重试 \(retry)/\(RequestRetry.maxRetries)...")
+                    await wait(delay)
+                    continue
+                }
                 throw error
             }
         }

@@ -363,4 +363,59 @@ enum FontMapper {
         }
         return payload
     }
+
+    // MARK: 1.7.5 (81) dynamic fallback (local CoreText + Vision; static table always wins)
+
+    private static func glyphIDs(_ font: [UInt8]) -> [Character: Int] {
+        guard let tables = readTables(font), let numGlyphs = numberOfGlyphs(font, tables),
+              let glyphToChar = cmapGlyphToChar(font, tables) else { return [:] }
+        var result: [Character: Int] = [:]
+        for gid in 0..<numGlyphs {
+            if let ch = glyphToChar[gid], result[ch] == nil { result[ch] = gid }
+        }
+        return result
+    }
+
+    private static func usedCharacters(_ entries: [Entry]) -> Set<Character> {
+        var chars = Set<Character>()
+        func add(_ text: String) { for ch in text where !ch.isWhitespace && !ch.isNewline { chars.insert(ch) } }
+        func walk(_ entries: [Entry]) {
+            for entry in entries {
+                switch entry {
+                case .question(let q):
+                    add(q.data.kind); add(q.data.stem); q.data.options.forEach(add)
+                case .section(let sec):
+                    add(sec.title)
+                    if let p = sec.passage { add(p.text) }
+                    walk(sec.entries)
+                }
+            }
+        }
+        walk(entries)
+        return chars
+    }
+
+    /// 静态哈希表优先；仅当开关开启、页面带字体且静态表未覆盖实际使用的字形时，才启动本地 OCR。
+    /// 任何异常/超时/无可靠结果都返回与旧版完全一致的静态解密结果；不会抛出、不阻塞其他功能。
+    static func decryptDynamic(_ folio: Folio, enabled: Bool) async -> Folio {
+        guard enabled, let font = folio.font else { return decrypt(folio) }
+        var payload = folio
+        payload.font = nil
+        let baseMap = fontMap(font)
+        let staticEntries = decrypt(payload.entries, baseMap)
+        let used = usedCharacters(payload.entries)
+        let unknown = used.filter { baseMap[$0] == nil }
+        guard !unknown.isEmpty else { return Folio(entries: staticEntries, font: nil, context: payload.context) }
+        let ids = glyphIDs(font)
+        let items: [(original: Character, gid: Int)] = unknown.compactMap { ch in ids[ch].map { (ch, $0) } }
+        guard !items.isEmpty else { return Folio(entries: staticEntries, font: nil, context: payload.context) }
+        let started = Date()
+        let dynamic = await DynamicFontOCR.resolve(font: font, items: items)
+        guard !dynamic.isEmpty else { return Folio(entries: staticEntries, font: nil, context: payload.context) }
+        var merged = baseMap
+        for (key, value) in dynamic where merged[key] == nil { merged[key] = value }
+        let entries = decrypt(payload.entries, merged)
+        logInfo("[动态字体] 静态映射 \(baseMap.count) 字，动态补全 \(dynamic.count) 字，耗时 \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+        return Folio(entries: entries, font: nil, context: payload.context)
+    }
 }

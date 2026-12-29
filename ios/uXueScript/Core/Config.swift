@@ -27,9 +27,11 @@ struct LLMProvider: Codable, Equatable {
     var models: [String]
     var chosenModel: Int?
     var extraBody: JSONBox?
+    /// 1.7.5 (81): 仅内置 DeepSeek 使用的实验性联网搜索开关。旧配置缺省为关闭。
+    var webSearch: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case name, isCustom, baseUrl, models, chosenModel, extraBody
+        case name, isCustom, baseUrl, models, chosenModel, extraBody, webSearch
         case proto = "protocol"
     }
 }
@@ -106,6 +108,8 @@ struct OptionsConfig: Codable, Equatable {
     /// 1.2 Beta (29), default OFF: 无任务点标记的章节测验也作答 (upstream issue #72) — tasks.js answers
     /// and submits a chapter quiz that has no task-point marker once, after the marked task points.
     var answerUnmarkedQuiz: Bool = false
+    /// 1.7.5 (81): 动态混淆字体本地识别兜底，默认开启；失败自动退回原静态解密。
+    var dynamicFontOCR: Bool = true
 
     init() {}
 
@@ -129,6 +133,7 @@ struct OptionsConfig: Codable, Equatable {
         answerOtherTasks = (try? c.decodeIfPresent(Bool.self, forKey: .answerOtherTasks)) ?? false
         autoSubmitExam = (try? c.decodeIfPresent(Bool.self, forKey: .autoSubmitExam)) ?? false
         promptOnDetectedQuestions = (try? c.decodeIfPresent(Bool.self, forKey: .promptOnDetectedQuestions)) ?? true
+        dynamicFontOCR = (try? c.decodeIfPresent(Bool.self, forKey: .dynamicFontOCR)) ?? true
     }
 }
 

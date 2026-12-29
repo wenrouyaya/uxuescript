@@ -318,6 +318,53 @@ struct AISettingsView: View {
                     .iconRow()
                     .rowSwipeActions(provider.isCustom ? modelActions(index: index, model: model) : [])
                 }
+                Toggle(isOn: Binding(get: { app.config.options.dynamicFontOCR },
+                                     set: { value in
+                                         var options = app.config.options
+                                         options.dynamicFontOCR = value
+                                         app.setOptions(options)
+                                     })) {
+                    HStack(spacing: 8) {
+                        Text("动态字体识别")
+                        Text("实验")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(.teal.opacity(0.18), in: Capsule())
+                            .foregroundStyle(.teal)
+                    }
+                }
+                .toggleStyle(RowToggleStyle())
+                .cellButton()
+                .iconRow()
+                Text("实验性：静态字体表未命中时，在本机识别混淆字形；识别失败或超时会自动回退原解密结果，不影响答题与联网搜索。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 4)
+                if providerID == "deepseek" && !provider.isCustom {
+                    Toggle(isOn: Binding(get: { provider.webSearch == true },
+                                         set: { app.setDeepSeekWebSearch($0) })) {
+                        HStack(spacing: 8) {
+                            Text("联网搜索")
+                            Text("实验")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(.orange.opacity(0.18), in: Capsule())
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .toggleStyle(RowToggleStyle())
+                    .cellButton()
+                    .iconRow()
+                    let model = provider.chosenModel.flatMap { $0 >= 0 && $0 < provider.models.count ? provider.models[$0] : nil }
+                    Text("实验性：仅 DeepSeek 官方接口的 deepseek-flash 验证过。模型可能不发起搜索、搜索无结果或失败，网页资料也可能过时或有误；遇到这些情况会自动按普通模式继续。联网会增加等待时间，并可能产生额外费用。\(model != nil && model != "deepseek-flash" ? "当前模型尚未验证，建议使用 deepseek-flash。" : "")")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 4)
+                }
                 if provider.isCustom {
                     Button {
                         newModelName = ""

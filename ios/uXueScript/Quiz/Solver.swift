@@ -7,6 +7,15 @@ struct ProviderSnapshot {
     var apiKey: String?
 }
 
+/// 1.7.5 (81): HTTP 层错误保留状态码与响应体，供联网工具冲突与普通错误分层判断。
+struct ProviderHTTPError: LocalizedError, CustomStringConvertible {
+    let status: Int
+    let message: String
+    let body: String
+    var errorDescription: String? { message }
+    var description: String { message }
+}
+
 /// Progress callbacks of one real solve (the Live Activity). `started` fires once, right before the
 /// first batch is sent to the model; `batchFinished` once per batch as it completes.
 struct SolveObserver {
@@ -93,7 +102,9 @@ enum Solver {
         if let key = snapshot.apiKey, !key.isEmpty {
             body = body.replacingOccurrences(of: key, with: "[已隐藏 API Key]")
         }
-        throw QuizError("\(snapshot.provider.name) API 请求失败（HTTP \(response.statusCode)）：\(advice) 服务端响应：\(body)")
+        throw ProviderHTTPError(status: response.statusCode,
+                                message: "\(snapshot.provider.name) API 请求失败（HTTP \(response.statusCode)）：\(advice) 服务端响应：\(body)",
+                                body: body)
     }
 
     private static func jsonRequest(url: URL, body: JSON, headers: [String: String]) -> URLRequest {
@@ -123,7 +134,8 @@ enum Solver {
     // MARK: protocol/chat.rs
 
     private static func solveChat(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool,
-                                  streaming: Bool = false, source: String = "", observer: SolveObserver? = nil) async throws -> [AnswerItem] {
+                                  streaming: Bool = false, source: String = "", observer: SolveObserver? = nil,
+                                  webSearch: Bool = false, webSession: DeepSeekWebSearchSession? = nil) async throws -> [AnswerItem] {
         var body = try JSON.parse(templateChat)
         setting(&body, "model", .string(model))
         let userContent: [JSON] = prompt.parts.map { part in
@@ -160,6 +172,11 @@ enum Solver {
             }
             body = .object(dict)
         }
+        let webActive = webSearch && DeepSeekWebSearch.available(snapshot)
+        if webActive {
+            let applied = DeepSeekWebSearch.apply(to: body, system: prompt.system)
+            body = applied.body
+        }
 
         guard let url = URL(string: snapshot.provider.baseUrl) else {
             throw QuizError("builder error: 无效的接口地址 \(snapshot.provider.baseUrl)")
@@ -176,8 +193,19 @@ enum Solver {
         let (data, response) = try await pool.send { jsonRequest(url: url, body: requestBody, headers: headers) }
         try check(data, response, snapshot)
         let json = try parseBody(data)
+        if let top = DeepSeekWebSearch.topLevelError(in: json) {
+            throw QuizError("模型服务生成失败：\(top)")
+        }
         guard let content = (json.pointer("/choices/0/message/content") ?? json.pointer("/message/content"))?.stringValue else {
             throw QuizError("无法从 \(snapshot.provider.name) 响应提取文本。原始响应: \(json.serialized)")
+        }
+        if webActive {
+            let outcome = DeepSeekWebSearch.outcome(in: json)
+            await webSession?.note(outcome, label: "第 \(batch.firstID)–\(batch.lastID) 题")
+            if case .failed = outcome, content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw AnswerError(detail: "联网搜索失败且没有返回答案")
+            }
+            return try DeepSeekWebSearch.parseAnswers(content)
         }
         return try PromptBuilder.parseAnswerList(content)
     }
@@ -437,11 +465,13 @@ enum Solver {
     // MARK: llm.rs
 
     private static func dispatch(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool,
-                                 streaming: Bool = false, source: String = "", observer: SolveObserver? = nil) async throws -> [AnswerItem] {
+                                 streaming: Bool = false, source: String = "", observer: SolveObserver? = nil,
+                                 webSearch: Bool = false, webSession: DeepSeekWebSearchSession? = nil) async throws -> [AnswerItem] {
         switch snapshot.provider.proto {
         case .openAIChatCompletions:
             return try await solveChat(snapshot, model: model, batch: batch, prompt: prompt, pool: pool,
-                                       streaming: streaming, source: source, observer: observer)
+                                       streaming: streaming, source: source, observer: observer,
+                                       webSearch: webSearch, webSession: webSession)
         case .openAIResponses:
             return try await solveResponses(snapshot, model: model, batch: batch, prompt: prompt, pool: pool,
                                             streaming: streaming, source: source, observer: observer)
@@ -455,12 +485,14 @@ enum Solver {
     /// 1.2 Beta (29): the prompt (pictures loaded) is built once by the caller (`PromptBuilder.prepare`).
     private static func requestAnswers(_ snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt,
                                        pool: RequestPool, observer: SolveObserver? = nil,
-                                       source: String = "") async throws -> [AnswerItem] {
+                                       source: String = "", webSession: DeepSeekWebSearchSession? = nil) async throws -> [AnswerItem] {
         let maxRetries = 2
         var attempt = 0
+        var webTried = false
         while true {
+            let web = webSession != nil && !webTried && !(await webSession?.isDisabled ?? true)
             do {
-                if observer?.reasoning != nil {
+                if observer?.reasoning != nil && !web {
                     do {
                         return try await dispatch(snapshot, model: model, batch: batch, prompt: prompt, pool: pool,
                                                   streaming: true, source: source, observer: observer)
@@ -470,10 +502,26 @@ enum Solver {
                         logWarn("流式请求失败，改用普通请求重试：\(describe(error))")
                     }
                 }
-                return try await dispatch(snapshot, model: model, batch: batch, prompt: prompt, pool: pool)
-            } catch let error as AnswerError where attempt < maxRetries {
+                return try await dispatch(snapshot, model: model, batch: batch, prompt: prompt, pool: pool,
+                                          webSearch: web, webSession: webSession)
+            } catch let error as AnswerError {
+                if web {
+                    webTried = true
+                    await webSession?.noteFormatFailure(label: "第 \(batch.firstID)–\(batch.lastID) 题")
+                    logWarn("联网搜索返回格式异常，改用普通模式重试：\(error.description)")
+                    continue
+                }
+                guard attempt < maxRetries else { throw error }
                 logWarn("题号 \(batch.firstID)–\(batch.lastID) 的批次\(error.description)，重试 \(attempt + 1)/\(maxRetries)")
                 attempt += 1
+            } catch let error as ProviderHTTPError {
+                if web && (error.status == 400 || error.status == 422) && DeepSeekWebSearch.toolRelated(error.body) {
+                    webTried = true
+                    await webSession?.disable("联网工具或参数不被当前 DeepSeek 模型支持")
+                    logWarn("DeepSeek 联网工具不可用，改用普通模式重试：\(error.message)")
+                    continue
+                }
+                throw error
             }
         }
     }
@@ -492,7 +540,8 @@ enum Solver {
     /// asking, like a question that fails the self-check; the rest of the batch is asked as usual.
     /// A batch whose every question was skipped for pictures sends nothing and is not an error.
     private static func solveBatch(_ snapshot: ProviderSnapshot, model: String, batch: Batch, pool: RequestPool,
-                                   original: [String: String], observer: SolveObserver? = nil) async throws -> BatchAnswers {
+                                   original: [String: String], observer: SolveObserver? = nil,
+                                   webSession: DeepSeekWebSearchSession? = nil) async throws -> BatchAnswers {
         func list(_ failed: [(id: String, reason: String)]) -> String {
             failed.map { "\(QuestionAliases.describe($0.id, original: original))：\($0.reason)" }.joined(separator: "；")
         }
@@ -506,7 +555,8 @@ enum Solver {
         let work = prepared.batch
         let questions = work.questions.map { $0.question }
         var review = AnswerCheck.review(try await requestAnswers(snapshot, model: model, batch: work, prompt: prompt, pool: pool,
-                                                                observer: observer, source: "第 \(batch.firstID)–\(batch.lastID) 题"),
+                                                                observer: observer, source: "第 \(batch.firstID)–\(batch.lastID) 题",
+                                        webSession: webSession),
                                         questions: questions)
         var imageSkipped = prepared.skipped.count
         if !review.failed.isEmpty {
@@ -523,7 +573,8 @@ enum Solver {
                 if let retryPrompt = again.prompt {
                     let checked = AnswerCheck.review(
                         try await requestAnswers(snapshot, model: model, batch: again.batch, prompt: retryPrompt, pool: pool,
-                                                 observer: observer, source: "第 \(batch.firstID)–\(batch.lastID) 题（重试）"),
+                                                 observer: observer, source: "第 \(batch.firstID)–\(batch.lastID) 题（重试）",
+                                                 webSession: webSession),
                         questions: again.batch.questions.map { $0.question })
                     review.answers += checked.answers
                     review.failed = checked.failed + again.skipped
@@ -548,6 +599,7 @@ enum Solver {
 
     static func describe(_ error: Error) -> String {
         if let error = error as? QuizError { return error.message }
+        if let error = error as? ProviderHTTPError { return error.message }
         if let error = error as? AnswerError { return error.description }
         if let error = error as? URLError {
             return "error sending request: \(error.localizedDescription)"
@@ -570,6 +622,11 @@ enum Solver {
         let session = makeSession()
         defer { session.finishTasksAndInvalidate() }
         let pool = RequestPool(concurrency: general.concurrency, session: session)
+        let webSession: DeepSeekWebSearchSession? = DeepSeekWebSearch.requested(snapshot: snapshot)
+            ? DeepSeekWebSearchSession() : nil
+        if webSession != nil {
+            logInfo("DeepSeek 联网搜索已开启（实验性），本次任务将按批次自动尝试并支持普通模式回退")
+        }
         await observer?.started(questionCount, batches.count)
 
         let results: [Result<BatchAnswers, Error>] = await withTaskGroup(of: (Int, Result<BatchAnswers, Error>).self) { group in
@@ -577,7 +634,7 @@ enum Solver {
                 group.addTask {
                     do {
                         let answers = try await solveBatch(snapshot, model: model, batch: batch, pool: pool,
-                                                           original: original, observer: observer)
+                                                           original: original, observer: observer, webSession: webSession)
                         return (offset, .success(answers))
                     } catch {
                         let first = original[batch.firstID] ?? batch.firstID
@@ -633,7 +690,7 @@ enum Solver {
 
     /// quiz.rs `solve`: decrypt with the font table, then solve with the active provider.
     static func solve(_ snapshot: ProviderSnapshot?, activeID: String, folio: Folio, general: GeneralConfig, allowPartial: Bool, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
-        let decrypted = FontMapper.decrypt(folio)
+        let decrypted = await FontMapper.decryptDynamic(folio, enabled: DynamicFontSettings.enabled)
         if decrypted.entries.isEmpty { throw QuizError("题目解析没成功") }
         await observer?.received?(decrypted.questionCount)
         // 1.2 Beta (30): 本地答案缓存 — identical questions answered before (answers that passed the
