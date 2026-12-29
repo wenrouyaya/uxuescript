@@ -33,6 +33,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import top.wenrouyaya.uxs.app.AppModel
 import top.wenrouyaya.uxs.bridge.BridgeMessage
 import top.wenrouyaya.uxs.bridge.BridgeProtocol
+import top.wenrouyaya.uxs.core.AiTrace
+import top.wenrouyaya.uxs.core.AiTraceUpdate
 import top.wenrouyaya.uxs.core.AppInfo
 import top.wenrouyaya.uxs.core.AppLog
 import top.wenrouyaya.uxs.core.ConfirmPolicy
@@ -48,6 +50,7 @@ import top.wenrouyaya.uxs.core.PageType
 import top.wenrouyaya.uxs.core.PlaybackSpeed
 import top.wenrouyaya.uxs.core.Resources
 import top.wenrouyaya.uxs.core.UrlClassifier
+import top.wenrouyaya.uxs.core.arrayValue
 import top.wenrouyaya.uxs.core.boolValue
 import top.wenrouyaya.uxs.core.get
 import top.wenrouyaya.uxs.core.intValue
@@ -60,6 +63,7 @@ import top.wenrouyaya.uxs.core.logWarn
 import top.wenrouyaya.uxs.core.stringValue
 import top.wenrouyaya.uxs.quiz.FolioDecoder
 import top.wenrouyaya.uxs.quiz.QuizError
+import top.wenrouyaya.uxs.quiz.SolveObserver
 import top.wenrouyaya.uxs.quiz.Solver
 
 // Runtime state ported from ios/uXueScript/Web/AccountSession.swift.
@@ -204,6 +208,13 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
     var fill by mutableStateOf<FillProgress?>(null); private set
     /** 运行小结 of the last finished run (Android 1.0 (4)). */
     var lastRun by mutableStateOf<String?>(null); private set
+    /** Android 1.0 Alpha 4: live AI run shown in the native「AI 进行中」panel. */
+    var aiTrace by mutableStateOf(AiTrace()); private set
+    /** Bumped on every main-frame navigation; stale solve results from an older page are discarded. */
+    var pageGeneration by mutableIntStateOf(0); private set
+    private var manualToken = ""
+    private var manualAwaitingSubmit = false
+    private var manualSubmitted = false
 
     private val tracker = ChapterTracker()
     private var courseResuming = false
@@ -545,8 +556,85 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
             logError("缺少内置脚本 manual-answer.js")
             return
         }
+        val token = System.currentTimeMillis().toString(36) + "-" + pageGeneration
+        manualToken = token
+        manualAwaitingSubmit = false
+        manualSubmitted = false
+        aiTrace = AiTrace(active = true, manual = true, scope = "识别本页题目", stage = "识别题目", startedAt = System.currentTimeMillis(), pageGeneration = pageGeneration)
         logInfo("[识别本页题目] 用户点按「识别本页题目并作答」")
-        webView.evaluateJavascript(source + "\n;undefined;", null)
+        val prefix = "window.__uxsManualAnswerToken = ${Js.literal(token)}; window.__uxsManualAnswerSubmit = null;\n"
+        webView.evaluateJavascript(prefix + source + "\n;undefined;", null)
+    }
+
+    /** Android 1.0 Alpha 4: manual-answer.js reports 识别 / 填写 / 部分完成 / 完成 / 失败 here. */
+    private fun handleManualStatus(args: JsonElement) {
+        val token = args["token"].stringValue ?: ""
+        if (token != manualToken) return
+        val event = args["event"].stringValue ?: return
+        val total = args["total"].intValue ?: 0
+        val filled = args["filled"].intValue ?: aiTrace.filled
+        val skipped = args["skipped"].arrayValue?.size ?: 0
+        val now = System.currentTimeMillis()
+        when (event) {
+            "identified" -> {
+                aiTrace = aiTrace.copy(total = total, stage = "思考中", message = "已识别 $total 道题", startedAt = aiTrace.startedAt.takeIf { it > 0 } ?: now)
+                logInfo("[识别本页题目] 识别到 $total 道题，开始作答")
+            }
+            "filling" -> aiTrace = aiTrace.copy(active = true, total = total, filled = filled, stage = "填写答案", message = "已填写 $filled / $total 题")
+            "partial" -> {
+                val failed = args["failed"].stringValue ?: ""
+                aiTrace = AiTraceUpdate.finish(aiTrace, "等待人工", "${filled} 题已填 · $skipped 题需人工处理${if (failed.isNotEmpty()) " · $failed" else ""}")
+                logWarn("[识别本页题目] 已填 $filled 题，$skipped 题需人工处理${if (failed.isNotEmpty()) "：$failed" else ""}")
+            }
+            "completed" -> {
+                if (manualSubmitted) {
+                    manualAwaitingSubmit = false
+                    aiTrace = AiTraceUpdate.finish(aiTrace, "完成", "已填写 $filled / $total 题")
+                    logInfo("[识别本页题目] 已填写 $filled / $total 题")
+                } else if (!manualAwaitingSubmit) {
+                    manualAwaitingSubmit = true
+                    aiTrace = AiTraceUpdate.finish(aiTrace, "填写完成", "已填写 $filled / $total 题，等待确认提交")
+                    requestManualSubmit(filled, total)
+                }
+            }
+            "failed" -> {
+                val message = args["message"].stringValue ?: "作答失败"
+                aiTrace = AiTraceUpdate.finish(aiTrace, "失败", message)
+                logError("[识别本页题目] $message")
+            }
+            "no_questions" -> aiTrace = AiTraceUpdate.finish(aiTrace, "未识别到题目", "本页没有识别到可作答的题目")
+        }
+    }
+
+    private fun requestManualSubmit(filled: Int, total: Int) {
+        if (prompt?.isOpen == true) {
+            logDebug("[识别本页题目] 已有确认框，跳过重复提交询问")
+            return
+        }
+        lateinit var request: PromptRequest
+        request = PromptRequest(
+            message = "已填写 $filled / $total 题，是否提交本页题目？",
+            title = "识别本页题目",
+            readSeconds = 0,
+            confirmLabel = "提交",
+            cancelLabel = "暂不提交",
+        ) { ok ->
+            if (manualAwaitingSubmit) {
+                manualAwaitingSubmit = false
+                if (ok) {
+                    manualSubmitted = true
+                    aiTrace = aiTrace.copy(active = true, stage = "提交中", message = "正在提交本页题目")
+                    logInfo("[识别本页题目] 用户确认提交")
+                    webView.evaluateJavascript("if (window.__uxsManualAnswerSubmit) window.__uxsManualAnswerSubmit(); undefined;", null)
+                } else {
+                    manualSubmitted = false
+                    aiTrace = AiTraceUpdate.finish(aiTrace, "已保留答案", "已填写的答案保留在页面上，请逐题核对后自行提交")
+                    logInfo("[识别本页题目] 用户选择暂不提交，答案已保留")
+                }
+            }
+            if (prompt === request) prompt = null
+        }
+        prompt = request
     }
 
     /** Android 1.0 (5): answer the course script's `[uxs:flags?]` request with current switches. */
@@ -661,7 +749,9 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
             logError("账号 [$who] 的 ${type.raw} 页面加载完成，脚本注入失败：缺少 $entry.js")
             return
         }
-        webView.evaluateJavascript(BridgeProtocol.entryOnce(entry, source), null)
+        // Android 1.0 Alpha 4: run the upstream entry script on every finished document (same as iOS).
+        // The old one-time window flag swallowed re-runs after a chapter refresh / redirect.
+        webView.evaluateJavascript(source + "\n;undefined;", null)
         logDebug("账号 [$who] 的 ${type.raw} 页面加载完成，已提交脚本 $entry.js")
     }
 
@@ -809,6 +899,10 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
                 app.refreshRunningState()
                 done(Result.success(JsonNull))
             }
+            "manual_answer_status" -> {
+                handleManualStatus(args)
+                done(Result.success(JsonNull))
+            }
             "solve_questions" -> solveQuestions(args, done)
             else -> done(Result.failure(QuizError("command ${message.cmd} not found")))
         }
@@ -836,6 +930,76 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
         val web = if (DeepSeekRouting.usesWeb(mode, type)) app.deepSeek else null
         val deepSeek = app.deepSeek.takeIf { web != null }
         val started = System.currentTimeMillis()
+        val generation = pageGeneration
+        // 手动作答脚本内部也调用 solve_questions：沿用「识别本页题目」轨迹，不另起一个自动任务面板。
+        val manualContext = aiTrace.active && aiTrace.manual && manualToken.isNotEmpty()
+        val traceEnabled = general.autoSolveStatus || manualContext
+        val scopeName = when (type) {
+            PageType.WORK -> "作业"
+            PageType.EXAM -> "考试"
+            PageType.COURSE -> "章节测验"
+            else -> "自动答题"
+        }
+        if (traceEnabled) {
+            aiTrace = if (manualContext) {
+                aiTrace.copy(
+                    active = true,
+                    stage = if (web != null) "网页版思考中" else "思考中",
+                    message = "已识别 ${folio.questionCount} 道题，正在作答",
+                    reasoning = "",
+                    source = "",
+                )
+            } else {
+                AiTraceUpdate.start(scopeName, folio.questionCount, 0, manual = false, pageGeneration = generation, now = started)
+                    .copy(stage = if (web != null) "网页版思考中" else "整理题目")
+            }
+        }
+        val observer = if (!traceEnabled) null else SolveObserver(
+            stream = general.autoSolveReasoning && web == null,
+            detailedReasoning = general.detailedReasoning,
+            onStarted = { questions, batches ->
+                app.runOnMain {
+                    if (generation == pageGeneration && aiTrace.active) {
+                        aiTrace = aiTrace.copy(
+                            total = questions,
+                            batchesTotal = batches,
+                            stage = if (web != null) "网页版思考中" else "思考中",
+                        )
+                    }
+                }
+            },
+            onReasoning = { source, delta ->
+                app.runOnMain {
+                    if (generation == pageGeneration && aiTrace.active) {
+                        aiTrace = AiTraceUpdate.reasoning(aiTrace.copy(stage = "思考中"), source, delta)
+                    }
+                }
+            },
+            onContentStarted = { source ->
+                app.runOnMain {
+                    if (generation == pageGeneration && aiTrace.active) {
+                        aiTrace = AiTraceUpdate.stage(aiTrace.copy(source = source), "生成答案")
+                    }
+                }
+            },
+            onBatchAnswers = { source, answers ->
+                app.runOnMain {
+                    if (generation == pageGeneration && aiTrace.active) {
+                        val lines = answers.joinToString("\n") { "${it.index}. ${it.content.take(120)}" }
+                        aiTrace = AiTraceUpdate.reasoning(
+                            aiTrace.copy(stage = "填写答案", source = source),
+                            source,
+                            "\n\n【$source】\n$lines",
+                        )
+                    }
+                }
+            },
+            onBatchFinished = { answered, failed ->
+                app.runOnMain {
+                    if (generation == pageGeneration && aiTrace.active) aiTrace = AiTraceUpdate.batchDone(aiTrace, answered, failed)
+                }
+            },
+        )
         solvingCount += 1
         lastSolve = "AI 答题中（${folio.questionCount} 题）"
         app.refreshRunningState()
@@ -844,12 +1008,33 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
                 withContext(Dispatchers.Default) {
                     Solver.solve(snapshot, folio, general, allowPartial, web = web, onWebFailure = { failure, apiUsed ->
                         deepSeek?.post(failure, apiUsed)
-                    })
+                    }, observer = observer)
                 }
             }
             val ms = System.currentTimeMillis() - started
             solvingCount = maxOf(0, solvingCount - 1)
-            result.fold({ answers ->
+            val stale = generation != pageGeneration
+            if (traceEnabled) {
+                aiTrace = when {
+                    stale -> AiTraceUpdate.finish(aiTrace, "已丢弃", "页面已切换，旧结果未写入")
+                    manualContext && result.isSuccess -> aiTrace.copy(
+                        active = true,
+                        stage = "填写答案",
+                        message = "返回 ${result.getOrNull()?.size ?: 0} 条答案 · 耗时 $ms ms",
+                    )
+                    manualContext -> aiTrace.copy(active = true, stage = "思考中", message = Solver.describe(result.exceptionOrNull()))
+                    result.isSuccess -> AiTraceUpdate.finish(
+                        aiTrace.copy(filled = maxOf(aiTrace.filled, result.getOrNull()?.size ?: 0)),
+                        "完成",
+                        "返回 ${result.getOrNull()?.size ?: 0} 条答案 · 耗时 ${ms} ms",
+                    )
+                    else -> AiTraceUpdate.finish(aiTrace, "失败", Solver.describe(result.exceptionOrNull()))
+                }
+            }
+            if (stale) {
+                logInfo("页面已切换，丢弃旧页面的求解结果（${result.getOrNull()?.size ?: 0} 条）")
+                done(Result.failure(QuizError("页面已切换，已丢弃旧求解结果")))
+            } else result.fold({ answers ->
                 logInfo("求解返回 ${answers.size} 条答案，耗时 $ms ms")
                 lastSolve = "上次 AI 答题：返回 ${answers.size} 条答案${if (web != null) "（DeepSeek 网页版）" else ""}"
                 app.addQuestions(id, answers.size)
@@ -882,8 +1067,15 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
             if (view !== webView) return
             isLoading = true
             // A new document replaces the page: its confirmation and answering run end.
+            pageGeneration += 1
             pageRun = null
             fill = null
+            manualToken = ""
+            manualAwaitingSubmit = false
+            manualSubmitted = false
+            if (aiTrace.active) {
+                aiTrace = aiTrace.copy(active = false, stage = "已取消", message = "页面已刷新，旧页面的 AI 任务已丢弃")
+            }
             cancelPrompt()
             documentStartScripts?.forEach { view.evaluateJavascript(it, null) }
         }

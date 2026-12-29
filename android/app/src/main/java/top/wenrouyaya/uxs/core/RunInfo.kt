@@ -11,12 +11,20 @@ data class FillProgress(val filled: Int, val total: Int) {
 
     companion object {
         const val PREFIX = "[uxs:fillProgress]"
+        /** Android 1.0 Alpha 4: chapter / other task page fill progress from questions/page.js. */
+        const val AUTO_PREFIX = "[uxs:autoFill]"
 
         /** Parses the line; [label] must match the webview label when the line names one. */
         fun parse(message: String, label: String?): FillProgress? {
-            if (!message.startsWith(PREFIX)) return null
-            val json = try { Js.parse(message.removePrefix(PREFIX).trim()) } catch (_: Exception) { return null }
-            if (json["type"].stringValue != "fillProgress") return null
+            val prefix: String
+            val kind: String
+            when {
+                message.startsWith(PREFIX) -> { prefix = PREFIX; kind = "fillProgress" }
+                message.startsWith(AUTO_PREFIX) -> { prefix = AUTO_PREFIX; kind = "autoFill" }
+                else -> return null
+            }
+            val json = try { Js.parse(message.removePrefix(prefix).trim()) } catch (_: Exception) { return null }
+            if (json["type"].stringValue != kind) return null
             val webview = json["webview"].stringValue
             if (label != null && !webview.isNullOrEmpty() && webview != label) return null
             val filled = json["filled"].intValue ?: return null

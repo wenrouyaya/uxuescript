@@ -35,6 +35,12 @@ data class GeneralConfig(
     val autoConfirm: Boolean = true,
     val concurrency: Int = 10,
     val batchSize: Int = 5,
+    /** Android 1.0 Alpha 4: 自动答题过程显示 (default ON). */
+    val autoSolveStatus: Boolean = true,
+    /** Android 1.0 Alpha 4: 自动答题思考过程 (default ON). */
+    val autoSolveReasoning: Boolean = true,
+    /** Android 1.0 Alpha 4: 详细思考流 (default ON). */
+    val detailedReasoning: Boolean = true,
 )
 
 data class DeviceConfig(
@@ -126,8 +132,9 @@ object ConfigCodec {
     /**
      * 2 = Android 1.0 (2): 跳过读秒, 自动确认, 作业自动提交 and 后台保活 default ON.
      * 3 = Android 1.0 (5): 「是否询问我提交」 (reviewBeforeSubmit) default ON once; other v2 defaults unchanged.
+     * 4 = Android 1.0 Alpha 4: AI 过程与思考流三个开关 default ON; older configs missing them get defaults.
      */
-    const val DEFAULTS_REVISION = 3
+    const val DEFAULTS_REVISION = 4
 
     fun encode(c: AppConfig): String {
         val o = c.options
@@ -159,6 +166,9 @@ object ConfigCodec {
                 "autoConfirm" to JsonPrimitive(g.autoConfirm),
                 "concurrency" to JsonPrimitive(g.concurrency),
                 "batchSize" to JsonPrimitive(g.batchSize),
+                "autoSolveStatus" to JsonPrimitive(g.autoSolveStatus),
+                "autoSolveReasoning" to JsonPrimitive(g.autoSolveReasoning),
+                "detailedReasoning" to JsonPrimitive(g.detailedReasoning),
             ),
             "device" to Js.obj(
                 "keepScreenOn" to JsonPrimitive(d.keepScreenOn),
@@ -201,7 +211,7 @@ object ConfigCodec {
         // Saved before revision 2: the 1.0 (2) ON defaults replace the old saved OFF values once.
         val upgradeV2 = savedRevision < 2
         // Saved before revision 3: 「是否询问我提交」 moves to ON once, without touching other choices.
-        val upgradeV3 = savedRevision < DEFAULTS_REVISION
+        val upgradeV3 = savedRevision < 3
         fun upgraded(saved: Boolean?, fallback: Boolean): Boolean = if (upgradeV2) fallback else saved ?: fallback
         val o = root["options"]
         fun optDouble(e: JsonElement?, key: String, fallback: Double?): Double? {
@@ -229,6 +239,9 @@ object ConfigCodec {
             autoConfirm = upgraded(g["autoConfirm"].boolValue, generalDefaults.autoConfirm),
             concurrency = CourseOptionStops.clampedConcurrency(g["concurrency"].intValue),
             batchSize = CourseOptionStops.clampedBatch(g["batchSize"].intValue),
+            autoSolveStatus = g["autoSolveStatus"].boolValue ?: generalDefaults.autoSolveStatus,
+            autoSolveReasoning = g["autoSolveReasoning"].boolValue ?: generalDefaults.autoSolveReasoning,
+            detailedReasoning = g["detailedReasoning"].boolValue ?: generalDefaults.detailedReasoning,
         )
         val d = root["device"]
         val device = DeviceConfig(

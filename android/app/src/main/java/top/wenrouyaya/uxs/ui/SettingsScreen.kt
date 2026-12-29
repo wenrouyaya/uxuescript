@@ -369,6 +369,15 @@ private fun RunPage(model: AppModel) {
     Footnote("学习总览默认关闭；只在用户点「刷新」时用单独的隐藏网页读取一次，不碰课程网页，数据只存在本机。")
 
     SectionTitle("运行")
+    SwitchRow("自动答题过程显示", model.config.general.autoSolveStatus, "所有 AI 调用在屏幕底部显示当前阶段、题数与耗时") { v ->
+        model.update { it.copy(general = it.general.copy(autoSolveStatus = v)) }
+    }
+    SwitchRow("自动答题思考过程", model.config.general.autoSolveReasoning, "流式显示模型思考内容；关闭后只显示阶段与进度") { v ->
+        model.update { it.copy(general = it.general.copy(autoSolveReasoning = v)) }
+    }
+    SwitchRow("详细思考流", model.config.general.detailedReasoning, "展开长思考与 reasoning_details 明细") { v ->
+        model.update { it.copy(general = it.general.copy(detailedReasoning = v)) }
+    }
     SwitchRow("运行时保持屏幕常亮", model.config.device.keepScreenOn) { v -> model.update { it.copy(device = it.device.copy(keepScreenOn = v)) } }
     SwitchRow("后台保活", model.config.device.backgroundKeepAlive, if (model.keepAliveOn) "正在后台保活" else "运行课程时自动开启") { v ->
         model.update { it.copy(device = it.device.copy(backgroundKeepAlive = v)) }

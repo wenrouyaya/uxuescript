@@ -3,12 +3,19 @@ package top.wenrouyaya.uxs.ui
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -58,56 +65,132 @@ fun CourseScreen(model: AppModel) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 6.dp)) {
+        Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)) {
             Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                shadowElevation = 8.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 7.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-            Column {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { picking = true }) {
-                        Text(active?.let { model.accountLabel(it.id) } ?: "账号", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .clickable { picking = true }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                (active?.let { model.accountLabel(it.id) } ?: "账号").take(1),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            active?.let { model.accountLabel(it.id) } ?: "账号",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text(
-                        when {
-                            active == null -> ""
-                            active.running -> "运行中"
-                            active.isLoading -> "加载中"
-                            else -> ""
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { speedOpen = true }) {
-                        Text(model.config.options.lockSpeed?.let { PlaybackSpeed.label(it) } ?: "倍速")
+                    Spacer(Modifier.width(8.dp))
+                    val status = when {
+                        active == null -> ""
+                        active.running -> "运行中"
+                        active.isLoading -> "加载中"
+                        else -> ""
                     }
-                    if (model.config.options.answerOtherTasks) {
-                        IconButton(onClick = { active?.runManualAnswer() }, enabled = active != null && !active.running) {
-                            Icon(Icons.Filled.Search, contentDescription = "识别本页题目并作答")
+                    if (status.isNotEmpty()) {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondary))
+                            Spacer(Modifier.width(5.dp))
+                            Text(status, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
                         }
                     }
-                    IconButton(onClick = { guarded { active?.goBack() } }, enabled = active?.canBack == true) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "后退")
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        model.config.options.lockSpeed?.let { PlaybackSpeed.label(it) } ?: "倍速",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clip(RoundedCornerShape(13.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { speedOpen = true }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+                Spacer(Modifier.size(9.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (model.config.options.answerOtherTasks) {
+                        Row(
+                            Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (active != null && !active.running) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                .clickable(enabled = active != null && !active.running) { active?.runManualAnswer() }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = "识别本页题目并作答",
+                                tint = if (active != null && !active.running) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                "识别本页题目并作答",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active != null && !active.running) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
                     }
-                    IconButton(onClick = { guarded { active?.goForward() } }, enabled = active?.canForward == true) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "前进")
+                    Spacer(Modifier.width(6.dp))
+                    fun tool(icon: @Composable () -> Unit, enabled: Boolean, onClick: () -> Unit) {
+                        Box(
+                            Modifier.size(38.dp).clip(RoundedCornerShape(13.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable(enabled = enabled, onClick = onClick),
+                            contentAlignment = Alignment.Center,
+                        ) { icon() }
                     }
-                    IconButton(onClick = { guarded { active?.goHome(model.homeUrl) } }, enabled = active != null) {
-                        Icon(Icons.Filled.Home, contentDescription = "学习通首页")
-                    }
-                    IconButton(onClick = { guarded { active?.reload() } }, enabled = active != null) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "刷新网页")
-                    }
+                    tool({ Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "后退", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp)) }, active?.canBack == true) { guarded { active?.goBack() } }
+                    Spacer(Modifier.width(5.dp))
+                    tool({ Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "前进", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp)) }, active?.canForward == true) { guarded { active?.goForward() } }
+                    Spacer(Modifier.width(5.dp))
+                    tool({ Icon(Icons.Filled.Home, contentDescription = "学习通首页", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp)) }, active != null) { guarded { active?.goHome(model.homeUrl) } }
+                    Spacer(Modifier.width(5.dp))
+                    tool({ Icon(Icons.Filled.Refresh, contentDescription = "刷新网页", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp)) }, active != null) { guarded { active?.reload() } }
                 }
                 val waiting = model.sessions.filter { it !== active && it.prompt != null }
                 if (waiting.isNotEmpty()) {
-                    TextButton(onClick = { model.select(waiting.first().id) }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                        Text("${waiting.joinToString("、") { model.accountLabel(it.id) }} 有待确认的提示，轻点切换")
-                    }
+                    Text(
+                        "${waiting.joinToString("、") { model.accountLabel(it.id) }} 有待确认的提示，轻点切换",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 8.dp).fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { model.select(waiting.first().id) }
+                            .padding(horizontal = 4.dp, vertical = 5.dp),
+                    )
                 }
             }
         }

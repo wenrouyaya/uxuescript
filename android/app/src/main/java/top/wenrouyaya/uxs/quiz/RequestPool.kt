@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import top.wenrouyaya.uxs.core.AppInfo
 import top.wenrouyaya.uxs.core.logWarn
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
@@ -25,28 +26,64 @@ fun interface HttpTransport {
     suspend fun send(request: HttpRequest): HttpResult
 }
 
+/** Streaming POST used by the AI thinking process; each line is forwarded in order. */
+fun interface StreamingTransport {
+    suspend fun stream(request: HttpRequest, onLine: (String) -> Unit): HttpResult
+}
+
+private fun openPost(request: HttpRequest): HttpURLConnection {
+    val connection = URL(request.url).openConnection() as HttpURLConnection
+    connection.requestMethod = "POST"
+    connection.doOutput = true
+    connection.connectTimeout = 60_000
+    connection.readTimeout = 600_000
+    connection.useCaches = false
+    connection.setRequestProperty("User-Agent", "uXueScript/${AppInfo.CORE_VERSION}")
+    connection.setRequestProperty("Accept", "application/json")
+    connection.setRequestProperty("Content-Type", "application/json")
+    for ((k, v) in request.headers) connection.setRequestProperty(k, v)
+    connection.outputStream.use { it.write(request.body) }
+    return connection
+}
+
+private fun responseHeaders(connection: HttpURLConnection): Map<String, String> {
+    val headers = HashMap<String, String>()
+    connection.headerFields.forEach { (k, v) -> if (k != null && v != null) headers[k] = v.joinToString(", ") }
+    return headers
+}
+
 /** HttpURLConnection POST; long timeouts (non-streaming answers can take minutes). */
-object UrlConnectionTransport : HttpTransport {
+object UrlConnectionTransport : HttpTransport, StreamingTransport {
     override suspend fun send(request: HttpRequest): HttpResult = withContext(Dispatchers.IO) {
-        val connection = URL(request.url).openConnection() as HttpURLConnection
+        val connection = openPost(request)
         try {
-            connection.requestMethod = "POST"
-            connection.doOutput = true
-            connection.connectTimeout = 60_000
-            connection.readTimeout = 600_000
-            connection.useCaches = false
-            connection.setRequestProperty("User-Agent", "uXueScript/${AppInfo.CORE_VERSION}")
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Content-Type", "application/json")
-            for ((k, v) in request.headers) connection.setRequestProperty(k, v)
-            connection.outputStream.use { it.write(request.body) }
             val status = connection.responseCode
             val stream = if (status >= 400) connection.errorStream else connection.inputStream
             val out = ByteArrayOutputStream()
             stream?.use { it.copyTo(out) }
-            val headers = HashMap<String, String>()
-            connection.headerFields.forEach { (k, v) -> if (k != null && v != null) headers[k] = v.joinToString(", ") }
-            HttpResult(status, out.toByteArray(), headers)
+            HttpResult(status, out.toByteArray(), responseHeaders(connection))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** 1.0 Alpha 4: reads the SSE body line by line; non-2xx still returns the full error body. */
+    override suspend fun stream(request: HttpRequest, onLine: (String) -> Unit): HttpResult = withContext(Dispatchers.IO) {
+        val connection = openPost(request)
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val out = ByteArrayOutputStream()
+                connection.errorStream?.use { it.copyTo(out) }
+                return@withContext HttpResult(status, out.toByteArray(), responseHeaders(connection))
+            }
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    onLine(line)
+                }
+            }
+            HttpResult(status, ByteArray(0), responseHeaders(connection))
         } finally {
             connection.disconnect()
         }
@@ -90,7 +127,16 @@ class RequestPool(concurrency: Int, private val transport: HttpTransport) {
     private val serial = AtomicBoolean(false)
     private val cooldown = Cooldown()
 
-    suspend fun send(build: () -> HttpRequest): HttpResult {
+    suspend fun send(build: () -> HttpRequest): HttpResult = execute { transport.send(build()) }
+
+    /** 1.0 Alpha 4: streaming variant of [send], with the same 429 backoff and serial fallback. */
+    suspend fun sendStreaming(build: () -> HttpRequest, onLine: (String) -> Unit): HttpResult {
+        val streamer = transport as? StreamingTransport
+            ?: throw IOException("当前传输不支持流式响应")
+        return execute { streamer.stream(build(), onLine) }
+    }
+
+    private suspend fun execute(block: suspend () -> HttpResult): HttpResult {
         val maxRetries = 3
         var retry = 0
         while (true) {
@@ -100,7 +146,7 @@ class RequestPool(concurrency: Int, private val transport: HttpTransport) {
             val result: HttpResult
             try {
                 cooldown.waitTurn()
-                result = transport.send(build())
+                result = block()
             } catch (e: Throwable) {
                 if (usesSerial) serialSlot.release()
                 slots.release()

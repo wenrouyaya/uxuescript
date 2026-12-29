@@ -61,20 +61,15 @@ fun AmbientBackground(modifier: Modifier = Modifier) {
     val blue = if (dark) Color(0xFF5C6BFF) else Color(0xFF7B8BFF)
     val mint = if (dark) Color(0xFF1BBFA2) else Color(0xFF4FD1B8)
     val warm = if (dark) Color(0xFF9A5CFF) else Color(0xFFFFA98A)
-    val transition = rememberInfiniteTransition(label = "ambient")
-    val shift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "ambientShift",
-    )
+    // Android 1.0 Alpha 4: static soft wash (the old drifting blobs felt restless and cost frames).
+    val shift = 0.5f
     Canvas(modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
         // Always paint an opaque base first: this layer sits over the course WebView and must never let it show through.
         drawRect(color = base)
-        val alpha = if (dark) 0.30f else 0.26f
+        val alpha = if (dark) 0.20f else 0.20f
         fun blob(color: Color, cx: Float, cy: Float, radius: Float) {
             val center = Offset(cx, cy)
             drawCircle(
@@ -101,14 +96,15 @@ fun UxsCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
-    val shape = RoundedCornerShape(22.dp)
-    val background = if (dark) MaterialTheme.colorScheme.surface.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.94f)
+    val shape = RoundedCornerShape(24.dp)
+    // Opaque cards: no WebView or page background may show through.
+    val background = if (dark) MaterialTheme.colorScheme.surface else Color.White
     Column(
         modifier = modifier
-            .shadow(8.dp, shape, clip = false)
+            .shadow(7.dp, shape, clip = false)
             .clip(shape)
             .background(background)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .padding(padding),
         content = content,
     )
@@ -196,8 +192,8 @@ fun UxsBackButton(onClick: () -> Unit) {
         modifier = Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

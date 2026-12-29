@@ -15,6 +15,7 @@ import {
 } from "@injected/chaoxing/course/chapter/tasks/other.js";
 import { wait, assert, sleep } from "@injected/utils/async.js";
 import { SELECTORS } from "@injected/chaoxing/selectors.js";
+import { hasPendingReview } from "@injected/chaoxing/course/chapter/tasks/pending-review.js";
 /**
  * @param {Document} taskDoc
  */
@@ -44,26 +45,36 @@ const DISCUSS_COMPLETE_WAIT_MS = 20000;
 
 /**
  * 等待任务点容器出现平台完成标记；已完成时立即返回。
+ * 1.7.3 (79) / Android 1.0 Alpha 4：提交后老师尚未批阅时，平台不会打完成标记；只有明确出现
+ * 「待批阅」类提示才按已处理返回 "review"，没有提示时仍继续等待（不改原判定）。
  * @param {Element} container 任务点外层容器。
- * @returns {Promise<boolean>}
+ * @returns {Promise<"finished" | "review">}
  */
 const taskPointComplete = (container) => {
   console.info("开始监控任务点完成情况");
   const isDone = () =>
     container.classList.contains(SELECTORS.taskPoint.finishedClass);
-  if (isDone()) return Promise.resolve(true);
+  if (isDone()) return Promise.resolve("finished");
+  if (hasPendingReview(container)) return Promise.resolve("review");
 
   return new Promise((resolve) => {
     const observer = new MutationObserver(() => {
       if (isDone()) {
         observer.disconnect();
         console.info("任务点在 DOM 中已更新为完成状态");
-        resolve(true);
+        resolve("finished");
+      } else if (hasPendingReview(container)) {
+        observer.disconnect();
+        console.info("任务点显示待批阅，视为已处理，继续下一个任务点");
+        resolve("review");
       }
     });
     observer.observe(container, {
       attributes: true,
       attributeFilter: ["class"],
+      childList: true,
+      characterData: true,
+      subtree: true,
     });
   });
 };
@@ -158,7 +169,9 @@ export const handleTab = async (chapterDoc) => {
           taskPointComplete(container),
           sleep(DISCUSS_COMPLETE_WAIT_MS).then(() => false),
         ]);
-        if (!done)
+        if (done === "review")
+          console.info(`${taskInfo} 显示待批阅，视为已处理，继续下一个任务点`);
+        else if (!done)
           console.warn(
             `${taskInfo} 题目已处理，平台暂未标记完成，继续下一个任务点`,
           );
@@ -180,13 +193,17 @@ export const handleTab = async (chapterDoc) => {
           taskPointComplete(container),
           sleep(DISCUSS_COMPLETE_WAIT_MS).then(() => false),
         ]);
-        if (!done)
+        if (done === "review")
+          console.info(`${taskInfo} 讨论显示待批阅，视为已处理，继续下一个任务点`);
+        else if (!done)
           console.warn(
             `${taskInfo} 讨论已处理，平台暂未标记完成，继续下一个任务点`,
           );
         return;
       }
-      await taskPointComplete(container);
+      const outcome = await taskPointComplete(container);
+      if (outcome === "review")
+        console.info(`${taskInfo} 显示待批阅，视为已处理，继续下一个任务点`);
     }, `${taskInfo} 处理异常，自动跳过，任务点类别：${type}`);
   }
   if (config.answerUnmarkedQuiz && !debugging)

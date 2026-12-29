@@ -111,8 +111,8 @@ fun LogScreen(model: AppModel) {
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 3.dp)
                         .clip(shape)
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Text(

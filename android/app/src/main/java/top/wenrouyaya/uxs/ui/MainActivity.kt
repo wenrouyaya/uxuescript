@@ -217,7 +217,7 @@ private fun RowScope.AnimatedNavItem(item: Tab, selected: Boolean, onClick: () -
             rotation.animateTo(0f, tween(Motion.TAB_ICON_SETTLE_MS))
         }
     }
-    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -254,7 +254,8 @@ private fun RowScope.AnimatedNavItem(item: Tab, selected: Boolean, onClick: () -
 private fun UxsBottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
     val dark = isSystemInDarkTheme()
     val shape = RoundedCornerShape(28.dp)
-    val background = if (dark) MaterialTheme.colorScheme.surface.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.94f)
+    // Android 1.0 Alpha 4: opaque bar — never let the course WebView show through.
+    val background = if (dark) MaterialTheme.colorScheme.surface else Color.White
     val tabs = Tab.entries
     val targetIndex = tabs.indexOf(tab).coerceAtLeast(0).toFloat()
     val indicator by animateFloatAsState(
@@ -286,7 +287,7 @@ private fun UxsBottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
                     .width(itemWidth)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                    .background(MaterialTheme.colorScheme.primary),
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -303,7 +304,6 @@ private fun UxsBottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
 @Composable
 private fun Workspace(model: AppModel) {
     var tab by rememberSaveable { mutableStateOf(Tab.COURSE) }
-    var lastNonCourse by remember { mutableStateOf(Tab.PROGRESS) }
     var settingsPage by remember { mutableStateOf(SettingsPage.ROOT) }
     var deepSeekOpen by remember { mutableStateOf(false) }
     val overlays = remember { OverlayHostState() }
@@ -311,43 +311,27 @@ private fun Workspace(model: AppModel) {
     val active = model.activeSession
     // 课程: system back goes back in the account's own history, unless it is running.
     BackHandler(enabled = tab == Tab.COURSE && active != null && active.canBack && !active.running) { active?.goBack() }
-    // 1.0 阿尔法测试版: keep the last non-course tab while the overlay fades out back to 课程.
-    LaunchedEffect(tab) { if (tab != Tab.COURSE) lastNonCourse = tab }
-    val overlayTab = if (tab != Tab.COURSE) tab else lastNonCourse
-    val tabSlidePx = Motion.tabSlidePx(Motion.TAB_SLIDE_DP, LocalDensity.current.density)
-    // 1.0 Alpha 3: each non-course page clears from a real blur as it enters; reset per tab.
-    val pageBlur = remember(tab) { Animatable(if (tab == Tab.COURSE) 0f else Motion.PAGE_BLUR_DP) }
-    val pageBlurPx = with(LocalDensity.current) { Motion.PAGE_BLUR_DP.dp.toPx() }
-    LaunchedEffect(tab) {
-        if (tab != Tab.COURSE) pageBlur.animateTo(0f, tween(Motion.TAB_FADE_MS + 70))
-    }
     CompositionLocalProvider(LocalOverlayHost provides overlays) {
     Scaffold(
-        containerColor = Color.Transparent,
+        // Android 1.0 Alpha 4: opaque shell. Non-course pages are drawn inside an opaque container,
+        // so switching tabs can never fade or scale over the live course WebView.
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = { UxsBottomBar(tab) { tab = it } },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             // The course page (and every WebView) stays composed and attached under the other pages.
             CourseScreen(model)
-            // 1.0 阿尔法测试版: native pages only; the WebView under them is never animated.
-            val pageEnter = fadeIn(tween(Motion.TAB_FADE_MS)) +
-                slideInVertically(spring(dampingRatio = 0.86f, stiffness = 320f)) { _ -> tabSlidePx } +
-                scaleIn(initialScale = Motion.PAGE_ENTER_SCALE, animationSpec = spring(dampingRatio = 0.84f, stiffness = 340f))
-            val pageExit = fadeOut(tween(Motion.TAB_EXIT_MS)) + scaleOut(targetScale = 0.985f, animationSpec = tween(Motion.TAB_EXIT_MS))
-            AnimatedVisibility(
-                visible = tab != Tab.COURSE,
-                enter = fadeIn(tween(Motion.TAB_FADE_MS)),
-                exit = fadeOut(tween(Motion.TAB_EXIT_MS)),
-                label = "tabOverlay",
-            ) {
-                AnimatedContent(
-                    targetState = overlayTab,
-                    transitionSpec = { pageEnter togetherWith pageExit },
-                    modifier = Modifier.fillMaxSize().uxsBlurLayer { pageBlur.value * pageBlurPx },
-                    label = "tabPages",
-                ) { target ->
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).blockTouches()) {
-                        AmbientBackground(Modifier.fillMaxSize())
+            if (tab != Tab.COURSE) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).blockTouches()) {
+                    AmbientBackground(Modifier.fillMaxSize())
+                    AnimatedContent(
+                        targetState = tab,
+                        transitionSpec = {
+                            fadeIn(tween(Motion.TAB_FADE_MS)) togetherWith fadeOut(tween(Motion.TAB_EXIT_MS))
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        label = "tabPages",
+                    ) { target ->
                         when (target) {
                             Tab.PROGRESS -> ProgressScreen(model)
                             Tab.AI -> AiScreen(model, onOpenPage = { deepSeekOpen = true })
@@ -367,6 +351,14 @@ private fun Workspace(model: AppModel) {
                 PromptOverlay(model, active, prompt)
             } else if (active != null && panel != null && tab == Tab.COURSE) {
                 PagePanelOverlay(active, panel)
+            }
+            // Android 1.0 Alpha 4: every AI call shows its live stage / progress / thinking stream.
+            val trace = active?.aiTrace
+            if (trace != null && trace.active && prompt == null && panel == null) {
+                AiTracePanel(
+                    trace,
+                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             }
             // Every in-place dialog of the workspace, drawn last (on top).
             OverlayHost(overlays)

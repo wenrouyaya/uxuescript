@@ -21,6 +21,17 @@ import java.io.IOException
 /** What one solve uses: the DeepSeek settings and the key (from EncryptedSharedPreferences). */
 data class ProviderSnapshot(val config: DeepSeekConfig, val apiKey: String?)
 
+/** Android 1.0 Alpha 4: live callbacks for the AI thinking panel (all optional). */
+class SolveObserver(
+    val stream: Boolean = true,
+    val detailedReasoning: Boolean = true,
+    val onStarted: (questions: Int, batches: Int) -> Unit = { _, _ -> },
+    val onBatchFinished: (answered: Int, failed: Boolean) -> Unit = { _, _ -> },
+    val onReasoning: (source: String, delta: String) -> Unit = { _, _ -> },
+    val onContentStarted: (source: String) -> Unit = {},
+    val onBatchAnswers: (source: String, answers: List<AnswerItem>) -> Unit = { _, _ -> },
+)
+
 /**
  * Port of ios/uXueScript/Quiz/Solver.swift, DeepSeek API only (OpenAI-compatible Chat Completions,
  * llm/protocol/chat.rs). Batching, self-check, one re-ask, answer cache and the 429 pool are kept.
@@ -84,12 +95,45 @@ object Solver {
         return JsonObject(body)
     }
 
-    private suspend fun solveChat(snapshot: ProviderSnapshot, model: String, prompt: Prompt, pool: RequestPool): List<AnswerItem> {
-        val url = snapshot.config.baseUrl.trim()
-        if (!url.startsWith("https://") && !url.startsWith("http://")) throw QuizError("builder error: 无效的接口地址 $url")
+    /** Reasoning fields seen in the wild: DeepSeek / GLM / Qwen / OpenRouter. */
+    private fun reasoningText(delta: JsonObject, detailed: Boolean): String {
+        val out = StringBuilder()
+        for (key in listOf("reasoning_content", "reasoning", "thinking")) {
+            val text = delta[key].stringValue
+            if (!text.isNullOrEmpty()) out.append(text)
+        }
+        if (detailed) {
+            val details = delta["reasoning_details"] as? JsonArray
+            details?.forEach { item ->
+                val obj = item as? JsonObject ?: return@forEach
+                val text = obj["text"].stringValue ?: obj["summary"].stringValue
+                if (!text.isNullOrEmpty()) out.append(text)
+            }
+        }
+        return out.toString()
+    }
+
+    private fun chatHeaders(snapshot: ProviderSnapshot): HashMap<String, String> {
         val headers = HashMap<String, String>()
         val key = snapshot.apiKey
         if (!key.isNullOrBlank()) headers["Authorization"] = "Bearer $key"
+        return headers
+    }
+
+    private fun chatUrl(snapshot: ProviderSnapshot): String {
+        val url = snapshot.config.baseUrl.trim()
+        if (!url.startsWith("https://") && !url.startsWith("http://")) throw QuizError("builder error: 无效的接口地址 $url")
+        return url
+    }
+
+    private suspend fun solveChat(
+        snapshot: ProviderSnapshot,
+        model: String,
+        prompt: Prompt,
+        pool: RequestPool,
+    ): List<AnswerItem> {
+        val url = chatUrl(snapshot)
+        val headers = chatHeaders(snapshot)
         val payload = Js.sorted(chatBody(snapshot, model, prompt)).toByteArray(Charsets.UTF_8)
         val result = pool.send { HttpRequest(url, payload, headers) }
         check(result, snapshot)
@@ -99,11 +143,71 @@ object Solver {
         return PromptBuilder.parseAnswerList(content)
     }
 
-    private suspend fun requestAnswers(snapshot: ProviderSnapshot, model: String, batch: Batch, prompt: Prompt, pool: RequestPool): List<AnswerItem> {
+    /**
+     * 1.0 Alpha 4: streaming Chat Completions (SSE). Reasoning deltas go to the AI thinking panel;
+     * answer JSON is assembled from `delta.content` and parsed exactly like the normal response.
+     */
+    private suspend fun solveChatStreaming(
+        snapshot: ProviderSnapshot,
+        model: String,
+        prompt: Prompt,
+        pool: RequestPool,
+        observer: SolveObserver,
+        source: String,
+    ): List<AnswerItem> {
+        val url = chatUrl(snapshot)
+        val headers = chatHeaders(snapshot)
+        val body = LinkedHashMap(chatBody(snapshot, model, prompt))
+        body["stream"] = JsonPrimitive(true)
+        val payload = Js.sorted(JsonObject(body)).toByteArray(Charsets.UTF_8)
+        val content = StringBuilder()
+        var contentStarted = false
+        val result = pool.sendStreaming({ HttpRequest(url, payload, headers) }) { line ->
+            val trimmed = line.trim()
+            if (!trimmed.startsWith("data:")) return@sendStreaming
+            val data = trimmed.removePrefix("data:").trim()
+            if (data.isEmpty() || data == "[DONE]") return@sendStreaming
+            val json = try { Js.parse(data) } catch (_: Exception) { return@sendStreaming }
+            val delta = json.pointer("/choices/0/delta") as? JsonObject ?: return@sendStreaming
+            val reason = reasoningText(delta, observer.detailedReasoning)
+            if (reason.isNotEmpty()) observer.onReasoning(source, reason)
+            val piece = delta["content"].stringValue
+            if (!piece.isNullOrEmpty()) {
+                if (!contentStarted) {
+                    contentStarted = true
+                    observer.onContentStarted(source)
+                }
+                content.append(piece)
+            }
+        }
+        check(result, snapshot)
+        if (content.isEmpty()) throw IOException("流式响应没有返回答案内容")
+        return PromptBuilder.parseAnswerList(content.toString())
+    }
+
+    private suspend fun requestAnswers(
+        snapshot: ProviderSnapshot,
+        model: String,
+        batch: Batch,
+        prompt: Prompt,
+        pool: RequestPool,
+        observer: SolveObserver? = null,
+        source: String = "",
+        streaming: Boolean = false,
+    ): List<AnswerItem> {
         val maxRetries = 2
         var attempt = 0
         while (true) {
             try {
+                if (streaming && observer != null) {
+                    try {
+                        return solveChatStreaming(snapshot, model, prompt, pool, observer, source)
+                    } catch (e: AnswerError) {
+                        throw e
+                    } catch (e: Exception) {
+                        logWarn("流式请求失败，改用普通请求重试：${describe(e)}")
+                    }
+                }
                 return solveChat(snapshot, model, prompt, pool)
             } catch (e: AnswerError) {
                 if (attempt >= maxRetries) throw e
@@ -115,14 +219,23 @@ object Solver {
 
     class BatchAnswers(val answers: List<AnswerItem>, val imageSkipped: Int)
 
-    private suspend fun solveBatch(snapshot: ProviderSnapshot, model: String, batch: Batch, pool: RequestPool, original: Map<String, String>): BatchAnswers {
+    private suspend fun solveBatch(
+        snapshot: ProviderSnapshot,
+        model: String,
+        batch: Batch,
+        pool: RequestPool,
+        original: Map<String, String>,
+        observer: SolveObserver? = null,
+        source: String = "",
+        streaming: Boolean = false,
+    ): BatchAnswers {
         fun list(failed: List<Pair<String, String>>) = failed.joinToString("；") { "${QuestionAliases.describe(it.first, original)}：${it.second}" }
         val prepared = PromptBuilder.prepare(batch)
         if (prepared.skipped.isNotEmpty()) logWarn("以下题目的图片无法读取，已跳过不填（同批其他题照常作答）：${list(prepared.skipped)}")
         val prompt = prepared.prompt ?: return BatchAnswers(emptyList(), prepared.skipped.size)
         val work = prepared.batch
         val questions = work.questions.map { it.question }
-        var review = AnswerCheck.review(requestAnswers(snapshot, model, work, prompt, pool), questions)
+        var review = AnswerCheck.review(requestAnswers(snapshot, model, work, prompt, pool, observer, source, streaming), questions)
         var imageSkipped = prepared.skipped.size
         if (review.failed.isNotEmpty()) {
             logWarn("答案自查未通过 ${review.failed.size} 题，重新询问一次：${list(review.failed)}")
@@ -136,7 +249,10 @@ object Solver {
                 }
                 val retryPrompt = again.prompt
                 review = if (retryPrompt != null) {
-                    val checked = AnswerCheck.review(requestAnswers(snapshot, model, again.batch, retryPrompt, pool), again.batch.questions.map { it.question })
+                    val checked = AnswerCheck.review(
+                        requestAnswers(snapshot, model, again.batch, retryPrompt, pool, observer, source.ifEmpty { "复问" } + " · 复问", streaming),
+                        again.batch.questions.map { it.question },
+                    )
                     AnswerCheck.Review(review.answers + checked.answers, checked.failed + again.skipped)
                 } else {
                     AnswerCheck.Review(review.answers, again.skipped)
@@ -157,26 +273,42 @@ object Solver {
         else -> error.message ?: error.javaClass.simpleName
     }
 
-    suspend fun solveFolio(snapshot: ProviderSnapshot, folio: Folio, general: GeneralConfig, allowPartial: Boolean, transport: HttpTransport = UrlConnectionTransport): List<AnswerItem> {
+    suspend fun solveFolio(
+        snapshot: ProviderSnapshot,
+        folio: Folio,
+        general: GeneralConfig,
+        allowPartial: Boolean,
+        transport: HttpTransport = UrlConnectionTransport,
+        observer: SolveObserver? = null,
+    ): List<AnswerItem> {
         val model = snapshot.config.model.trim()
         if (model.isEmpty()) throw QuizError("未为提供商 [$PROVIDER_NAME] 选择有效模型")
         val (aliased, original) = QuestionAliases.apply(folio)
         val batches = Batcher.prepare(aliased, general.batchSize)
         val questionCount = batches.sumOf { it.questions.size }
         logDebug("将使用 [$PROVIDER_NAME] 提供商模型 [$model] 进行推理 (题目总数: $questionCount, 分组大小: ${general.batchSize}, 最大并发: ${general.concurrency})")
+        observer?.onStarted?.invoke(questionCount, batches.size)
         val pool = RequestPool(general.concurrency, transport)
+        val streaming = observer?.stream == true
         val results: List<Result<BatchAnswers>> = coroutineScope {
-            batches.map { batch ->
+            batches.mapIndexed { index, batch ->
                 async {
+                    val source = "第 ${index + 1} 批"
                     try {
-                        Result.success(solveBatch(snapshot, model, batch, pool, original))
+                        val solved = solveBatch(snapshot, model, batch, pool, original, observer, source, streaming)
+                        observer?.onBatchAnswers?.invoke(source, solved.answers)
+                        Result.success(solved)
                     } catch (e: Exception) {
                         val first = original[batch.firstId] ?: batch.firstId
                         val last = original[batch.lastId] ?: batch.lastId
                         Result.failure(QuizError("题号 $first–$last 求解失败，未提交答案: ${describe(e)}"))
                     }
                 }
-            }.map { it.await() }
+            }.mapIndexed { index, deferred ->
+                val result = deferred.await()
+                observer?.onBatchFinished?.invoke(result.getOrNull()?.answers?.size ?: 0, result.isFailure)
+                result
+            }
         }
         val answers = mutableListOf<AnswerItem>()
         val failures = mutableListOf<String>()
@@ -207,6 +339,7 @@ object Solver {
         cache: AnswerCache = AnswerCache.shared,
         web: WebGenerator? = null,
         onWebFailure: (top.wenrouyaya.uxs.core.DeepSeekFailure, Boolean) -> Unit = { _, _ -> },
+        observer: SolveObserver? = null,
     ): List<AnswerItem> {
         val decrypted = FontMapper.decrypt(folio)
         if (decrypted.entries.isEmpty()) throw QuizError("题目解析失败")
@@ -224,9 +357,12 @@ object Solver {
             }
         }
         val answers = if (web != null) {
-            DeepSeekSolver.solveFolio(snapshot, work, general, allowPartial, web, onWebFailure)
+            observer?.onStarted?.invoke(work.questionCount, 1)
+            DeepSeekSolver.solveFolio(snapshot, work, general, allowPartial, web, onWebFailure).also {
+                observer?.onBatchFinished?.invoke(it.size, false)
+            }
         } else {
-            solveFolio(snapshot, work, general, allowPartial)
+            solveFolio(snapshot, work, general, allowPartial, observer = observer)
         }
         if (cache.enabled) {
             val saved = cache.store(answers, keys)
