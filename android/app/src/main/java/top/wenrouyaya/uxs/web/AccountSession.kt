@@ -1022,13 +1022,13 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
                         stage = "填写答案",
                         message = "返回 ${result.getOrNull()?.size ?: 0} 条答案 · 耗时 $ms ms",
                     )
-                    manualContext -> aiTrace.copy(active = true, stage = "思考中", message = Solver.describe(result.exceptionOrNull()))
+                    manualContext -> aiTrace.copy(active = true, stage = "思考中", message = Solver.describe(result.exceptionOrNull() ?: QuizError("未知错误")))
                     result.isSuccess -> AiTraceUpdate.finish(
                         aiTrace.copy(filled = maxOf(aiTrace.filled, result.getOrNull()?.size ?: 0)),
                         "完成",
                         "返回 ${result.getOrNull()?.size ?: 0} 条答案 · 耗时 ${ms} ms",
                     )
-                    else -> AiTraceUpdate.finish(aiTrace, "失败", Solver.describe(result.exceptionOrNull()))
+                    else -> AiTraceUpdate.finish(aiTrace, "失败", Solver.describe(result.exceptionOrNull() ?: QuizError("未知错误")))
                 }
             }
             if (stale) {

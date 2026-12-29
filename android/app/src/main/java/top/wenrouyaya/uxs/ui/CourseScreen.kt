@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -164,7 +165,7 @@ fun CourseScreen(model: AppModel) {
                         Spacer(Modifier.weight(1f))
                     }
                     Spacer(Modifier.width(6.dp))
-                    fun tool(icon: @Composable () -> Unit, enabled: Boolean, onClick: () -> Unit) {
+                    @Composable fun tool(icon: @Composable () -> Unit, enabled: Boolean, onClick: () -> Unit) {
                         Box(
                             Modifier.size(38.dp).clip(RoundedCornerShape(13.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
