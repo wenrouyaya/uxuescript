@@ -175,7 +175,7 @@ enum IconChoreography {
                                        summary: "快进三角向右冲到竖线，撞一下弹回"),
         // ── AI
         // 1.7.6 (82): 联网搜索（AI 设置抽屉实验开关；部件动画在同名 PartIcon）.
-        "magnifyingglass": IconChoreo(steps: [fx(0.08, .draw), fx(0.36, .bounceDown)], y: dropIn(6), scale: squash(0.86, 1.12, delay: 0.2),
+        "magnifyingglass": IconChoreo(steps: [fx(0.08, .draw), fx(0.36, .bounceDown)], scale: squash(0.86, 1.12, delay: 0.2), y: dropIn(6),
                                        summary: "镜框从上方落下回弹，镜柄随后画出并轻摆"),
         "bubble.left.and.bubble.right.fill": IconChoreo(steps: [fx(0, .bounceUp), fx(0.3, .wiggleRight)], y: hop(2),
                                                         summary: "左边气泡先弹起，右边气泡接着弹起并回一下头，像一来一回对话"),
