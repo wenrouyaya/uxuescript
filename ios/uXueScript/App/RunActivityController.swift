@@ -126,6 +126,9 @@ final class RunActivityController {
     private weak var app: AppModel?
     private var runs: [UUID: AccountRun] = [:]
     private var jobOwner: [UUID: UUID] = [:]
+    /// 1.7.6 (82): real-time tool stages per account (web search / dynamic font decoding).
+    private var toolStatuses: [UUID: AIToolStatus] = [:]
+    private var toolStatusTokens: [UUID: Int] = [:]
     /// Accounts whose run just ended with an explicit outcome while their running signal was still
     /// on: no new run until the signal has been off once (no end → start flapping).
     private var waitForIdle: Set<UUID> = []
@@ -596,6 +599,8 @@ final class RunActivityController {
 
     private func endAccount(_ id: UUID, outcome: Outcome) {
         pageQuestions[id] = nil
+        toolStatusTokens[id] = (toolStatusTokens[id] ?? 0) + 1
+        toolStatuses[id] = nil
         guard var run = runs[id], run.isLive else { return }
         // run.snapshot already holds the last running state (every status change refreshes);
         // the page may have moved on, so it is not re-read here.
@@ -744,6 +749,26 @@ final class RunActivityController {
     /// 「填写答案」 stage, and during the AI request the model's answer count (the total at once).
     /// Per account; dropped when its run begins or ends.
     private var pageQuestions: [UUID: PageFillCounter] = [:]
+
+    /// 1.7.6 (82): updates the real-time tool stage; transient outcomes clear themselves, and an
+    /// in-progress stage also has a safety timeout so the Live Activity never stays stuck.
+    func setToolStatus(accountID: UUID, status: AIToolStatus?) {
+        let token = (toolStatusTokens[accountID] ?? 0) + 1
+        toolStatusTokens[accountID] = token
+        toolStatuses[accountID] = status
+        if let status {
+            let delay: TimeInterval = status.isInProgress ? 30 : 4
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard let self, self.toolStatusTokens[accountID] == token else { return }
+                self.toolStatuses[accountID] = nil
+                self.touch(accountID)
+                self.pushUpdate(immediately: true)
+            }
+        }
+        touch(accountID)
+        pushUpdate(immediately: true)
+    }
 
     func pageQuestionsReceived(accountID: UUID, total: Int) {
         guard total > 0 else { return }
@@ -907,6 +932,7 @@ final class RunActivityController {
         let snapshot = primary.snapshot
         let manual = snapshot.manual
         let manualStatus: String? = phase == .running && snapshot.kind == .manual ? manual?.statusText : nil
+        let toolStatus: String? = phase == .running ? toolStatuses[primary.accountID]?.short : nil
         // 1.2 Beta (30): 分阶段图标 / 视频进度 / 任务点 / 今日 (only what is recorded).
         let features = app?.config.features ?? FeaturesConfig()
         let aiActive = !jobs.isEmpty
@@ -970,7 +996,8 @@ final class RunActivityController {
             manualFilled: manual?.filled ?? 0,
             manualTotal: manual?.total ?? 0,
             manualSkipped: manual?.skipped ?? 0,
-            pageTitle: Self.short(snapshot.pageTitle, 22))
+            pageTitle: Self.short(snapshot.pageTitle, 22),
+            toolStatus: toolStatus)
     }
 
     /// 1.2 (34): whether 「后台中断提示」 is on (short stale date + 20 s heartbeat).
@@ -1233,6 +1260,12 @@ final class SolveTracker {
             returned: { @MainActor [weak self] answered in
                 guard let self else { return }
                 RunActivityController.shared.pageQuestionsAnswered(accountID: self.accountID, answered: answered)
+            },
+            // 1.7.6 (82): live tool stage (联网搜索 / 动态字体解码) in the Live Activity and in-app strip.
+            toolStatus: { @MainActor [weak self] status in
+                guard let self else { return }
+                RunActivityController.shared.setToolStatus(accountID: self.accountID, status: status)
+                AppModel.shared.sessions[self.accountID]?.manualAnswer.setToolStatus(status)
             })
     }
 

@@ -35,6 +35,8 @@ struct SolveObserver {
     var contentStarted: ((_ source: String) async -> Void)? = nil
     /// 1.5 (57): detailed reasoning parsing (OpenRouter reasoning_details / answer stage).
     var detailedReasoning: Bool = false
+    /// 1.7.6 (82): real-time tool stage (web search / dynamic font decoding); every result is transient.
+    var toolStatus: ((_ status: AIToolStatus) async -> Void)? = nil
 }
 
 /// Ports of llm/protocol/{chat,responses,gemini,error}.rs, llm.rs and quiz.rs.
@@ -190,24 +192,40 @@ enum Solver {
             return try await solveChatStreaming(snapshot, url: url, body: requestBody, headers: headers,
                                                 pool: pool, source: source, observer: observer)
         }
-        let (data, response) = try await pool.send { jsonRequest(url: url, body: requestBody, headers: headers) }
-        try check(data, response, snapshot)
-        let json = try parseBody(data)
-        if let top = DeepSeekWebSearch.topLevelError(in: json) {
-            throw QuizError("模型服务生成失败：\(top)")
-        }
-        guard let content = (json.pointer("/choices/0/message/content") ?? json.pointer("/message/content"))?.stringValue else {
-            throw QuizError("无法从 \(snapshot.provider.name) 响应提取文本。原始响应: \(json.serialized)")
-        }
-        if webActive {
-            let outcome = DeepSeekWebSearch.outcome(in: json)
-            await webSession?.note(outcome, label: "第 \(batch.firstID)–\(batch.lastID) 题")
-            if case .failed = outcome, content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw AnswerError(detail: "联网搜索失败且没有返回答案")
+        if webActive { await observer?.toolStatus?(.webSearching) }
+        do {
+            let (data, response) = try await pool.send { jsonRequest(url: url, body: requestBody, headers: headers) }
+            try check(data, response, snapshot)
+            let json = try parseBody(data)
+            if let top = DeepSeekWebSearch.topLevelError(in: json) {
+                if webActive { await observer?.toolStatus?(.webSearchFailed("模型服务生成失败")) }
+                throw QuizError("模型服务生成失败：\(top)")
             }
-            return try DeepSeekWebSearch.parseAnswers(content)
+            guard let content = (json.pointer("/choices/0/message/content") ?? json.pointer("/message/content"))?.stringValue else {
+                if webActive { await observer?.toolStatus?(.webSearchFailed("响应无法解析")) }
+                throw QuizError("无法从 \(snapshot.provider.name) 响应提取文本。原始响应: \(json.serialized)")
+            }
+            if webActive {
+                let outcome = DeepSeekWebSearch.outcome(in: json)
+                await webSession?.note(outcome, label: "第 \(batch.firstID)–\(batch.lastID) 题")
+                switch outcome {
+                case .results(let count): await observer?.toolStatus?(.webSearchDone(count))
+                case .empty: await observer?.toolStatus?(.webSearchEmpty)
+                case .failed(let codes): await observer?.toolStatus?(.webSearchFailed(codes.joined(separator: "、")))
+                case .notTriggered: await observer?.toolStatus?(.webSearchSkipped)
+                }
+                if case .failed = outcome, content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    throw AnswerError(detail: "联网搜索失败且没有返回答案")
+                }
+                return try DeepSeekWebSearch.parseAnswers(content)
+            }
+            return try PromptBuilder.parseAnswerList(content)
+        } catch {
+            if webActive, !(error is AnswerError) {
+                await observer?.toolStatus?(.webSearchFailed("网络或服务异常"))
+            }
+            throw error
         }
-        return try PromptBuilder.parseAnswerList(content)
     }
 
     /// 1.4.5 (55): streaming OpenAI Chat Completions (SSE). Reasoning fields seen in the wild:
@@ -507,11 +525,13 @@ enum Solver {
                     }
                 }
                 return try await dispatch(snapshot, model: model, batch: batch, prompt: prompt, pool: pool,
+                                          source: source, observer: observer,
                                           webSearch: web, webSession: webSession)
             } catch let error as AnswerError {
                 if web {
                     webTried = true
                     await webSession?.noteFormatFailure(label: "第 \(batch.firstID)–\(batch.lastID) 题")
+                    await observer?.toolStatus?(.webSearchFailed("答案格式异常"))
                     logWarn("联网搜索返回格式异常，改用普通模式重试：\(error.description)")
                     continue
                 }
@@ -522,6 +542,7 @@ enum Solver {
                 if web && (error.status == 400 || error.status == 422) && DeepSeekWebSearch.toolRelated(error.body) {
                     webTried = true
                     await webSession?.disable("联网工具或参数不被当前 DeepSeek 模型支持")
+                    await observer?.toolStatus?(.webSearchUnsupported)
                     logWarn("DeepSeek 联网工具不可用，改用普通模式重试：\(error.message)")
                     continue
                 }
@@ -694,7 +715,9 @@ enum Solver {
 
     /// quiz.rs `solve`: decrypt with the font table, then solve with the active provider.
     static func solve(_ snapshot: ProviderSnapshot?, activeID: String, folio: Folio, general: GeneralConfig, allowPartial: Bool, observer: SolveObserver? = nil) async throws -> [AnswerItem] {
-        let decrypted = await FontMapper.decryptDynamic(folio, enabled: DynamicFontSettings.enabled)
+        let decrypted = await FontMapper.decryptDynamic(folio, enabled: DynamicFontSettings.enabled) { status in
+            await observer?.toolStatus?(status)
+        }
         if decrypted.entries.isEmpty { throw QuizError("题目解析没成功") }
         await observer?.received?(decrypted.questionCount)
         // 1.2 Beta (30): 本地答案缓存 — identical questions answered before (answers that passed the

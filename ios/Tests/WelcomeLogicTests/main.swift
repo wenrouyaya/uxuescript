@@ -769,10 +769,13 @@ do {
     let b82 = ReleaseHistory.current
     expect(b82.build == 82 && b82.title == "1.7.6 (82)" && b82.version == "1.7.6", "b82 is 1.7.6 (82)")
     let b82Text = (b82.notes + b82.sections.flatMap(\.items)).joined()
-    for phrase in ["联网搜索", "动态字体", "转满一整圈", "60%"] {
+    for phrase in ["联网搜索", "动态字体", "转满一整圈", "60%", "实时活动"] {
         expect(b82Text.contains(phrase), "b82 describes \(phrase)")
     }
     expect(!b82Text.contains("你") && !b82Text.contains("我们") && !b82Text.contains("正式版"), "b82 wording")
+    expect(AIToolStatus.webSearching.short == "联网搜索中" && AIToolStatus.webSearching.isInProgress, "tool status: web searching")
+    expect(AIToolStatus.fontDecoding.short == "正在解码动态字体" && AIToolStatus.fontDecoding.isInProgress, "tool status: font decoding")
+    expect(!AIToolStatus.webSearchFailed("x").isInProgress && AIToolStatus.webSearchFailed("x").short.contains("已回退"), "tool status: failure falls back")
     let b79 = all.first { $0.build == 79 }!
     expect(b79.build == 79 && b79.title == "1.7.3 (79)" && b79.version == "1.7.3" && b79.commit == "98e3109", "b79 is 1.7.3 (79)")
     let b79Text = (b79.notes + b79.sections.flatMap(\.items)).joined()

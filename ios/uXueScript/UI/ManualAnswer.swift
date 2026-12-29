@@ -87,6 +87,8 @@ final class ManualAnswerController: ObservableObject {
     @Published private(set) var answering = false
     @Published private(set) var reasoningBlocks: [ManualAnswerReasoningBlock] = []
     @Published private(set) var skippedCount = 0
+    /// 1.7.6 (82): real-time tool stage (web search / dynamic font decoding) shown in the status strip.
+    @Published private(set) var toolStatus: AIToolStatus?
 
     private(set) var token = ""
     private var pendingReasoning = ""
@@ -95,6 +97,7 @@ final class ManualAnswerController: ObservableObject {
     private var flushScheduled = false
     private var autoDismissTask: Task<Void, Never>?
     private var autoFillTimeoutTask: Task<Void, Never>?
+    private var toolToken = 0
 
     /// 1.5.1 (58): phase changes of a manual run (refresh the Live Activity / keep-alive).
     var onChange: (() -> Void)?
@@ -356,6 +359,8 @@ final class ManualAnswerController: ObservableObject {
         reasoningBlocks = []
         startedAt = nil
         finishedAt = nil
+        toolToken += 1
+        toolStatus = nil
         notifyChange()
     }
 
@@ -364,6 +369,23 @@ final class ManualAnswerController: ObservableObject {
             awaitingReturn = false
         } else {
             awaitingReturn = true
+        }
+    }
+
+    // MARK: Tool stages (1.7.6)
+
+    /// Updates the tool stage; outcomes clear themselves (in-progress stages also have a safety timeout)
+    /// so the status never stays stuck after completion, failure or fallback.
+    func setToolStatus(_ status: AIToolStatus?) {
+        toolToken += 1
+        let token = toolToken
+        toolStatus = status
+        guard let status else { return }
+        let delay: TimeInterval = status.isInProgress ? 30 : 4
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard let self, self.toolToken == token else { return }
+            self.toolStatus = nil
         }
     }
 

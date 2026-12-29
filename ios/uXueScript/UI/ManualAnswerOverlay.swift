@@ -21,6 +21,7 @@ enum ManualAnswerTime {
 @MainActor
 private enum ManualAnswerCopy {
     static func activeTitle(_ c: ManualAnswerController) -> String {
+        if let tool = c.toolStatus { return tool.short }
         switch c.phase {
         case .detecting: return "识别中"
         case .thinking: return c.isAuto && c.detailedReasoning && c.answering ? "整理答案" : "思考中"
@@ -30,6 +31,7 @@ private enum ManualAnswerCopy {
     }
 
     static func activeHeadline(_ c: ManualAnswerController) -> String {
+        if let tool = c.toolStatus { return tool.headline }
         switch c.phase {
         case .detecting: return "正在识别本页题目"
         case .thinking:
@@ -41,6 +43,11 @@ private enum ManualAnswerCopy {
     }
 
     static func activeDetail(_ c: ManualAnswerController) -> String {
+        if let tool = c.toolStatus {
+            var text = tool.detail
+            if c.batchTotal > 0 { text += " · 第 \(min(c.batchDone + 1, c.batchTotal))/\(c.batchTotal) 批" }
+            return text
+        }
         switch c.phase {
         case .detecting:
             return "检查当前页面有没有可作答的题目"

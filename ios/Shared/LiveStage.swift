@@ -73,6 +73,86 @@ enum LiveStage: String, Codable, Hashable, CaseIterable {
     }
 }
 
+
+/// 1.7.6 (82): real-time tool stage during an AI request (DeepSeek web search / dynamic font OCR).
+/// Shown in the in-app status strip and the Live Activity; every outcome is transient and clears
+/// back to the normal thinking/answering status automatically.
+enum AIToolStatus: Equatable {
+    case webSearching
+    case webSearchDone(Int)
+    case webSearchEmpty
+    case webSearchSkipped
+    case webSearchFailed(String)
+    case webSearchUnsupported
+    case fontDecoding
+    case fontDone(Int)
+    case fontFallback
+
+    /// Compact status shown by the Live Activity / Dynamic Island.
+    var short: String {
+        switch self {
+        case .webSearching: return "联网搜索中"
+        case .webSearchDone(let n): return "搜索完成 · \(n) 条结果"
+        case .webSearchEmpty: return "搜索无结果 · 按已有知识"
+        case .webSearchSkipped: return "无需联网 · 直接作答"
+        case .webSearchFailed: return "联网搜索失败 · 已回退"
+        case .webSearchUnsupported: return "联网工具不可用 · 已回退"
+        case .fontDecoding: return "正在解码动态字体"
+        case .fontDone: return "动态字体识别完成"
+        case .fontFallback: return "字体识别未命中 · 已回退"
+        }
+    }
+
+    /// Headline for the in-app status strip.
+    var headline: String {
+        switch self {
+        case .webSearching: return "AI 正在联网搜索"
+        case .webSearchDone: return "联网搜索完成"
+        case .webSearchEmpty: return "联网搜索无结果"
+        case .webSearchSkipped: return "无需联网，直接作答"
+        case .webSearchFailed: return "联网搜索失败"
+        case .webSearchUnsupported: return "联网工具不可用"
+        case .fontDecoding: return "AI 正在解码动态字体"
+        case .fontDone: return "动态字体识别完成"
+        case .fontFallback: return "动态字体识别未命中"
+        }
+    }
+
+    /// One-line detail under the headline.
+    var detail: String {
+        switch self {
+        case .webSearching: return "正在根据题目查找网页资料，完成后自动继续"
+        case .webSearchDone(let n): return "收到 \(n) 条搜索结果，正在整理答案"
+        case .webSearchEmpty: return "没有找到可用资料，按已有知识继续作答"
+        case .webSearchSkipped: return "模型判断本题无需搜索"
+        case .webSearchFailed(let reason): return reason.isEmpty ? "已自动回退普通模式" : "\(reason)，已自动回退普通模式"
+        case .webSearchUnsupported: return "当前模型或接口不支持联网工具，已自动回退普通模式"
+        case .fontDecoding: return "正在本机识别混淆字形，失败会回退静态解密"
+        case .fontDone(let n): return "已补全 \(n) 个混淆字形，继续解析题目"
+        case .fontFallback: return "未能可靠识别，已自动回退原静态解密结果"
+        }
+    }
+
+    /// While in progress the status stays visible until an outcome or a safety timeout.
+    var isInProgress: Bool {
+        switch self {
+        case .webSearching, .fontDecoding: return true
+        default: return false
+        }
+    }
+
+    /// Short badge for the compact Dynamic Island trailing slot.
+    var compact: String {
+        switch self {
+        case .webSearching: return "搜索中"
+        case .webSearchDone, .webSearchEmpty, .webSearchSkipped: return "搜索完成"
+        case .webSearchFailed, .webSearchUnsupported: return "已回退"
+        case .fontDecoding: return "解码中"
+        case .fontDone, .fontFallback: return "识别完成"
+        }
+    }
+}
+
 /// The video the course page plays, from the keep-alive heartbeat (Bridge/Shim.swift `mediaSummary`
 /// → `beat.video`, logged by PageKeepAlive as 「视频 播放 192/940s ×1.5」). Seconds, as read at `at`.
 struct LiveVideo: Codable, Hashable {

@@ -397,7 +397,8 @@ enum FontMapper {
 
     /// 静态哈希表优先；仅当开关开启、页面带字体且静态表未覆盖实际使用的字形时，才启动本地 OCR。
     /// 任何异常/超时/无可靠结果都返回与旧版完全一致的静态解密结果；不会抛出、不阻塞其他功能。
-    static func decryptDynamic(_ folio: Folio, enabled: Bool) async -> Folio {
+    static func decryptDynamic(_ folio: Folio, enabled: Bool,
+                               status: ((AIToolStatus) async -> Void)? = nil) async -> Folio {
         guard enabled, let font = folio.font else { return decrypt(folio) }
         var payload = folio
         payload.font = nil
@@ -410,8 +411,13 @@ enum FontMapper {
         let items: [(original: Character, gid: Int)] = unknown.compactMap { ch in ids[ch].map { (ch, $0) } }
         guard !items.isEmpty else { return Folio(entries: staticEntries, font: nil, context: payload.context) }
         let started = Date()
+        await status?(.fontDecoding)
         let dynamic = await DynamicFontOCR.resolve(font: font, items: items)
-        guard !dynamic.isEmpty else { return Folio(entries: staticEntries, font: nil, context: payload.context) }
+        guard !dynamic.isEmpty else {
+            await status?(.fontFallback)
+            return Folio(entries: staticEntries, font: nil, context: payload.context)
+        }
+        await status?(.fontDone(dynamic.count))
         var merged = baseMap
         for (key, value) in dynamic where merged[key] == nil { merged[key] = value }
         let entries = decrypt(payload.entries, merged)

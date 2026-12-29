@@ -215,6 +215,12 @@ private struct CompactTrailing: View {
     private var text: String {
         switch state.phase {
         case .running:
+            if let tool = state.toolStatus {
+                if tool.contains("回退") || tool.contains("失败") || tool.contains("不可用") || tool.contains("未命中") { return "已回退" }
+                if tool.contains("完成") { return "完成" }
+                if tool.contains("字体") { return "解码中" }
+                return "搜索中"
+            }
             // 1.2 (31): 「实时题号」 「12/40」.
             if let question = state.question { return question.compact }
             if let status = state.manualStatus {
@@ -502,9 +508,10 @@ private struct IslandAIBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: "AI 正在答题")
+                Text(verbatim: state.toolStatus ?? "AI 正在答题")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Spacer(minLength: 4)
                 Text(verbatim: islandPercent(state.aiFraction))
                     .font(.caption2.monospacedDigit().weight(.bold))
@@ -607,7 +614,7 @@ private struct IslandPlainBody: View {
     let state: SolveActivityAttributes.ContentState
 
     var body: some View {
-        Text(verbatim: state.step ?? state.phaseTitle)
+        Text(verbatim: state.toolStatus ?? state.step ?? state.phaseTitle)
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -682,6 +689,7 @@ private struct IslandFinishedCard: View {
 // MARK: 1.5.2 (59) Dynamic Island text helpers
 
 private func islandNoteTitle(_ state: SolveActivityAttributes.ContentState) -> String {
+    if let tool = state.toolStatus, !tool.isEmpty { return tool }
     if let question = state.question { return islandQuestionLine(question) }
     if state.isCourse { return islandCourseTitle(state) }
     if let step = state.step, !step.isEmpty { return step }
@@ -702,6 +710,7 @@ private func islandNoteFraction(_ state: SolveActivityAttributes.ContentState) -
 
 private func islandTitle(_ state: SolveActivityAttributes.ContentState) -> String {
     if state.pausedShown { return LivePause.compact }
+    if let tool = state.toolStatus, !tool.isEmpty { return tool }
     if let manual = state.manualStatus { return manual }
     if state.isFinished || state.phase == .waiting { return state.phaseTitle }
     if state.aiActive { return "AI 答题中" }
