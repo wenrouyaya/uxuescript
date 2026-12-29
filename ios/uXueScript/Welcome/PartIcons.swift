@@ -721,8 +721,9 @@ enum PartIconLibrary {
                 .quad(13.44, 11.63, 13.44, 12), .quad(13.44, 12.39, 13.25, 12.72), .quad(13.06, 13.05, 12.73, 13.24),
                 .quad(12.4, 13.44, 12, 13.44), .close
             ], .fill, pivot: (12, 12),
-                 [.y: T(-8, w(0.06), sp(0, 0.34)), .scale: T(1, w(0.42), o(0.86, 0.08), sp(1, 0.24))]),
-        ], summary: "表盘从上方落进位置并轻轻转会正，指针随后落下，落地缩一下再弹回"),
+                 [.y: T(-8, w(0.06), sp(0, 0.34)), .scale: T(1, w(0.42), o(0.86, 0.08), sp(1, 0.24)),
+                  .rotation: T(0, w(0.3), o(-28, 0.1), e(384, 0.58), sp(360, 0.3), l(0, 0.001))]),
+        ], summary: "表盘从上方落进位置并轻轻转会正，指针随后落下，蓄力后顺时针转满一整圈、回弹到位"),
         // 1.4.3 (53): 按压回弹 — Apple SF hand.point.up.left.fill 原形（一整只指向手），不再用棒状手指加方块手掌。
         PartIcon(symbol: "hand.point.up.left.fill", parts: [
             part("手掌", [
@@ -1288,6 +1289,13 @@ enum PartIconLibrary {
             part("近声波", arcPath(11.6, 12, 3, -45, 45), thin, [.opacity: T(0, w(0.35), l(1, 0.08), l(0.3, 0.14), l(1, 0.14))]),
             part("远声波", arcPath(11.6, 12, 5.6, -45, 45), thin, [.opacity: T(0, w(0.45), l(1, 0.08), l(0.3, 0.14), l(1, 0.14))]),
         ], summary: "圆环画出，喇叭弹出，两道声波由近到远亮起、一明一暗，像和其他声音混在一起"),
+        // 1.7.5 (81): 联网搜索（AI 设置抽屉实验开关）.
+        PartIcon(symbol: "magnifyingglass", parts: [
+            part("镜框", [.circle(cx: 10, cy: 10, r: 6.3)], line, pivot: (10, 10),
+                 [.y: enter(-7), .rotation: T(0, w(0.34), o(-12, 0.1), sp(0, 0.3))]),
+            part("镜柄", seg(14.7, 14.7, 20.2, 20.2), bold, pivot: (14.7, 14.7),
+                 [.trim: drawIn(0.16, delay: 0.28), .rotation: T(0, w(0.44), o(-10, 0.1), sp(0, 0.3))]),
+        ], summary: "镜框从上方落下回弹并轻转一下，镜柄随后画出、向下一摆再停稳"),
     ]
 }
 
@@ -1327,8 +1335,8 @@ struct IconVisibilityGate: Equatable {
 
     var visible: Bool { attached && (fraction ?? 0) >= Self.threshold }
 
-    /// On screen but waiting for the scroll to settle.
-    var pending: Bool { visible && scrolling && !played }
+    /// Kept for source compatibility; a visible icon now starts even while scrolling.
+    var pending: Bool { false }
 
     /// Share of the icon's height inside the viewport band [top, bottom] (same coordinate space).
     static func fraction(minY: Double, maxY: Double, top: Double, bottom: Double) -> Double {
@@ -1384,7 +1392,9 @@ struct IconVisibilityGate: Equatable {
     }
 
     private mutating func evaluate() -> Action {
-        if visible && !scrolling && !played {
+        // 1.7.5: once the icon is ≥ 60 % visible it plays immediately — scrolling / inertia no longer
+        // delays the start (the 60 % gate still keeps off-screen icons silent; once per visit).
+        if visible && !played {
             if scheduled { return .stay }
             scheduled = true
             return .schedule

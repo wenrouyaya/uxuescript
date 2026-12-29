@@ -43,7 +43,7 @@ struct BuildRelease: Equatable {
     /// Detailed items, in the order 新增 / 改进 / 修复 / 已知问题 (empty kinds left out).
     let sections: [ReleaseSection]
 
-    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45, 1.3 from build 46, 1.7 Beta for 71, 1.7 Beta 2 for 72, 1.7 Beta 3 for 73, 1.7 Beta 4 for 74, 1.7 Beta 5 for 75, 1.7 from 76, 1.7.4 from 80.
+    /// 1.0 for builds 1–25, 1.1 for build 26, 1.2 Beta for 27–30, 1.2 for 31–36, 1.3 Beta for 37–45, 1.3 from build 46, 1.7 Beta for 71, 1.7 Beta 2 for 72, 1.7 Beta 3 for 73, 1.7 Beta 4 for 74, 1.7 Beta 5 for 75, 1.7 from 76, 1.7.4 from 80, 1.7.5 from 81, 1.7.6 from 82.
     var version: String { ReleaseHistory.version(ofBuild: build) }
 
     var title: String { "\(version) (\(build))" }
@@ -66,6 +66,7 @@ enum ReleaseHistory {
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
     /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72), 1.7 Beta 3 (build 73), 1.7 Beta 4 (build 74), 1.7 Beta 5 (build 75), 1.7 (build 76), 1.7.1 (build 77), 1.7.2 (build 78), 1.7.3 (build 79), 1.7.4 (build 80 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 82 { return "1.7.6" }
         if build >= 81 { return "1.7.5" }
         if build >= 80 { return "1.7.4" }
         if build >= 79 { return "1.7.3" }
@@ -127,6 +128,28 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.7.6 (82): 实验开关图标与下落动画、并发数指针整圈旋转、图标可见即播.
+        BuildRelease(
+            build: 82, date: "2026-12-30", commit: "5a9aad8",
+            notes: [
+                "实验开关 · 图标归位 · 即视即播",
+                "联网搜索与动态字体识别补上设置图标和下落式部件动画",
+                "请求并发数指针改为蓄力后顺时针转满一整圈",
+                "图标达到 60% 可见即播放，不再等待滚动惯性停止；版本号升到 1.7.6 (82)",
+            ],
+            sections: [
+                ReleaseSection(kind: .added, items: [
+                    "DeepSeek「联网搜索」与「动态字体识别」两项实验开关加入设置图标：镜框与镜柄、文字气泡分别从上方落下并回弹，与抽屉内其他图标的分部件动效保持一致。",
+                ]),
+                ReleaseSection(kind: .improved, items: [
+                    "「请求并发数」图标指针不再只轻轻摆动：蓄力后顺时针转满一整圈，再回弹停稳。",
+                    "图标达到 60% 可见阈值即自动播放，滑动或惯性滚动经过时也会立即开始，不再等待滚动停止；屏幕外图标仍不提前播放。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "DeepSeek 联网搜索与动态字体识别仍为实验性能力，失败或超时自动回退普通模式与静态解密；具体表现待真机实测反馈。",
+                ]),
+            ],
+        ),
         // 1.7.5 (81): DeepSeek 实验性联网搜索、动态字体本地识别兜底、普通请求临时错误重试。
         BuildRelease(
             build: 81, date: "2026-12-30", commit: "62e6490",

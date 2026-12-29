@@ -9,6 +9,8 @@ enum IconRowCatalog {
         Row(page: "AI 设置（标签页）", title: "重命名服务商", symbol: "textformat", badge: true),
         Row(page: "AI 设置（标签页）", title: "新建自定义服务商", symbol: "person.crop.circle.badge.plus", badge: true),
         Row(page: "AI 设置（标签页）", title: "模型（每个条目）", symbol: "square.stack.3d.up.fill", badge: true),
+        Row(page: "AI 设置（标签页）", title: "动态字体识别", symbol: "text.bubble.fill", badge: true),
+        Row(page: "AI 设置（标签页）", title: "联网搜索", symbol: "magnifyingglass", badge: true),
         Row(page: "AI 设置（标签页）", title: "添加模型", symbol: "sparkle", badge: true),
         Row(page: "AI 设置（标签页）", title: "从 Ollama 获取模型列表", symbol: "arrow.up.and.down.circle.fill", badge: true),
         Row(page: "AI 设置（标签页）", title: "接口地址", symbol: "paperplane.fill", badge: true),

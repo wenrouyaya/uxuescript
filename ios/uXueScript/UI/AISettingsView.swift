@@ -323,7 +323,8 @@ struct AISettingsView: View {
                 }
                 Toggle(isOn: $dynamicFontOCR) {
                     HStack(spacing: 8) {
-                        Text("动态字体识别")
+                        SettingsIcon("动态字体识别", symbol: "text.bubble.fill", color: .teal,
+                                     replay: dynamicFontOCR ? 1 : 0)
                         Text("实验")
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 7)
@@ -335,6 +336,7 @@ struct AISettingsView: View {
                 .toggleStyle(RowToggleStyle())
                 .cellButton()
                 .iconRow()
+                .uxsHaptic(trigger: dynamicFontOCR) { _, new in new ? .light : .soft }
                 Text("实验性：静态字体表未命中时，在本机识别混淆字形；识别失败或超时会自动回退原解密结果，不影响答题与联网搜索。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -343,7 +345,8 @@ struct AISettingsView: View {
                 if providerID == "deepseek" && !provider.isCustom {
                     Toggle(isOn: $deepSeekWebSearch) {
                         HStack(spacing: 8) {
-                            Text("联网搜索")
+                            SettingsIcon("联网搜索", symbol: "magnifyingglass", color: .orange,
+                                         replay: deepSeekWebSearch ? 1 : 0)
                             Text("实验")
                                 .font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 7)
@@ -355,6 +358,7 @@ struct AISettingsView: View {
                     .toggleStyle(RowToggleStyle())
                     .cellButton()
                     .iconRow()
+                    .uxsHaptic(trigger: deepSeekWebSearch) { _, new in new ? .light : .soft }
                     let model = provider.chosenModel.flatMap { $0 >= 0 && $0 < provider.models.count ? provider.models[$0] : nil }
                     Text("实验性：仅 DeepSeek 官方接口的 deepseek-flash 验证过。模型可能不发起搜索、搜索无结果或失败，网页资料也可能过时或有误；遇到这些情况会自动按普通模式继续。联网会增加等待时间，并可能产生额外费用。\(model != nil && model != "deepseek-flash" ? "当前模型尚未验证，建议使用 deepseek-flash。" : "")")
                         .font(.footnote)

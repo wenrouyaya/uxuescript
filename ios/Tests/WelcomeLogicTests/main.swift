@@ -723,8 +723,8 @@ do {
 do {
     // 版本更新历史：1.6.1 起校验结构与事实约束。
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...81).reversed()), "every build 80 → 1, newest first")
-    expect(ReleaseHistory.current.build == 81 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.7.5 (81)")
+    expect(all.map(\.build) == Array((1...82).reversed()), "every build 82 → 1, newest first")
+    expect(ReleaseHistory.current.build == 82 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.7.6 (82)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 1 && release.notes.count <= 7, "build \(release.build) has summary lines")
@@ -759,13 +759,20 @@ do {
         expect(b80Text.contains(phrase), "b80 describes \(phrase)")
     }
     expect(!b80Text.contains("你") && !b80Text.contains("我们") && !b80Text.contains("正式版"), "b80 wording")
-    let b81 = ReleaseHistory.current
+    let b81 = all.first { $0.build == 81 }!
     expect(b81.build == 81 && b81.title == "1.7.5 (81)" && b81.version == "1.7.5", "b81 is 1.7.5 (81)")
     let b81Text = (b81.notes + b81.sections.flatMap(\.items)).joined()
     for phrase in ["联网搜索", "动态字体", "重试", "deepseek-flash"] {
         expect(b81Text.contains(phrase), "b81 describes \(phrase)")
     }
     expect(!b81Text.contains("你") && !b81Text.contains("我们") && !b81Text.contains("正式版"), "b81 wording")
+    let b82 = ReleaseHistory.current
+    expect(b82.build == 82 && b82.title == "1.7.6 (82)" && b82.version == "1.7.6", "b82 is 1.7.6 (82)")
+    let b82Text = (b82.notes + b82.sections.flatMap(\.items)).joined()
+    for phrase in ["联网搜索", "动态字体", "转满一整圈", "60%"] {
+        expect(b82Text.contains(phrase), "b82 describes \(phrase)")
+    }
+    expect(!b82Text.contains("你") && !b82Text.contains("我们") && !b82Text.contains("正式版"), "b82 wording")
     let b79 = all.first { $0.build == 79 }!
     expect(b79.build == 79 && b79.title == "1.7.3 (79)" && b79.version == "1.7.3" && b79.commit == "98e3109", "b79 is 1.7.3 (79)")
     let b79Text = (b79.notes + b79.sections.flatMap(\.items)).joined()
@@ -852,6 +859,7 @@ do {
     expect(ReleaseHistory.displayVersion(marketing: "1.7.3", build: "79") == "1.7.3 (79)", "display 1.7.3 (79)")
     expect(ReleaseHistory.displayVersion(marketing: "1.7.4", build: "80") == "1.7.4 (80)", "display 1.7.4 (80)")
     expect(ReleaseHistory.displayVersion(marketing: "1.7.5", build: "81") == "1.7.5 (81)", "display 1.7.5 (81)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.7.6", build: "82") == "1.7.6 (82)", "display 1.7.6 (82)")
     expect(ReleaseHistory.displayVersion(marketing: "1.6.2", build: "70") == "1.6.2 (70)", "display 1.6.2 (70)")
     // 已知问题：未获真机确认的条目继续保留真实状态。
     expect(all.first { $0.build == 67 }?.items(.known).joined().contains("待真机确认") == true, "b67 known issue keeps pending state")
@@ -2049,22 +2057,21 @@ do {
     expect(gate.update(fraction: 0, scrolling: false) == .stay && gate.update(fraction: 1, scrolling: false) == .stay, "played once per visit")
     expect(gate.newVisit(scrolling: false) == .schedule, "new visit with the row on screen → plays again")
     var scroll = IconVisibilityGate()
-    expect(scroll.update(fraction: 1, scrolling: true) == .stay && scroll.pending, "visible while scrolling → waits")
-    expect(scroll.scrollChanged(scrolling: true) == .stay, "still scrolling")
-    expect(scroll.scrollChanged(scrolling: false) == .schedule && !scroll.pending, "scroll settled → schedule")
-    expect(scroll.scrollChanged(scrolling: true) == .cancel, "a scroll before the start cancels it (never during a scroll)")
-    expect(scroll.scrollChanged(scrolling: false) == .schedule, "… and it starts once the scroll settles")
+    expect(scroll.update(fraction: 1, scrolling: true) == .schedule && !scroll.played, "visible while scrolling → plays immediately")
+    expect(scroll.scrollChanged(scrolling: true) == .stay, "already scheduled while scrolling")
+    expect(scroll.scrollChanged(scrolling: false) == .stay, "scroll settled → start stays scheduled")
+    scroll.fired()
+    expect(scroll.scrollChanged(scrolling: true) == .stay, "played once, scrolling does not replay")
     var passBy = IconVisibilityGate()
-    _ = passBy.update(fraction: 1, scrolling: true)
-    _ = passBy.update(fraction: 0, scrolling: true)
+    expect(passBy.update(fraction: 1, scrolling: true) == .schedule, "60 % reached during a fling → schedule")
+    expect(passBy.update(fraction: 0, scrolling: true) == .cancel && !passBy.played, "passed off-screen before it starts → cancelled, not played")
     expect(passBy.scrollChanged(scrolling: false) == .stay && !passBy.played, "scrolled past during a fling → never plays")
     var hidden = IconVisibilityGate()
     expect(hidden.newVisit(scrolling: false) == .stay, "new visit, row off-screen → nothing")
     var visitScrolling = IconVisibilityGate()
     _ = visitScrolling.update(fraction: 1, scrolling: false)
     visitScrolling.fired()
-    expect(visitScrolling.newVisit(scrolling: true) == .stay && visitScrolling.pending && visitScrolling.scrollChanged(scrolling: false) == .schedule,
-           "new visit while scrolling → after it settles")
+    expect(visitScrolling.newVisit(scrolling: true) == .schedule, "new visit while scrolling and visible → plays immediately")
 
     // 1.2 (34) — pushed page, no scroll: MUST fire (b33: sub-page icons never started).
     // The first measurements arrive before the page's viewport is known (nil → no decision), then the

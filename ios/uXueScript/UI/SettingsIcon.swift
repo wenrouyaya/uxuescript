@@ -396,7 +396,7 @@ struct AnimatedSymbol: View {
             let delay = visit?.staggerDelay(step: clock.stagger(MotionTiming.iconStep)) ?? 0.05
             let key = id + "|" + symbol
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                guard token == box.work, box.gate.visible, !box.gate.scrolling else { return }
+                guard token == box.work, box.gate.visible else { return }
                 box.gate.fired()
                 // Once per page visit, also across lazily rebuilt rows.
                 if let visit, !visit.claim(key) { return }
