@@ -22,7 +22,7 @@ enum DeepSeekWebSearch {
         set { UserDefaults.standard.set(newValue, forKey: defaultsKey) }
     }
     static func requested(snapshot: ProviderSnapshot) -> Bool {
-        available(snapshot) && enabled
+        available(snapshot: snapshot) && enabled
     }
 
     static let tool: JSON = .object(["type": .string("deepseek_web_search")])

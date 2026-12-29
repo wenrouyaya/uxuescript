@@ -172,7 +172,7 @@ enum Solver {
             }
             body = .object(dict)
         }
-        let webActive = webSearch && DeepSeekWebSearch.available(snapshot)
+        let webActive = webSearch && DeepSeekWebSearch.available(snapshot: snapshot)
         if webActive {
             let applied = DeepSeekWebSearch.apply(to: body, system: prompt.system)
             body = applied.body
@@ -490,7 +490,11 @@ enum Solver {
         var attempt = 0
         var webTried = false
         while true {
-            let web = webSession != nil && !webTried && !(await webSession?.isDisabled ?? true)
+            var web = false
+            if webSession != nil && !webTried {
+                let disabled = await webSession?.isDisabled ?? true
+                web = !disabled
+            }
             do {
                 if observer?.reasoning != nil && !web {
                     do {
