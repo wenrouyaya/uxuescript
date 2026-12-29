@@ -215,7 +215,8 @@ struct AISettingsView: View {
         let model = provider.chosenModel.flatMap { index in
             index >= 0 && index < provider.models.count ? provider.models[index] : nil
         }
-        return model.map { "\(provider.name) · \($0)" } ?? provider.name
+        let displayName = providerID == "deepseek" && !provider.isCustom ? "DeepSeek（新功能）" : provider.name
+        return model.map { "\(displayName) · \($0)" } ?? displayName
     }
 
     private var connectionSummary: String {
@@ -252,7 +253,7 @@ struct AISettingsView: View {
                 run { try app.switchProvider(id) }
             })) {
                 ForEach(app.sortedProviders) { item in
-                    Text(item.provider.isCustom ? "\(item.provider.name)（自定义）" : item.provider.name).tag(item.id)
+                    Text(item.provider.isCustom ? "\(item.provider.name)（自定义）" : (item.id == "deepseek" ? "DeepSeek（新功能）" : item.provider.name)).tag(item.id)
                 }
             } label: {
                 SettingsIcon("服务商", symbol: "person.2.fill", color: .purple)
