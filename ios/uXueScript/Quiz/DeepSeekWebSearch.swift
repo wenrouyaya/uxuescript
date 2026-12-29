@@ -16,8 +16,13 @@ enum DeepSeekWebSearch {
         return host == "api.deepseek.com" || host == "api.deepseek.com.cn"
     }
 
+    static let defaultsKey = "uxs.deepseekWebSearch.enabled"
+    static var enabled: Bool {
+        get { UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: defaultsKey) }
+    }
     static func requested(snapshot: ProviderSnapshot) -> Bool {
-        available(snapshot) && snapshot.provider.webSearch == true
+        available(snapshot) && enabled
     }
 
     static let tool: JSON = .object(["type": .string("deepseek_web_search")])

@@ -8,11 +8,10 @@ import CryptoKit
 /// 只渲染静态哈希表未命中的字形，用系统 CoreText + Vision 离线识别；任何失败返回空映射，由 FontMapper 原样回退。
 /// 动态字体识别开关的线程安全快照（配置文件变化时由 AppModel 同步）。
 enum DynamicFontSettings {
-    private static let lock = NSLock()
-    private static var value = true
+    static let defaultsKey = "uxs.dynamicFontOCR.enabled"
     static var enabled: Bool {
-        get { lock.lock(); defer { lock.unlock() }; return value }
-        set { lock.lock(); value = newValue; lock.unlock() }
+        get { UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: defaultsKey) }
     }
 }
 

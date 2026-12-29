@@ -3,6 +3,8 @@ import SwiftUI
 /// Replaces TheAPIPanel + useLLMProviders: provider/model selection, custom OpenAI-compatible
 /// providers, endpoint, API key (Keychain / file fallback), connection test, concurrency and batch size.
 struct AISettingsView: View {
+    @AppStorage(DynamicFontSettings.defaultsKey) private var dynamicFontOCR = true
+    @AppStorage(DeepSeekWebSearch.defaultsKey) private var deepSeekWebSearch = false
     @EnvironmentObject private var app: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -319,12 +321,7 @@ struct AISettingsView: View {
                     .iconRow()
                     .rowSwipeActions(provider.isCustom ? modelActions(index: index, model: model) : [])
                 }
-                Toggle(isOn: Binding(get: { app.config.options.dynamicFontOCR },
-                                     set: { value in
-                                         var options = app.config.options
-                                         options.dynamicFontOCR = value
-                                         app.setOptions(options)
-                                     })) {
+                Toggle(isOn: $dynamicFontOCR) {
                     HStack(spacing: 8) {
                         Text("动态字体识别")
                         Text("实验")
@@ -344,8 +341,7 @@ struct AISettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 4)
                 if providerID == "deepseek" && !provider.isCustom {
-                    Toggle(isOn: Binding(get: { provider.webSearch == true },
-                                         set: { app.setDeepSeekWebSearch($0) })) {
+                    Toggle(isOn: $deepSeekWebSearch) {
                         HStack(spacing: 8) {
                             Text("联网搜索")
                             Text("实验")

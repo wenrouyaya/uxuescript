@@ -18,9 +18,7 @@ enum AppTab: Hashable {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
-    @Published private(set) var config: AppConfigData {
-        didSet { DynamicFontSettings.enabled = config.options.dynamicFontOCR }
-    }
+    @Published private(set) var config: AppConfigData
     @Published private(set) var sessions: [UUID: AccountSession] = [:]
     @Published var selectedTab: AppTab = .course
     @Published private(set) var solving = 0
@@ -33,7 +31,6 @@ final class AppModel: ObservableObject {
     private init() {
         let (config, warning) = ConfigStore.load()
         self.config = config
-        DynamicFontSettings.enabled = config.options.dynamicFontOCR
         self.loadWarning = warning
         AppLog.shared.setMinimumLevel(config.logLevel)
         // 1.2 Beta (30): a flag only (the cache file is read on first use, off the main thread).
@@ -550,13 +547,6 @@ final class AppModel: ObservableObject {
         mutate { config in
             config.providers["ollama"]?.baseUrl = url.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-    }
-
-    /// 1.7.5 (81): only the built-in DeepSeek provider owns the experimental web-search toggle.
-    func setDeepSeekWebSearch(_ enabled: Bool) {
-        guard config.providers["deepseek"] != nil else { return }
-        mutate { config in config.providers["deepseek"]?.webSearch = enabled }
-        logInfo("DeepSeek 联网搜索已\(enabled ? "开启" : "关闭")")
     }
 
     func removeProvider(_ name: String) throws {
