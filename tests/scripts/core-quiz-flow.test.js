@@ -2,11 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleQuiz } from "@injected/chaoxing/course/chapter/tasks/quiz.js";
 import { config } from "@injected/chaoxing/runtime.js";
 import { wait } from "@injected/utils/async.js";
-import { answerPage } from "@injected/chaoxing/questions/page.js";
+import {
+  answerPage,
+  finishAutoFill,
+} from "@injected/chaoxing/questions/page.js";
 import { confirm } from "@injected/utils/backend.js";
 
 vi.mock("@injected/chaoxing/questions/page.js", () => ({
   answerPage: vi.fn(),
+  finishAutoFill: vi.fn(),
 }));
 vi.mock("@injected/utils/backend.js", () => ({ confirm: vi.fn() }));
 
@@ -89,7 +93,12 @@ describe("chapter quiz submission loop", () => {
     const flow = setup([page]);
     vi.mocked(answerPage).mockRejectedValueOnce(new Error("模型求解失败"));
     await expect(flow.run()).rejects.toThrow("模型求解失败");
-    expect(answerPage).toHaveBeenCalledWith(page, expect.any(Object), false);
+    expect(answerPage).toHaveBeenCalledWith(
+      page,
+      expect.any(Object),
+      false,
+      false,
+    );
     expect(flow.attempts).toEqual([]);
   });
   it("submits and retries without asking for confirmation", async () => {
@@ -97,6 +106,7 @@ describe("chapter quiz submission loop", () => {
     await flow.run();
     expect(confirm).not.toHaveBeenCalled();
     expect(answerPage).toHaveBeenCalledOnce();
+    expect(finishAutoFill).toHaveBeenCalledOnce();
     expect(flow.attempts).toEqual(["B", "A"]);
   });
   it("waits for an asynchronously loaded failure result", async () => {

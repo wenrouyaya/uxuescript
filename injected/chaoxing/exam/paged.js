@@ -2,7 +2,11 @@ import { config, cooldown } from "@injected/chaoxing/runtime.js";
 import { assert, wait } from "@injected/utils/async.js";
 import { confirm, invoke } from "@injected/utils/backend.js";
 import { parseFolio, questions } from "@injected/chaoxing/questions/folio.js";
-import { solveFolio, applyAnswers } from "@injected/chaoxing/questions/page.js";
+import {
+  solveFolio,
+  applyAnswers,
+  finishAutoFill,
+} from "@injected/chaoxing/questions/page.js";
 import { readContext } from "@injected/chaoxing/questions/context.js";
 import { classifyQuestion } from "@injected/chaoxing/questions/extract.js";
 import { QuestionType } from "@injected/chaoxing/questions/types.js";
@@ -147,6 +151,7 @@ const answerQuestion = async (node, run) => {
     folio,
     anchors,
     run.answers.filter((answer) => ids.has(answer.index)),
+    false,
   );
 };
 
@@ -169,6 +174,12 @@ const finishExam = async (run, key) => {
           ? []
           : [item.id],
     );
+  const allQuestions = run.pages.flatMap((folio) => questions(folio.entries));
+  finishAutoFill(
+    Math.max(0, allQuestions.length - skipped.length),
+    allQuestions.length,
+    skipped.length,
+  );
   const switches = await readPageSwitches();
   await finishExamPaper({
     skipped,

@@ -12,6 +12,7 @@ import { confirm } from "@injected/utils/backend.js";
 
 vi.mock("@injected/chaoxing/questions/page.js", () => ({
   answerPage: vi.fn(),
+  finishAutoFill: vi.fn(),
   lastFilled: [],
 }));
 vi.mock("@injected/utils/backend.js", () => ({ confirm: vi.fn() }));
@@ -207,6 +208,7 @@ describe("unmarked quiz: answer and submit once", () => {
     expect(answerPage).toHaveBeenCalledExactlyOnceWith(
       page,
       expect.any(Object),
+      false,
       false,
     );
     expect(flow.clicks).toEqual(["submit"]);

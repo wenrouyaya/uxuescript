@@ -46,6 +46,7 @@ import top.wenrouyaya.uxs.core.RunTally
 import top.wenrouyaya.uxs.core.Js
 import top.wenrouyaya.uxs.core.LogLevel
 import top.wenrouyaya.uxs.core.PageFlags
+import top.wenrouyaya.uxs.core.PageInjectionGate
 import top.wenrouyaya.uxs.core.PageType
 import top.wenrouyaya.uxs.core.PlaybackSpeed
 import top.wenrouyaya.uxs.core.Resources
@@ -151,14 +152,22 @@ class PromptRequest(
     val readSeconds: Int,
     val confirmLabel: String,
     val cancelLabel: String,
-    private var completion: ((Boolean) -> Unit)?,
+    completion: (Boolean) -> Unit,
 ) {
-    val isOpen: Boolean get() = completion != null
+    private val completions = mutableListOf(completion)
+    val isOpen: Boolean get() = completions.isNotEmpty()
+
+    /** Android 1.0 Alpha 5: 同一提示的重复请求合并，一次回答同时回应，不再用取消打断脚本。 */
+    fun merge(message: String, title: String?, completion: (Boolean) -> Unit): Boolean {
+        if (!isOpen || this.message != message || this.title != title) return false
+        completions.add(completion)
+        return true
+    }
 
     fun finish(value: Boolean) {
-        val c = completion
-        completion = null
-        c?.invoke(value)
+        val pending = completions.toList()
+        completions.clear()
+        for (c in pending) c(value)
     }
 }
 
@@ -212,6 +221,7 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
     var aiTrace by mutableStateOf(AiTrace()); private set
     /** Bumped on every main-frame navigation; stale solve results from an older page are discarded. */
     var pageGeneration by mutableIntStateOf(0); private set
+    private val pageInjection = PageInjectionGate()
     private var manualToken = ""
     private var manualAwaitingSubmit = false
     private var manualSubmitted = false
@@ -371,8 +381,13 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
             app.refreshRunningState()
             return
         }
-        if (prompt?.isOpen == true) {
-            logDebug("已忽略账号 [${app.accountLabel(id)}] 的重复课程确认请求")
+        val currentPrompt = prompt
+        if (currentPrompt?.isOpen == true) {
+            if (currentPrompt.merge(message, title, completion)) {
+                logDebug("账号 [${app.accountLabel(id)}] 的重复课程确认请求已合并到同一提示")
+                return
+            }
+            logDebug("账号 [${app.accountLabel(id)}] 正在显示其他确认，忽略新的确认请求")
             completion(false)
             return
         }
@@ -749,8 +764,13 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
             logError("账号 [$who] 的 ${type.raw} 页面加载完成，脚本注入失败：缺少 $entry.js")
             return
         }
-        // Android 1.0 Alpha 4: run the upstream entry script on every finished document (same as iOS).
-        // The old one-time window flag swallowed re-runs after a chapter refresh / redirect.
+        // Android 1.0 Alpha 5: onPageFinished can fire more than once for one document (redirects /
+        // sub-frame loads). Inject the entry script once per pageGeneration so duplicate instances
+        // never race to confirm or click chapters; a real reload / redirect is a new generation.
+        if (!pageInjection.shouldInject(pageGeneration)) {
+            logDebug("账号 [$who] 的本文档已注入过 $entry.js，跳过重复注入")
+            return
+        }
         webView.evaluateJavascript(source + "\n;undefined;", null)
         logDebug("账号 [$who] 的 ${type.raw} 页面加载完成，已提交脚本 $entry.js")
     }
@@ -1110,6 +1130,7 @@ class AccountSession(val id: String, private val app: AppModel, private val cont
         endRun()
         webView = createWebView()
         webViewGeneration += 1
+        pageInjection.reset()
         history.current?.let { load(it) } ?: load(app.homeUrl)
     }
 

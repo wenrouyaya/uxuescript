@@ -11,7 +11,7 @@ import { preserveFocusState } from "@injected/chaoxing/focus.js";
  * 加载配置并确认启动，依次处理课程章节，最后报告完成。
  * @returns {Promise<void>}
  */
-export const main = async () => {
+const runCourse = async () => {
   await config.loadFromBackend();
 
   const speedInfo =
@@ -67,4 +67,21 @@ ${guidance}
       : "课程处理流程已完成。请回到课程页面检查任务点状态和答案，处理失败的章节可能已跳过。独立脚本不能处理章节测验，请自行完成。",
     { title: "课程处理已完成", readSeconds: 5 },
   );
+};
+
+/**
+ * Android 1.0 Alpha 5: 同一文档只允许一个课程脚本实例运行；重复注入直接跳过，避免多个实例
+ * 同时点击章节/页签、相互打断确认导致反复刷新。脚本结束后释放锁，真实刷新后的新文档可重新运行。
+ */
+export const main = async () => {
+  if (window.__uxsCourseMainActive) {
+    console.info("课程脚本已在运行，跳过重复启动");
+    return;
+  }
+  window.__uxsCourseMainActive = true;
+  try {
+    await runCourse();
+  } finally {
+    window.__uxsCourseMainActive = false;
+  }
 };

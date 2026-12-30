@@ -120,3 +120,25 @@ object OemSettings {
         return (own + xiaomi + oppo + vivo + huawei + samsung).distinct()
     }
 }
+
+/**
+ * Android 1.0 Alpha 5: 同一份文档只注入一次页面入口脚本。
+ *
+ * Android WebView 的 onPageFinished 在重定向 / 子框架加载时可能对同一文档回调多次；Alpha 4
+ * 去掉旧的 window.__uxsEntry 标记后，多份 core.js 同时运行，自动确认时会并发点击章节导致反复
+ * 刷新，关闭自动确认时又会为同一「课程开始」反复弹窗。按 pageGeneration（onPageStarted 自增）
+ * 去重：同一代文档只放行一次，真实刷新/跳转进入新代文档后照常注入。
+ */
+class PageInjectionGate {
+    private var lastGeneration: Int = Int.MIN_VALUE
+
+    fun shouldInject(generation: Int): Boolean {
+        if (generation == lastGeneration) return false
+        lastGeneration = generation
+        return true
+    }
+
+    fun reset() {
+        lastGeneration = Int.MIN_VALUE
+    }
+}
