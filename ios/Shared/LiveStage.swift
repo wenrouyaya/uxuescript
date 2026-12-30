@@ -531,6 +531,28 @@ enum LivePause {
     }
 }
 
+/// 1.7.7 (83): background keep-alive audio states shown in the Live Activity.
+/// Real state only: written by KeepAlive when the audio session really changes, never a fixed placeholder.
+enum LiveAudioNotice {
+    static let interrupted = "音频被系统中断 · 结束后自动恢复"
+    static let interruptedCompact = "音频中断"
+    static let recovering = "后台音频已中断 · 正在恢复"
+    static let recoveringCompact = "恢复中"
+    static let recovered = "后台音频已恢复"
+    static let recoveredCompact = "已恢复"
+    static let paused = "音频已暂停 · 点按播放继续"
+    static let pausedCompact = "已暂停"
+    static let failed = "后台音频已断开 · 回到 uXueScript 继续"
+    static let failedCompact = "音频断开"
+    static let failedActive = "后台保活音频未启动 · 请重新开始任务"
+    static let failedActiveCompact = "音频异常"
+
+    static func isAlert(_ text: String?) -> Bool {
+        guard let text else { return false }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
 /// 1.5 (57): the page's answer-fill progress. questions/page.js logs
 /// `[uxs:autoFill] {"type":"autoFill","filled":3,"total":12,"skipped":1,"done":false,"webview":"third-party-<id>"}`
 /// after each real fill and once with `"done":true` at the end; the app only displays it, never changes filling.

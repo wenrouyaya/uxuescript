@@ -52,13 +52,13 @@ struct TaskLiveActivity: Widget {
 extension SolveActivityAttributes.ContentState {
     /// 1.2 Beta (30): the stage icon (分阶段图标) when the app sent one, else the earlier icon.
     var symbol: String {
-        if pausedShown { return LivePause.symbol }
+        if pausedShown { return alertSymbol }
         if let stage { return stage.symbol }
         return legacySymbol
     }
 
     var tint: Color {
-        if pausedShown { return LiveColors.color(LivePause.colorName) }
+        if pausedShown { return LiveColors.color(alertColorName) }
         if let stage { return LiveColors.color(stage.colorName) }
         return legacyTint
     }
@@ -256,7 +256,7 @@ private struct CompactTrailing: View {
     }
 
     private var plain: some View {
-        Text(verbatim: LivePause.compactText(paused: state.pausedShown, normal: text))
+        Text(verbatim: state.pausedShown ? state.alertCompact : text)
             .font(.caption2.monospacedDigit().weight(.semibold))
             .foregroundStyle(state.tint)
             .lineLimit(1)
@@ -360,12 +360,12 @@ private struct NoteLine: View {
         if state.pausedShown {
             // 1.2 (34): 「后台中断提示」 — the progress rows above stay (n/m kept).
             Label {
-                Text(verbatim: LivePause.line)
+                Text(verbatim: state.alertLine)
             } icon: {
-                Image(systemName: LivePause.symbol)
+                Image(systemName: state.alertSymbol)
             }
             .font(.caption2.weight(.semibold))
-            .foregroundStyle(LiveColors.color(LivePause.colorName))
+            .foregroundStyle(LiveColors.color(state.alertColorName))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
         } else if state.phase == .waiting {
@@ -709,7 +709,7 @@ private func islandNoteFraction(_ state: SolveActivityAttributes.ContentState) -
 }
 
 private func islandTitle(_ state: SolveActivityAttributes.ContentState) -> String {
-    if state.pausedShown { return LivePause.compact }
+    if state.pausedShown { return state.alertCompact }
     if let tool = state.toolStatus, !tool.isEmpty { return tool }
     if let manual = state.manualStatus { return manual }
     if state.isFinished || state.phase == .waiting { return state.phaseTitle }
@@ -881,7 +881,7 @@ private struct LockScreenView: View {
     }
 
     private var statusText: (String, Color) {
-        if state.pausedShown { return (LivePause.compact, LiveColors.color(LivePause.colorName)) }
+        if state.pausedShown { return (state.alertCompact, LiveColors.color(state.alertColorName)) }
         if state.phase == .running, let video = state.video, !state.aiActive {
             return video.paused ? ("⏸ 已暂停", .secondary) : ("▶ 播放中", .green)
         }

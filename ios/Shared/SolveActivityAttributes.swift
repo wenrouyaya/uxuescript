@@ -87,6 +87,11 @@ struct SolveActivityAttributes: ActivityAttributes {
         var pageTitle: String?
         /// 1.7.6 (82): current tool stage during an AI request (联网搜索中 / 正在解码动态字体 / 结果提示); nil = normal.
         var toolStatus: String?
+        /// 1.7.7 (83): real background keep-alive audio status (nil = normal). Written from audited audio
+        /// session / player transitions, not from a guessed timer.
+        var audioAlert: String?
+        var audioCompact: String?
+        var audioNeedsForeground: Bool = false
 
         enum CodingKeys: String, CodingKey {
             case phase, title, otherAccounts, kind, course, chapterDone, chapterTotal, chapterTitle, step
@@ -95,6 +100,7 @@ struct SolveActivityAttributes: ActivityAttributes {
             case stage, video, taskPoint, todayChapters, todayQuestions, question
             case pauseHint, backgroundPaused, videoLive
             case manualStatus, manualFilled, manualTotal, manualSkipped, pageTitle, toolStatus
+            case audioAlert, audioCompact, audioNeedsForeground
         }
 
         init(phase: Phase, title: String, otherAccounts: Int, kind: String, course: String?,
@@ -106,7 +112,8 @@ struct SolveActivityAttributes: ActivityAttributes {
              todayChapters: Int? = nil, todayQuestions: Int? = nil, question: LiveQuestion? = nil,
              pauseHint: Bool = false, backgroundPaused: Bool = false, videoLive: Bool = false,
              manualStatus: String? = nil, manualFilled: Int = 0, manualTotal: Int = 0,
-             manualSkipped: Int = 0, pageTitle: String? = nil, toolStatus: String? = nil) {
+             manualSkipped: Int = 0, pageTitle: String? = nil, toolStatus: String? = nil,
+             audioAlert: String? = nil, audioCompact: String? = nil, audioNeedsForeground: Bool = false) {
             self.phase = phase
             self.title = title
             self.otherAccounts = otherAccounts
@@ -142,6 +149,9 @@ struct SolveActivityAttributes: ActivityAttributes {
             self.manualSkipped = manualSkipped
             self.pageTitle = pageTitle
             self.toolStatus = toolStatus
+            self.audioAlert = audioAlert
+            self.audioCompact = audioCompact
+            self.audioNeedsForeground = audioNeedsForeground
         }
 
         init(from decoder: Decoder) throws {
@@ -181,6 +191,9 @@ struct SolveActivityAttributes: ActivityAttributes {
             manualSkipped = (try? c.decodeIfPresent(Int.self, forKey: .manualSkipped)) ?? 0
             pageTitle = try? c.decodeIfPresent(String.self, forKey: .pageTitle)
             toolStatus = try? c.decodeIfPresent(String.self, forKey: .toolStatus)
+            audioAlert = try? c.decodeIfPresent(String.self, forKey: .audioAlert)
+            audioCompact = try? c.decodeIfPresent(String.self, forKey: .audioCompact)
+            audioNeedsForeground = (try? c.decodeIfPresent(Bool.self, forKey: .audioNeedsForeground)) ?? false
         }
 
         /// 1.2 (34): the paused state shows (switch on, still running, stale or reported by the app).
@@ -196,8 +209,35 @@ struct SolveActivityAttributes: ActivityAttributes {
             return copy
         }
 
+        /// 1.7.7 (83): a real audio problem is also shown through the same pause/notice surface.
+        var audioAlertShown: Bool { !isFinished && pauseHint && LiveAudioNotice.isAlert(audioAlert) }
+
         /// 1.2 (34): draw 「已暂停」 (only meaningful on a `displayed(isStale:)` copy).
-        var pausedShown: Bool { LivePause.shows(enabled: pauseHint, finished: isFinished, isStale: false, reported: backgroundPaused) }
+        var pausedShown: Bool {
+            LivePause.shows(enabled: pauseHint, finished: isFinished, isStale: false, reported: backgroundPaused)
+                || audioAlertShown
+        }
+
+        /// 1.7.7 (83): notice line / compact text / icon / colour. Audio-failure text wins over the generic
+        /// paused line so the user sees whether the app is recovering or must return to the foreground.
+        var alertLine: String {
+            if audioAlertShown, let audioAlert { return audioAlert }
+            return LivePause.line
+        }
+
+        var alertCompact: String {
+            if audioAlertShown, let audioCompact, !audioCompact.isEmpty { return audioCompact }
+            if audioAlertShown, audioNeedsForeground { return LiveAudioNotice.failedCompact }
+            return LivePause.compact
+        }
+
+        var alertSymbol: String {
+            audioAlertShown && audioNeedsForeground ? "exclamationmark.triangle.fill" : LivePause.symbol
+        }
+
+        var alertColorName: String {
+            audioAlertShown && audioNeedsForeground ? "red" : LivePause.colorName
+        }
 
         var isFinished: Bool { phase != .running && phase != .waiting }
 

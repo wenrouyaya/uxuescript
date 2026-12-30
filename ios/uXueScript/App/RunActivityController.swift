@@ -129,6 +129,10 @@ final class RunActivityController {
     /// 1.7.6 (82): real-time tool stages per account (web search / dynamic font decoding).
     private var toolStatuses: [UUID: AIToolStatus] = [:]
     private var toolStatusTokens: [UUID: Int] = [:]
+    /// 1.7.7 (83): real background-audio status from KeepAlive (same content for every account).
+    private var audioAlert: String?
+    private var audioCompact: String?
+    private var audioNeedsForeground = false
     /// Accounts whose run just ended with an explicit outcome while their running signal was still
     /// on: no new run until the signal has been off once (no end → start flapping).
     private var waitForIdle: Set<UUID> = []
@@ -234,6 +238,8 @@ final class RunActivityController {
         let wasPaused = backgroundPaused
         backgroundPaused = false
         if wasPaused { logInfo("[灵动岛] 回到前台，取消「已暂停」提示") }
+        // 1.7.7 (83): re-check the real audio session before sending the foreground update.
+        KeepAlive.shared.foregroundBecameActive()
         // 1.2 (35): reconcile with the real run state (ends runs that went idle while suspended) and end
         // activities no run owns.
         refresh()
@@ -251,7 +257,8 @@ final class RunActivityController {
         refresh(immediate: true)
         if runActive && runRequested {
             let remaining = UIApplication.shared.backgroundTimeRemaining
-            if pauseHintOn && LivePause.willSuspend(backgroundTimeRemaining: remaining) && !backgroundPaused {
+            if pauseHintOn && !KeepAlive.shared.wanted
+                && LivePause.willSuspend(backgroundTimeRemaining: remaining) && !backgroundPaused {
                 backgroundPaused = true
                 logInfo("[灵动岛] 应用进入后台且没有后台保活，实时活动显示「已暂停」")
             }
@@ -574,6 +581,9 @@ final class RunActivityController {
             runStarted = Date()
             lastProgressAt = Date()
             backgroundPaused = false
+            audioAlert = nil
+            audioCompact = nil
+            audioNeedsForeground = false
             runActive = true
             runRequested = false
             lastPush = .distantPast
@@ -869,6 +879,23 @@ final class RunActivityController {
         return text.count > limit ? String(text.prefix(limit)) + "…" : text
     }
 
+    /// 1.7.7 (83): KeepAlive reports the real background-audio state here; pushes immediately so the
+    /// Live Activity never keeps a stale "playing" or "paused" view while the audio really changed.
+    func setBackgroundAudioNotice(alert: String?, compact: String?, needsForeground: Bool) {
+        let cleanAlert = Self.short(alert, 48)
+        let cleanCompact = cleanAlert == nil ? nil : Self.short(compact, 12)
+        let needs = cleanAlert != nil && needsForeground
+        guard cleanAlert != audioAlert || cleanCompact != audioCompact || needs != audioNeedsForeground else { return }
+        audioAlert = cleanAlert
+        audioCompact = cleanCompact
+        audioNeedsForeground = needs
+        if cleanAlert != nil {
+            logInfo("[灵动岛] 后台音频状态：\(cleanAlert ?? "")")
+        }
+        guard runActive, runRequested else { return }
+        pushUpdate(immediately: true)
+    }
+
     private func makeState(forced: State.Phase? = nil, detail forcedDetail: String? = nil) -> State? {
         let order = app?.accounts.map { $0.id } ?? []
         func rank(_ id: UUID) -> Int { order.firstIndex(of: id) ?? Int.max }
@@ -935,6 +962,10 @@ final class RunActivityController {
         let toolStatus: String? = phase == .running ? toolStatuses[primary.accountID]?.short : nil
         // 1.2 Beta (30): 分阶段图标 / 视频进度 / 任务点 / 今日 (only what is recorded).
         let features = app?.config.features ?? FeaturesConfig()
+        let liveAudioAlert: String? = (features.liveBackgroundPause && (phase == .running || phase == .waiting))
+            ? audioAlert : nil
+        let liveAudioCompact: String? = liveAudioAlert == nil ? nil : audioCompact
+        let liveAudioNeedsForeground = liveAudioAlert != nil && audioNeedsForeground
         let aiActive = !jobs.isEmpty
         var stage: LiveStage?
         if features.livePhaseIcons {
@@ -997,7 +1028,10 @@ final class RunActivityController {
             manualTotal: manual?.total ?? 0,
             manualSkipped: manual?.skipped ?? 0,
             pageTitle: Self.short(snapshot.pageTitle, 22),
-            toolStatus: toolStatus)
+            toolStatus: toolStatus,
+            audioAlert: liveAudioAlert,
+            audioCompact: liveAudioCompact,
+            audioNeedsForeground: liveAudioNeedsForeground)
     }
 
     /// 1.2 (34): whether 「后台中断提示」 is on (short stale date + 20 s heartbeat).
@@ -1097,6 +1131,12 @@ final class RunActivityController {
             var b = state
             a.backgroundPaused = false
             b.backgroundPaused = false
+            a.audioAlert = nil
+            b.audioAlert = nil
+            a.audioCompact = nil
+            b.audioCompact = nil
+            a.audioNeedsForeground = false
+            b.audioNeedsForeground = false
             a.video = nil
             b.video = nil
             if a != b || LivePause.videoMark(last.video) != LivePause.videoMark(state.video) { lastProgressAt = Date() }

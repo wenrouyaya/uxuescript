@@ -66,6 +66,7 @@ enum ReleaseHistory {
     /// App version of a build: 1.0 (builds 1–25), 1.1 (build 26), 1.2 Beta (builds 27–30), 1.2 (builds 31–36),
     /// 1.3 Beta (builds 37–45), 1.3 (builds 46–47), 1.3.1 (build 48), 1.3.2 (build 49), 1.4 (build 50), 1.4.1 (build 51), 1.4.2 (build 52), 1.4.3 (build 53), 1.4.4 (build 54), 1.4.5 (build 55), 1.4.6 (build 56), 1.5 (build 57), 1.5.1 (build 58), 1.5.2 (build 59), 1.5.3 (build 60), 1.5.4 (build 61), 1.5.5 (build 62), 1.5.6 (build 63), 1.5.7 (build 64), 1.5.8 (build 65), 1.5.9 (build 66), 1.5.10 (build 67), 1.6 (build 68), 1.6.1 (build 69), 1.6.2 (build 70), 1.7 Beta (build 71), 1.7 Beta 2 (build 72), 1.7 Beta 3 (build 73), 1.7 Beta 4 (build 74), 1.7 Beta 5 (build 75), 1.7 (build 76), 1.7.1 (build 77), 1.7.2 (build 78), 1.7.3 (build 79), 1.7.4 (build 80 on).
     static func version(ofBuild build: Int) -> String {
+        if build >= 83 { return "1.7.7" }
         if build >= 82 { return "1.7.6" }
         if build >= 81 { return "1.7.5" }
         if build >= 80 { return "1.7.4" }
@@ -128,6 +129,29 @@ enum ReleaseHistory {
     }
 
     static let all: [BuildRelease] = [
+        // 1.7.7 (83): 后台音频稳定保活，并实时同步到锁屏/灵动岛。
+        BuildRelease(
+            build: 83, date: "2026-12-30", commit: "389db75",
+            notes: [
+                "后台音频 · 锁屏同步",
+                "后台保活改用标准后台音频会话，切入后台继续播放，控制中心可正常播放与暂停",
+                "音频被系统中断后自动恢复；恢复失败时实时活动提示回到 uXueScript 继续",
+                "后台音频状态与锁屏、灵动岛实时同步，版本号升到 1.7.7 (83)",
+            ],
+            sections: [
+                ReleaseSection(kind: .fixed, items: [
+                    "修复切到后台后后台保活音频被暂停、课程视频停止刷新的问题：保活播放器改用非零音量输出与标准后台音频会话，不再被系统当作静音会话挂起。",
+                    "应用进入后台时主动激活音频会话并确保播放器运行；音频线路变化、媒体服务重置或非系统中断导致的停止会自动拉起。",
+                ]),
+                ReleaseSection(kind: .improved, items: [
+                    "后台保活接入锁屏与灵动岛实时活动：播放、系统中断、自动恢复、暂停与恢复失败状态实时同步；无法自动恢复时提示「后台音频已断开 · 回到 uXueScript 继续」，恢复后自动清除。",
+                    "接入控制中心媒体控件与播放、暂停命令，控制中心状态与实际后台音频保持一致；与实验性混音播放协调音频会话优先级。",
+                ]),
+                ReleaseSection(kind: .known, items: [
+                    "后台音频依赖 iOS 系统音频会话：来电、Siri、闹钟等抢占期间会暂停，结束后自动恢复；若系统未允许自动恢复，将提示回到 uXueScript 继续。",
+                ]),
+            ],
+        ),
         // 1.7.6 (82): 实验开关图标与下落动画、并发数指针整圈旋转、图标可见即播.
         BuildRelease(
             build: 82, date: "2026-12-30", commit: "5a9aad8",
@@ -148,6 +172,7 @@ enum ReleaseHistory {
                 ]),
                 ReleaseSection(kind: .known, items: [
                     "DeepSeek 联网搜索与动态字体识别仍为实验性能力，失败或超时自动回退普通模式与静态解密；具体表现待真机实测反馈。",
+                    "后台保活音频在切到后台后可能被系统暂停，导致课程视频停止刷新；已在 1.7.7 (83) 修复。",
                 ]),
             ],
         ),

@@ -180,9 +180,11 @@ jobs:
             echo "frame.js changed beyond the discuss hook"; exit 1; fi
           if git diff -U0 8819833 HEAD -- injected/chaoxing/runtime.js | grep -E '^[-+][^-+]' | grep -vE 'autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz|flags|unknown|Record<string|^\+ *\);?$|^\+ *\*/$|^\+ *(/\*\*|//).*$|^\+ *$'; then
             echo "runtime.js changed beyond the 1.1 option flags"; exit 1; fi
-          test "$(git diff --name-only 656b43d HEAD -- ios/uXueScript/Web)" = "ios/uXueScript/Web/AccountSession.swift"
+          test "$(git diff --name-only 656b43d HEAD -- ios/uXueScript/Web | sort | tr '\n' ' ')" = "ios/uXueScript/Web/AccountSession.swift ios/uXueScript/Web/WebStage.swift " \
+            || { echo "Web/ only AccountSession + 1.7.7 WebStage audio region may change"; exit 1; }
           # 1.4.5 (55): AccountSession gains ONLY the manual-answer controller bridge (manual_answer_status,
-          # solve observer reasoning hooks, completion records, navigation cancel); WebStage and all other Web files stay untouched.
+          # solve observer reasoning hooks, completion records, navigation cancel); 1.7.7 (83) additionally
+          # touches WebStage.swift only from its KeepAlive doc comment (checked below).
           if git diff -U0 656b43d HEAD -- ios/uXueScript/Web/AccountSession.swift | grep -E '^[-+][^-+]' | grep -vE 'ScrollFix|pageScrollFix|^\+ *\}$|"(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)": \.bool\(options\.(autoDiscuss|keepSpeedOnWatchDuration|autoSubmitWork|reviewBeforeSubmit|answerUnmarkedQuiz)\),$|1\.4\.5 \(55\)|manualAnswer|ManualAnswer|manual_answer_status|let manual = manualAnswer|let baseStarted = observer\.started|let baseBatch = observer\.batchFinished|let observer = tracker\.observer|observer\.(started|batchFinished|reasoning|batchAnswers|contentStarted|detailedReasoning) = |manual\.solverStarted|manual\.solverBatchFinished|manual\.appendReasoning|baseStarted|baseBatch|self\.manualAnswer|^\+ *done\(\.success\(\.null\)\)$|^\+ *var observer = tracker\.observer$|1\.5 \(57\)|features|autoRunToken|launchedAutoToken|expectFill|expectPageFill|beginAuto|solverReturned|solverFailed|isActiveAuto|recordBatchAnswers|contentStarted|batchAnswers|autoSolve|liveBatchAnswers|fillProgressDisplay|detailedReasoning|total: folio|^\+ *detailed:|^\+ *reasoning:|^\+ *liveAnswers:|^\+ *fillProgress:|^\+ *let manual = manualAnswer|^\+ *let base|^\+ *let launched|^\+ *var autoRunToken|^\+ *if !manualAnswer|^\+ *if manualAnswer|^\+ *\} else if let autoRunToken|^\+ *\} else|^\+ *if let autoRunToken|^\+ *guard manual|^\+ *await base|^\+ *if self\.manualAnswer|^\+ *if features\.|^\+ *let expectFill|^\+ *try\? await Task|^\+ *message: message\)$|^[-+] *\}$|^[-+] *\)$|^[-+] *$|^\+ *manual\.(solverStarted|solverBatchFinished|appendReasoning|recordBatchAnswers|contentStarted)|manualLiveState|snapshot\.manual|snapshot\.running = |manual != nil|snapshot\.kind = \.manual|manual\.statusText|if let manual|snapshot\.waitingConfirm = manual|case \.manual|manualRun|refreshRunningState|finishManualAnswer|^\+ *//|^[-+] *if examRunning \{$|snapshot\.waitingConfirm = prompt|^\+ *break$|case \.(work|exam): pageRun = \.(work|exam)'; then
             echo "ios/uXueScript/Web changed beyond the scroll-fix registration, 1.1 option flags and 1.4.5 (55) manual-answer hooks"; exit 1; fi
           grep -q 'case "manual_answer_status":' ios/uXueScript/Web/AccountSession.swift
@@ -370,8 +372,13 @@ jobs:
           grep -q "MixPlaybackPolicy.active(enabled: config.features.mixPlayback, running: running)" ios/uXueScript/App/AppModel.swift
           KA="$(git show 4cbc474:ios/uXueScript/Web/WebStage.swift | grep -n "^/// Keeps the process alive in the background" | cut -d: -f1)"
           test -n "$KA"
+          # 1.7.7 (83): the audio region also needs MediaPlayer; allow only that import above KA.
+          if git diff -U0 4cbc474 HEAD -- ios/uXueScript/Web/WebStage.swift \
+            | awk -v ka="$KA" '/^@@/ { split($2,a,","); start=substr(a[1],2)+0; inTop=(start<ka); next } inTop && /^[+-][^+-]/ { print }' \
+            | grep -vE '^\+import MediaPlayer$' | grep -q .; then
+            echo "WebStage.swift changed outside its audio-session region (top-level)"; exit 1; fi
           for start in $(git diff -U0 4cbc474 HEAD -- ios/uXueScript/Web/WebStage.swift | grep -E '^@@' | sed -E 's/^@@ -([0-9]+).*/\1/'); do
-            test "$start" -ge "$KA" || { echo "WebStage.swift changed outside its audio-session region (line $start < $KA)"; exit 1; }
+            test "$start" -ge "$KA" -o "$start" -le 5 || { echo "WebStage.swift changed outside its audio-session region (line $start < $KA)"; exit 1; }
           done
           if grep -rnE "MPNowPlayingInfoCenter|MPRemoteCommandCenter" ios/uXueScript ios/Shared ios/LiveActivity | grep -vE "^[^:]+:[0-9]+: *//" | grep -vE "^ios/uXueScript/(App/MixPlayback|Web/WebStage)\.swift:"; then
             echo "Now Playing / remote commands only in MixPlayback"; exit 1; fi
@@ -401,13 +408,14 @@ jobs:
           grep -q "guard iconsPlay else { return }" ios/uXueScript/App/UXSApp.swift
           if grep -rn "reportsTabBarScroll\|onScrollGeometryChange" ios/uXueScript/UI/CourseTabView.swift ios/uXueScript/UI/CourseCoverView.swift ios/uXueScript/Web | grep -vE "^[^:]+:[0-9]+: *//"; then
             echo "no scroll observation on the 课程 page"; exit 1; fi
-          # 1.4.5 (55): Web/AccountSession has its own explicit allow-list above; WebStage, PromptTransition,
-          # AppModel and GlassPage still stay untouched since 1.2 (36).
+          # 1.4.5 (55): Web/AccountSession has its own explicit allow-list above; 1.7.7 (83) WebStage is
+          # limited to its KeepAlive audio region (checked above); PromptTransition, AppModel and GlassPage
+          # still stay untouched since 1.2 (36).
           # 1.5.1 (58): AppModel only gains `$0.manualAnswer.isActive` in isRunning (manual answer keep-alive).
           if git diff -U0 b123332 HEAD -- ios/uXueScript/App/AppModel.swift | grep -E '^[-+][^-+]' | grep -vE '^\+ *\|\| \$0\.manualAnswer\.isActive$'; then
             echo "AppModel changed beyond the manual-answer running flag"; exit 1; fi
-          git diff --quiet b123332 HEAD -- ios/uXueScript/Web/WebStage.swift ios/uXueScript/UI/PromptTransition.swift \
-            || { echo "WebStage / PromptTransition unchanged since 1.2 (36)"; exit 1; }
+          git diff --quiet b123332 HEAD -- ios/uXueScript/UI/PromptTransition.swift \
+            || { echo "PromptTransition unchanged since 1.2 (36)"; exit 1; }
           # 1.7.2 (78): GlassRow moves its close-tap overlay under the row offset and places actionButtons on top,
           # so the revealed 备注 / 重命名 / 删除 buttons receive taps. No other GlassPage changes are allowed.
           if git diff -U0 b123332 HEAD -- ios/uXueScript/UI/GlassPage.swift | grep -E '^[-+][^-+]' \

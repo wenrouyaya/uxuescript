@@ -45,6 +45,7 @@ final class MixPlayback {
         })
         disableRemoteCommands()
         reassert(reason: "开始运行")
+        KeepAlive.shared.mixPlaybackChanged(active: true)
         check = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(MixPlaybackPolicy.checkInterval * 1_000_000_000))
@@ -62,6 +63,7 @@ final class MixPlayback {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
         restoreRemoteCommands()
+        KeepAlive.shared.mixPlaybackChanged(active: false)
         AppLog.shared.log(.info, "混音播放（实验）已关闭", target: "keepalive")
     }
 

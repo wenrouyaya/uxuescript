@@ -723,8 +723,8 @@ do {
 do {
     // 版本更新历史：1.6.1 起校验结构与事实约束。
     let all = ReleaseHistory.all
-    expect(all.map(\.build) == Array((1...82).reversed()), "every build 82 → 1, newest first")
-    expect(ReleaseHistory.current.build == 82 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.7.6 (82)")
+    expect(all.map(\.build) == Array((1...83).reversed()), "every build 83 → 1, newest first")
+    expect(ReleaseHistory.current.build == 83 && ReleaseHistory.current.notes.count == 4, "本次更新 = 1.7.7 (83)")
     expect(Set(all.map(\.build)).count == all.count, "one entry per build")
     for release in all {
         expect(release.notes.count >= 1 && release.notes.count <= 7, "build \(release.build) has summary lines")
@@ -766,10 +766,17 @@ do {
         expect(b81Text.contains(phrase), "b81 describes \(phrase)")
     }
     expect(!b81Text.contains("你") && !b81Text.contains("我们") && !b81Text.contains("正式版"), "b81 wording")
-    let b82 = ReleaseHistory.current
+    let b83 = ReleaseHistory.current
+    expect(b83.build == 83 && b83.title == "1.7.7 (83)" && b83.version == "1.7.7", "b83 is 1.7.7 (83)")
+    let b83Text = (b83.notes + b83.sections.flatMap(\.items)).joined()
+    for phrase in ["后台音频", "控制中心", "实时活动", "uXueScript 继续"] {
+        expect(b83Text.contains(phrase), "b83 describes \(phrase)")
+    }
+    expect(!b83Text.contains("你") && !b83Text.contains("我们") && !b83Text.contains("正式版"), "b83 wording")
+    let b82 = all.first { $0.build == 82 }!
     expect(b82.build == 82 && b82.title == "1.7.6 (82)" && b82.version == "1.7.6", "b82 is 1.7.6 (82)")
     let b82Text = (b82.notes + b82.sections.flatMap(\.items)).joined()
-    for phrase in ["联网搜索", "动态字体", "转满一整圈", "60%", "实时活动"] {
+    for phrase in ["联网搜索", "动态字体", "转满一整圈", "60%", "实时活动", "1.7.7 (83)"] {
         expect(b82Text.contains(phrase), "b82 describes \(phrase)")
     }
     expect(!b82Text.contains("你") && !b82Text.contains("我们") && !b82Text.contains("正式版"), "b82 wording")
@@ -863,6 +870,7 @@ do {
     expect(ReleaseHistory.displayVersion(marketing: "1.7.4", build: "80") == "1.7.4 (80)", "display 1.7.4 (80)")
     expect(ReleaseHistory.displayVersion(marketing: "1.7.5", build: "81") == "1.7.5 (81)", "display 1.7.5 (81)")
     expect(ReleaseHistory.displayVersion(marketing: "1.7.6", build: "82") == "1.7.6 (82)", "display 1.7.6 (82)")
+    expect(ReleaseHistory.displayVersion(marketing: "1.7.7", build: "83") == "1.7.7 (83)", "display 1.7.7 (83)")
     expect(ReleaseHistory.displayVersion(marketing: "1.6.2", build: "70") == "1.6.2 (70)", "display 1.6.2 (70)")
     // 已知问题：未获真机确认的条目继续保留真实状态。
     expect(all.first { $0.build == 67 }?.items(.known).joined().contains("待真机确认") == true, "b67 known issue keeps pending state")
@@ -2155,6 +2163,8 @@ do {
     expect(!LivePause.stalled(inBackground: true, lastProgress: now, now: now.addingTimeInterval(600), requestInFlight: true), "model request in flight → waiting, not stalled")
     expect(LivePause.compactText(paused: true, normal: "12/40") == "已暂停" && LivePause.compactText(paused: false, normal: "12/40") == "12/40", "compact text")
     expect(LivePause.line == "已暂停 · 回到 uXueScript 继续" && LivePause.symbol == "pause.circle.fill" && LivePause.colorName == "orange", "paused wording / icon / colour")
+    expect(LiveAudioNotice.failed.contains("回到 uXueScript 继续") && LiveAudioNotice.recovering.contains("正在恢复"), "audio notice wording")
+    expect(LiveAudioNotice.isAlert(LiveAudioNotice.failed) && !LiveAudioNotice.isAlert(nil) && !LiveAudioNotice.isAlert("  "), "audio notice presence")
     let pausedQuestion = LiveQuestion.make(step: "填写答案", pageFilled: 12, pageTotal: 40)
     expect(LivePause.progressText(question: pausedQuestion, chapterDone: 3, chapterTotal: 9, isCourse: false) == "12/40", "paused keeps n/m (questions)")
     expect(LivePause.progressText(question: nil, chapterDone: 3, chapterTotal: 9, isCourse: true) == "3/9", "paused keeps n/m (chapters)")
